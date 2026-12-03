@@ -40,10 +40,34 @@ export class InvalidAmountError extends AnchorCCTPError {
  */
 export class AttestationTimeoutError extends AnchorCCTPError {
   readonly code = 'ATTESTATION_TIMEOUT';
-  readonly remediation = 'Increase pollTimeoutMs or retry once the source chain burn transaction has finalized.';
+  readonly remediation = 'Increase attestationTimeoutMs (default 25 minutes) or maxRetries, or retry once the source chain burn transaction has finalized.';
 
   constructor(public readonly burnTxHash: string, public readonly elapsedTimeMs: number) {
     super(`Attestation polling timed out for transaction ${burnTxHash} after ${elapsedTimeMs}ms.`);
+  }
+}
+
+/**
+ * Thrown when Iris rejects a request that retrying cannot fix: 400 (malformed),
+ * 401/403 (unauthorized), or 429 (rate-limit block — Circle blocks the client for
+ * five minutes).
+ */
+export class AttestationRequestError extends AnchorCCTPError {
+  readonly code = 'ATTESTATION_REQUEST_FAILED';
+  readonly remediation = 'Check the burn transaction hash and the Iris host, or wait out the rate-limit block.';
+
+  constructor(
+    public readonly status: number,
+    public readonly retryAfterMs?: number
+  ) {
+    super(
+      `Iris returned HTTP ${status}.` +
+        (status === 429
+          ? ' Rate limited — Circle blocks the client for five minutes; wait before retrying.'
+          : status === 404
+            ? ' Iris has no attestation for this transaction after the configured 404 retry budget.'
+            : ' The request is rejected as malformed or unauthorized; retrying cannot succeed.')
+    );
   }
 }
 
@@ -66,7 +90,11 @@ export class MintFailedError extends AnchorCCTPError {
   readonly code = 'MINT_FAILED';
   readonly remediation = 'Verify forwarder contract deployment, destination account status, or retry mint transaction.';
 
-  constructor(public readonly burnTxHash: string, public readonly reason?: string) {
+  constructor(
+    public readonly burnTxHash: string,
+    public readonly reason?: string,
+    public readonly contractCode?: number
+  ) {
     super(`Failed to submit mint for burn transaction ${burnTxHash}${reason ? `: ${reason}` : ''}.`);
   }
 }
@@ -97,7 +125,7 @@ export class TrustlineCreationError extends AnchorCCTPError {
 }
 
 /**
- * Thrown when an attestation fails cryptographic verification.
+ * Thrown when an attestation is malformed or contradicts the caller's parameters.
  */
 export class AttestationVerificationError extends AnchorCCTPError {
   readonly code = 'ATTESTATION_VERIFICATION_FAILED';

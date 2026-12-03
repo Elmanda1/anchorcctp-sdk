@@ -24,7 +24,9 @@ export * from './logger/index.js';
 export * from './events/index.js';
 
 /**
- * Circle Attestation API client with exponential backoff and cryptographic verification.
+ * Circle Attestation API client with exponential backoff. The SDK validates
+ * attestation shape only; the on-chain forwarder contract is the sole
+ * cryptographic signature verifier.
  */
 export * from './attestation/index.js';
 

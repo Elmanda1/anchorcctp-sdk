@@ -8,6 +8,7 @@ import {
   TrustlineCreationError,
   ReplayTransferError,
   AttestationVerificationError,
+  AttestationRequestError,
   ForwarderContractError,
   InvalidConfigError,
 } from '../src/index';
@@ -34,7 +35,8 @@ describe('Typed Error Classes', () => {
     expect(err.code).toBe('ATTESTATION_TIMEOUT');
     expect(err.burnTxHash).toBe('0x123');
     expect(err.elapsedTimeMs).toBe(5000);
-    expect(err.remediation).toContain('pollTimeoutMs');
+    expect(err.remediation).toContain('attestationTimeoutMs');
+    expect(err.remediation).toContain('maxRetries');
   });
 
   it('TrustlineMissingError stores destination address', () => {
@@ -112,6 +114,28 @@ describe('Typed Error Classes', () => {
     expect(e.message).toContain('STELLAR_NETWORK must be "testnet" or "mainnet"');
     expect(e.message.toLowerCase()).not.toContain('testnet config');
     expect(e.remediation.toLowerCase()).not.toContain('testnet.public.json');
+  });
+
+  it('AttestationRequestError names the status and the rate-limit recovery', () => {
+    const rateLimited = new AttestationRequestError(429, 300_000);
+    expect(rateLimited.status).toBe(429);
+    expect(rateLimited.retryAfterMs).toBe(300_000);
+    expect(rateLimited.message).toMatch(/429/);
+    expect(rateLimited.message).toMatch(/five minutes/);
+
+    expect(new AttestationRequestError(400).message).toMatch(/malformed or unauthorized/);
+    expect(new AttestationRequestError(404).message).toMatch(/no attestation .*404/i);
+    expect(new AttestationRequestError(400).code).toBe('ATTESTATION_REQUEST_FAILED');
+  });
+
+  it('MintFailedError carries a Soroban contract code when known', () => {
+    const err = new MintFailedError(
+      '0x' + 'ab'.repeat(32),
+      'simulate: Error(Contract, #7301) (InvalidMintRecipient)',
+      7301
+    );
+    expect(err.contractCode).toBe(7301);
+    expect(new MintFailedError('0x' + 'ab'.repeat(32)).contractCode).toBeUndefined();
   });
 });
 
