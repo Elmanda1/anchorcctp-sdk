@@ -32,6 +32,7 @@ test('AttestationRequestError names the status and the rate-limit recovery', () 
   expect(rateLimited.message).toMatch(/five minutes/);
 
   expect(new AttestationRequestError(400).message).toMatch(/malformed or unauthorized/);
+  expect(new AttestationRequestError(404).message).toMatch(/no attestation .*404/i);
   expect(new AttestationRequestError(400).code).toBe('ATTESTATION_REQUEST_FAILED');
 });
 ```
@@ -61,7 +62,9 @@ export class AttestationRequestError extends AnchorCCTPError {
       `Iris returned HTTP ${status}.` +
         (status === 429
           ? ' Rate limited — Circle blocks the client for five minutes; wait before retrying.'
-          : ' The request is rejected as malformed or unauthorized; retrying cannot succeed.')
+          : status === 404
+            ? ' Iris has no attestation for this transaction after the configured 404 retry budget.'
+            : ' The request is rejected as malformed or unauthorized; retrying cannot succeed.')
     );
   }
 }

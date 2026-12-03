@@ -41,10 +41,11 @@ test('treats 429 as terminal and reports the block', async () => {
   expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
 
-test('gives up after three consecutive 404s', async () => {
+test('gives up after three consecutive 404s with a not-indexed message', async () => {
   const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
   const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxRetries: 20 });
-  await expect(client.pollAttestationByTx(6, '0x' + 'ef'.repeat(32))).rejects.toMatchObject({ status: 404 });
+  await expect(client.pollAttestationByTx(6, '0x' + 'ef'.repeat(32)))
+    .rejects.toMatchObject({ status: 404, message: expect.stringMatching(/no attestation .*404/i) });
   expect(fetchImpl).toHaveBeenCalledTimes(3);
 });
 
@@ -113,9 +114,12 @@ In the `else` (non-OK) branch:
         if (res.status === 404) {
           consecutive404 += 1;
           if (consecutive404 >= this.max404Retries) throw new AttestationRequestError(404);
-        } else if (this.classify(res) === 'terminal') {
-          const header = res.headers?.get?.('retry-after');
-          throw new AttestationRequestError(res.status, header ? Number(header) * 1000 : undefined);
+        } else {
+          consecutive404 = 0;
+          if (this.classify(res) === 'terminal') {
+            const header = res.headers?.get?.('retry-after');
+            throw new AttestationRequestError(res.status, header ? Number(header) * 1000 : undefined);
+          }
         }
 ```
 
@@ -165,6 +169,13 @@ test('default budget outlasts a Standard attestation', () => {
   expect((client as unknown as { timeoutMs: number }).timeoutMs).toBeGreaterThanOrEqual(20 * 60 * 1000);
 });
 
+test('default retry cap can also reach the deadline', () => {
+  const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl: jest.fn() });
+  const maxRetries = (client as unknown as { maxRetries: number }).maxRetries;
+  const maxIntervalMs = (client as unknown as { maxIntervalMs: number }).maxIntervalMs;
+  expect(maxRetries * maxIntervalMs).toBeGreaterThanOrEqual(20 * 60 * 1000);
+});
+
 test('stops polling once the deadline passes', async () => {
   const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ messages: [] }) });
   const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 5, timeoutMs: 20, maxRetries: 10_000 });
@@ -186,12 +197,12 @@ test('an aborted signal stops immediately', async () => {
 
 - [ ] **Step 2: Run, verify FAIL**
 
-Run: `npx jest packages/core/test/attestation.test.ts --no-coverage -t "default budget|deadline passes|aborted signal"`
+Run: `npx jest packages/core/test/attestation.test.ts --no-coverage -t "default budget|retry cap|deadline passes|aborted signal"`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement**
 
-Add the options and fields, replace `sleep` with an abortable variant that rejects on `abort`, and change both loop heads to:
+Add the options and fields, replace `sleep` with an abortable variant that rejects on `abort`, and change both loop heads to the form below. The retry cap must not end the poll before the 25-minute deadline: with the old default of 60 attempts and a 15s maximum interval the loop stops near 14 minutes. Raise `maxRetries` to at least 200 or drive the loop by the deadline with `maxRetries` as a safety cap.
 
 ```typescript
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
@@ -230,7 +241,7 @@ git commit -m "fix(core): give attestation polling a route-aware deadline and ab
 - Test: `packages/core/test/attestation.test.ts`, `packages/core/test/config.test.ts`
 
 **Interfaces:**
-- Produces: `IRIS_MAINNET`, `IRIS_SANDBOX`, `resolveAttestationBaseUrl(network?)`; `AttestationClient` throws `InvalidConfigError` when no host is resolvable.
+- Produces: `IRIS_MAINNET`, `IRIS_SANDBOX`, `resolveAttestationBaseUrl(network?)`, and `AttestationClientOptions.network?: 'testnet' | 'mainnet'`; `AttestationClient` throws `InvalidConfigError` when no host is resolvable.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -248,11 +259,16 @@ test('a testnet client pointed at the mainnet host is rejected', () => {
 test('a client with no host is rejected instead of defaulting to mainnet', () => {
   expect(() => new AttestationClient({})).toThrow(InvalidConfigError);
 });
+
+test('the constructor resolves the host from the network option', () => {
+  const client = new AttestationClient({ network: 'testnet', fetchImpl: jest.fn() });
+  expect((client as unknown as { baseUrl: string }).baseUrl).toBe(IRIS_SANDBOX);
+});
 ```
 
 - [ ] **Step 2: Run, verify FAIL**
 
-Run: `npx jest packages/core/test/attestation.test.ts packages/core/test/config.test.ts --no-coverage -t "resolves sandbox|mainnet host is rejected|no host is rejected"`
+Run: `npx jest packages/core/test/attestation.test.ts packages/core/test/config.test.ts --no-coverage -t "resolves sandbox|resolves the host|mainnet host is rejected|no host is rejected"`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement**
@@ -295,9 +311,32 @@ In `config.ts`, resolve and cross-check before constructing:
   }
 ```
 
-- [ ] **Step 4: Repair fixtures across the suite**
+- [ ] **Step 4: Repair every fixture across the suite**
 
-Every `new AttestationClient({ ... })` without a host now throws, and every `createAnchorCCTP({})` without `network` or `attestationBaseUrl` now throws. Update fixtures in `attestation.test.ts`, `config.test.ts`, `receive.test.ts`, `security.test.ts`, `integration/` — prefer `network: 'testnet'` for production-shaped fixtures. Do **not** re-add a host default to the constructor.
+Run the scanners first; the list below is the expected set, not a substitute for the scan:
+
+```bash
+grep -rn "new AttestationClient(" packages apps api scripts \
+  --include='*.ts' --include='*.tsx' --include='*.mjs' | grep -v node_modules | grep -v dist
+grep -rn "createAnchorCCTP({" packages apps api scripts \
+  --include='*.ts' --include='*.tsx' | grep -v node_modules | grep -v dist
+```
+
+Expected constructor files: `attestation.test.ts`, `branch-coverage.test.ts`, `integration/attestation.test.ts`, `integration/testnet-gated.test.ts`, `packages/cli/src/commands/verify.ts`, `scripts/testnet-receive.ts`, and `packages/core/src/config.ts`.
+Expected factory files: `receive.test.ts`, `security.test.ts`, `config.test.ts`, `src/testnet-config.ts`, and `examples/receive-quickstart.ts`.
+
+Every test fixture must pass an explicit `baseUrl`, `network`, or both. Prefer `network: 'testnet'` for production-shaped fixtures. Isolate `CIRCLE_ATTESTATION_BASE_URL` so the developer environment cannot mask the fail-closed assertion:
+
+```typescript
+const old = process.env.CIRCLE_ATTESTATION_BASE_URL;
+delete process.env.CIRCLE_ATTESTATION_BASE_URL;
+afterEach(() => {
+  if (old === undefined) delete process.env.CIRCLE_ATTESTATION_BASE_URL;
+  else process.env.CIRCLE_ATTESTATION_BASE_URL = old;
+});
+```
+
+Do **not** re-add a host default to the constructor.
 
 Run: `npx jest packages/core/test --no-coverage`
 Expected: PASS.
@@ -344,11 +383,22 @@ test('selects the message addressed to Stellar when several are present', async 
   const result = await client.pollAttestationByTx(6, '0x' + 'de'.repeat(32), undefined, { expectedDestinationDomain: 27 });
   expect(result.message).toBe(stellar.message);
 });
+
+test('rejects when no complete message matches the expected destination', async () => {
+  const evm = {
+    message: '0x' + 'aa'.repeat(400), attestation: '0x' + 'dd'.repeat(65), status: 'complete',
+    decodedMessage: { destinationDomain: '6' },
+  };
+  const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ messages: [evm] }) });
+  const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0 });
+  await expect(client.pollAttestationByTx(6, '0x' + 'de'.repeat(32), undefined, { expectedDestinationDomain: 27 }))
+    .rejects.toThrow(/no complete message is addressed to destination domain 27/);
+});
 ```
 
 - [ ] **Step 2: Run, verify FAIL**
 
-Run: `npx jest packages/core/test/attestation.test.ts --no-coverage -t "more than one complete|addressed to Stellar"`
+Run: `npx jest packages/core/test/attestation.test.ts --no-coverage -t "more than one complete|addressed to Stellar|no complete message matches"`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement**
@@ -362,6 +412,12 @@ Replace `const msg = data.messages?.[0]`:
         const narrowed = opts?.expectedDestinationDomain === undefined
           ? complete
           : complete.filter((m) => Number(m.decodedMessage?.destinationDomain) === opts.expectedDestinationDomain);
+        if (opts?.expectedDestinationDomain !== undefined && narrowed.length === 0) {
+          throw new AttestationVerificationError(
+            txHash,
+            `no complete message is addressed to destination domain ${opts.expectedDestinationDomain}`
+          );
+        }
         if (narrowed.length > 1) {
           throw new AttestationVerificationError(
             txHash,

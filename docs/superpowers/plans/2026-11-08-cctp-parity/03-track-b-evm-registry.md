@@ -140,12 +140,13 @@ git commit -m "fix(core): match the canonical depositForBurnWithHook ABI"
 - Test: `packages/core/test/domains.test.ts`
 
 **Interfaces:**
-- Produces: 31 entries; `DomainMeta.networkType` widened to `'EVM' | 'SVM' | 'Move' | 'Cairo' | 'Stellar'`; new `instantFinality: boolean` and `testnetOnly?: boolean`.
+- Produces: domain 8 (Sui); `instantFinality: boolean` and `testnetOnly?: boolean` on `DomainMeta`. `networkType` already accepts `string`, so no type widening is needed. Verify the final entry count against Circle's live table at execution time.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```typescript
 test('registry covers every CCTP v2 domain, including Sui', () => {
+  // Verify this count against Circle's live table on execution day.
   expect(Object.keys(CCTP_DOMAINS)).toHaveLength(31);
   expect(CCTP_DOMAINS[8]).toMatchObject({ chain: 'sui', name: 'Sui' });
   expect(isSupportedDomain(8)).toBe(true);
@@ -173,15 +174,16 @@ Expected: FAIL — 30 entries, no Sui, Starknet is EVM, no metadata fields.
 
 - [ ] **Step 3: Implement**
 
-Add:
+Add only domain 8. Domains 25 and 26 already exist; edit their metadata instead of inserting duplicate keys:
 
 ```typescript
   8: { domainId: 8, chain: 'sui', name: 'Sui', networkType: 'Move', instantFinality: true },
+  // edit the existing rows:
   25: { domainId: 25, chain: 'starknet', name: 'Starknet', networkType: 'Cairo', instantFinality: false },
   26: { domainId: 26, chain: 'arc', name: 'Arc', networkType: 'EVM', instantFinality: true, testnetOnly: true },
 ```
 
-Set `instantFinality` on every existing row: `true` for 1, 7, 13, 16, 18, 19; `false` otherwise. Widen `DomainMeta.networkType` to include `'Cairo'`. Update the file's header comment from 30 to 31 chains.
+Set `instantFinality` on every existing row: `true` for 1, 7, 13, 16, 18, 19; `false` otherwise. Update the file's header comment to match the count you verified, not a hardcoded 31.
 
 - [ ] **Step 4: Run, verify PASS**
 

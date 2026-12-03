@@ -170,6 +170,13 @@ test('rejects a frame whose hookData names a different recipient', async () => {
   })).rejects.toThrow(/hookData recipient .* does not match destinationAddress/);
 });
 
+test('rejects a forwarder frame with no hook recipient', async () => {
+  const rigged = makeAnchor({ frameHookRecipient: undefined });
+  await expect(rigged.receive({
+    sourceDomain: 6, burnTxHash: '0x' + '66'.repeat(32), destinationAddress: G_DEST, amount: 1_000_000n,
+  })).rejects.toThrow(/hookData recipient is missing/);
+});
+
 test('rejects a frame whose sourceDomain differs from the request', async () => {
   await expect(anchor.receive({
     sourceDomain: 5, burnTxHash: '0x' + 'ef'.repeat(32), destinationAddress: G_DEST, amount: 1_000_000n,
@@ -200,11 +207,11 @@ test('rejects feeExecuted >= amount', async () => {
 });
 ```
 
-Wire `makeAnchor` in `receive.test.ts` to build full frames via the same builder as A1, exposing `frameRecipient` and `frameOverrides`.
+Wire `makeAnchor` in `receive.test.ts` to build full frames via the same builder as A1, exposing `frameRecipient`, `frameHookRecipient`, and `frameOverrides`.
 
 - [ ] **Step 2: Run, verify FAIL**
 
-Run: `npx jest packages/core/test/receive.test.ts --no-coverage -t "hookData names|sourceDomain differs|non-V2 header|not the configured forwarder|feeExecuted"`
+Run: `npx jest packages/core/test/receive.test.ts --no-coverage -t "hookData names|hookData recipient is missing|sourceDomain differs|non-V2 header|not the configured forwarder|feeExecuted"`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement**
@@ -243,7 +250,10 @@ function validateInboundFrame(
     throw new AttestationVerificationError('frame', `mintRecipient ${frame.mintRecipient} does not match forwarder ${forwarded}`);
   }
   const declared = translateToStellar(expected.destinationAddress);
-  if (frame.hookRecipient !== undefined && frame.hookRecipient !== declared) {
+  if (frame.hookRecipient === undefined) {
+    throw new AttestationVerificationError('frame', 'hookData recipient is missing');
+  }
+  if (frame.hookRecipient !== declared) {
     throw new AttestationVerificationError('frame', `hookData recipient ${frame.hookRecipient} does not match destinationAddress ${declared}`);
   }
   if (expected.sourceChainBlockNumber !== undefined && frame.expirationBlock !== 0n
@@ -280,7 +290,7 @@ git commit -m "fix(core): bind attested message to destination, forwarder, and s
 
 ---
 
-### Task A3: Stop requiring classic trustlines for C/M destinations
+### Task A3: Stop requiring classic trustlines for C destinations
 
 **Files:**
 - Modify: `packages/core/src/receive.ts`
@@ -310,6 +320,7 @@ test('does not require a G... dust collector when dust is zero', async () => {
 
 test('classifies G, M, and C StrKeys', () => {
   expect(isClassicAccount('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF')).toBe(true);
+  expect(isClassicAccount('MCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUAAAAAAAAAAAABFBI')).toBe(true);
   expect(isClassicAccount(CONTRACT_DEST)).toBe(false);
 });
 ```
@@ -325,9 +336,14 @@ Expected: FAIL.
 
 ```typescript
 export function isClassicAccount(dest: string): boolean {
-  return typeof dest === 'string' && StrKey.isValidEd25519PublicKey(dest);
+  return (
+    typeof dest === 'string' &&
+    (StrKey.isValidEd25519PublicKey(dest) || StrKey.isValidMed25519PublicKey(dest))
+  );
 }
 ```
+
+`M...` is a muxed pointer to an underlying `G...` account. The underlying account still needs the USDC trustline, so only `C...` skips the trustline check.
 
 `receive.ts`: wrap the whole trustline block (provider lookup, `ensureTrustline`) in `if (isClassicAccount(stellarDestination)) { ... }`, and guard dust-collector validation:
 
@@ -348,7 +364,7 @@ Expected: PASS.
 
 ```bash
 git add packages/core/src/receive.ts packages/core/src/trustline/index.ts packages/core/test/receive.test.ts packages/core/test/trustline.test.ts
-git commit -m "fix(core): support contract and muxed destinations without classic trustlines"
+git commit -m "fix(core): support contract destinations without classic trustlines"
 ```
 
 ---
@@ -429,6 +445,14 @@ test('rejects an executed tier below the requested one and records the tier othe
   await ok.receive({ sourceDomain: 6, burnTxHash: '0x' + 'f1'.repeat(32), destinationAddress: G_DEST, amount: 1_000_000n });
   expect(ok.store.get('0x' + 'f1'.repeat(32))?.minFinalityThresholdExecuted).toBe(2000);
 });
+
+test('reads the executed tier from the frame when Iris omits it', async () => {
+  const ok = makeAnchor({ executedTier: undefined, frameExecutedTier: 2000 });
+  await ok.receive({
+    sourceDomain: 6, burnTxHash: '0x' + 'f2'.repeat(32), destinationAddress: G_DEST, amount: 1_000_000n,
+  });
+  expect(ok.store.get('0x' + 'f2'.repeat(32))?.minFinalityThresholdExecuted).toBe(2000);
+});
 ```
 
 - [ ] **Step 2: Run, verify FAIL**
@@ -438,15 +462,17 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement**
 
-After frame validation:
+After frame validation, the decoded frame is authoritative. Read `frame.finalityThresholdExecuted` (uint32 at byte 144); use the Iris result only when the frame field is absent:
 
 ```typescript
+  const executedTier = frame.finalityThresholdExecuted
+    ?? attResult.finalityThresholdExecuted;
   if (params.minFinalityThreshold !== undefined
-      && attResult.finalityThresholdExecuted !== undefined
-      && attResult.finalityThresholdExecuted < params.minFinalityThreshold) {
+      && executedTier !== undefined
+      && executedTier < params.minFinalityThreshold) {
     throw new AttestationVerificationError(
       burnTxHash,
-      `executed finality ${attResult.finalityThresholdExecuted} is below requested ${params.minFinalityThreshold}`
+      `executed finality ${executedTier} is below requested ${params.minFinalityThreshold}`
     );
   }
 ```
@@ -454,7 +480,7 @@ After frame validation:
 Add to the `SettlementRecord` built in `receive.ts`:
 
 ```typescript
-    ...(attResult.finalityThresholdExecuted === undefined ? {} : { minFinalityThresholdExecuted: attResult.finalityThresholdExecuted }),
+    ...(executedTier === undefined ? {} : { minFinalityThresholdExecuted: executedTier }),
     ...(attResult.delayReason === undefined ? {} : { delayReason: attResult.delayReason }),
 ```
 

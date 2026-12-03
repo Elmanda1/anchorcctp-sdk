@@ -257,11 +257,27 @@ Resolve the sequence in `submitMint` before building:
     const xdr = buildMintAndForwardXdr({ ...params, sourceSequence });
 ```
 
-Deprecate `DEFAULT_FORWARDER` (keep the export for compatibility, mark `@deprecated`, stop using it internally). Update call sites under `scripts/`, `packages/cli/`, and `apps/demo/` to pass `networkPassphrase` and a forwarder id.
+Deprecate `DEFAULT_FORWARDER` (keep the export for compatibility, mark `@deprecated`, stop using it internally).
+
+Update every call site. Run the scanner first; the list below is the expected set, not a substitute for the scan:
+
+```bash
+grep -rn "buildMintAndForwardXdr(" packages apps api scripts \
+  --include='*.ts' --include='*.tsx' | grep -v node_modules | grep -v dist
+```
+
+Expected call sites:
+- `packages/core/test/forwarder.test.ts`
+- `packages/core/test/branch-coverage.test.ts:23`
+- `packages/core/test/integration/testnet-gated.test.ts:24`
+- `packages/core/examples/receive-quickstart.ts` if it builds an XDR
+- any matching site under `scripts/`, `packages/cli/`, or `apps/demo/`
+
+Pass `networkPassphrase` and an explicit forwarder id at each site. Do not restore the defaults.
 
 - [ ] **Step 4: Fix the hookData comment**
 
-In the same file, replace the "88-byte hookData" comment with: variable length, `32 + strkey length` — 88 bytes for `G...`/`C...`, 133 for `M...`.
+In the same file, replace the "88-byte hookData" comment with: variable length, `32 + strkey length` — 88 bytes for `G...`/`C...`, 101 for `M...`.
 
 - [ ] **Step 5: Run, verify PASS**
 

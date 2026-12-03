@@ -227,9 +227,11 @@ git commit -m "docs: correct CCTP domain table and counts"
 - Modify: `docs/PRD.md`
 - Modify: `README.md`
 
+**Sequencing note:** the 25-minute budget text depends on Lane A Task C2. Do not write it until C2 has merged. If Lane A is still running, complete every other E7 edit and leave `TODO(R11)` in the working notes; the gate closes it.
+
 - [ ] **Step 1: Finality timings**
 
-Replace the blanket "1 to 3 min" and "5 to 15 minutes" claims with: Fast `~8–20 s`; Standard from Ethereum/L2 `15–19 min`; Standard from a Stellar source `1 block, ~5 s`. State that the default SDK budget is 25 minutes (`attestationTimeoutMs`).
+Replace the blanket "1 to 3 min" and "5 to 15 minutes" claims with: Fast `~8–20 s`; Standard from Ethereum/L2 `15–19 min`; Standard from a Stellar source `1 block, ~5 s`. After C2 merges, state that the default SDK budget is 25 minutes (`attestationTimeoutMs`).
 
 - [ ] **Step 2: Backoff wording**
 
@@ -245,7 +247,7 @@ Add `sourceSequence` and an explicit `networkPassphrase` to the snippet so it ca
 
 - [ ] **Step 5: PRD counts**
 
-Replace "23+ chains" / "22 other chains" with "31 CCTP V2 domain IDs (2026-11-08)" and link the supported-chains page.
+Replace "23+ chains" / "22 other chains" with the domain count verified against Circle's live table at execution time, and link the supported-chains page.
 
 - [ ] **Step 6: Verify and commit**
 
