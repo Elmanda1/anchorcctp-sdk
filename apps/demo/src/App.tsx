@@ -1,5 +1,4 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { AnimatedNavbar } from './components/ui/AnimatedNavbar';
 import { HeroSection } from './components/HeroSection';
 import { WalletState, connectFreighter } from './wallet/freighter';
@@ -60,12 +59,6 @@ export function App() {
     window.open(url, '_blank', 'noreferrer');
   };
 
-  const pageVariants = {
-    initial: { opacity: 0, y: 12 },
-    in: { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
-    out: { opacity: 0, y: -12, transition: { duration: 0.25, ease: [0.7, 0, 0.84, 0] } },
-  };
-
   return (
     <div className="relative min-h-screen flex flex-col bg-[#070C18] text-slate-100 selection:bg-[#3E6BFF] selection:text-white bg-grid-lines font-sans">
       <div className="bg-mesh-glow">
@@ -82,52 +75,43 @@ export function App() {
       />
 
       <main className="relative z-10 w-full flex-grow flex flex-col pt-32 lg:pt-40 pb-16">
-        <AnimatePresence mode="wait" initial={false}>
-          {currentPage === 'home' && (
-            <motion.div
-              key="home"
-              initial="initial"
-              animate="in"
-              exit="out"
-              variants={pageVariants}
-              className="w-full flex flex-col space-y-16"
-            >
-              <HeroSection
-                onExploreDemo={scrollToDemo}
-                onExploreDocs={scrollToDocs}
+        {currentPage === 'home' && (
+          <div className="w-full flex flex-col space-y-16">
+            <HeroSection
+              onExploreDemo={scrollToDemo}
+              onExploreDocs={scrollToDocs}
+            />
+            <Suspense fallback={<div className="min-h-[1200px]" aria-hidden="true" />}>
+              <CatalogSection
+                wallet={wallet}
+                onConnectWallet={handleConnectWallet}
               />
-              <Suspense fallback={<div className="min-h-[600px]" aria-hidden="true" />}>
-                <CatalogSection
-                  wallet={wallet}
-                  onConnectWallet={handleConnectWallet}
-                />
-                <WorkflowSection />
-                <FaqSection />
-              </Suspense>
-            </motion.div>
-          )}
-          {currentPage === 'privacy' && (
-            <motion.div key="privacy" initial="initial" animate="in" exit="out" variants={pageVariants} className="w-full">
-              <Suspense fallback={null}>
-                <PrivacyPolicyPage onNavigate={setCurrentPage} />
-              </Suspense>
-            </motion.div>
-          )}
-          {currentPage === 'terms' && (
-            <motion.div key="terms" initial="initial" animate="in" exit="out" variants={pageVariants} className="w-full">
-              <Suspense fallback={null}>
-                <TermsOfServicePage onNavigate={setCurrentPage} />
-              </Suspense>
-            </motion.div>
-          )}
-          {currentPage === 'support' && (
-            <motion.div key="support" initial="initial" animate="in" exit="out" variants={pageVariants} className="w-full">
-              <Suspense fallback={null}>
-                <SupportPage onNavigate={setCurrentPage} />
-              </Suspense>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              <WorkflowSection />
+              <FaqSection />
+            </Suspense>
+          </div>
+        )}
+        {currentPage === 'privacy' && (
+          <div className="w-full">
+            <Suspense fallback={null}>
+              <PrivacyPolicyPage onNavigate={setCurrentPage} />
+            </Suspense>
+          </div>
+        )}
+        {currentPage === 'terms' && (
+          <div className="w-full">
+            <Suspense fallback={null}>
+              <TermsOfServicePage onNavigate={setCurrentPage} />
+            </Suspense>
+          </div>
+        )}
+        {currentPage === 'support' && (
+          <div className="w-full">
+            <Suspense fallback={null}>
+              <SupportPage onNavigate={setCurrentPage} />
+            </Suspense>
+          </div>
+        )}
       </main>
 
       <Suspense fallback={null}>

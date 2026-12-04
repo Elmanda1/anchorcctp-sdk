@@ -40,16 +40,36 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
       document.head.appendChild(script);
     };
 
-    const idleWindow = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    let idleId: number | undefined;
     let timerId: number | undefined;
-    if (typeof idleWindow.requestIdleCallback === 'function') {
-      idleId = idleWindow.requestIdleCallback(loadGtag, { timeout: 2500 });
+    let interactionBound = false;
+    const interactionEvents = ['pointerdown', 'keydown', 'scroll'] as const;
+
+    const triggerLoad = () => {
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+        timerId = undefined;
+      }
+      if (interactionBound) {
+        for (const ev of interactionEvents) {
+          window.removeEventListener(ev, triggerLoad);
+        }
+        interactionBound = false;
+      }
+      loadGtag();
+    };
+
+    const scheduleFallback = () => {
+      timerId = window.setTimeout(triggerLoad, 5000);
+    };
+
+    interactionBound = true;
+    for (const ev of interactionEvents) {
+      window.addEventListener(ev, triggerLoad, { once: true, passive: true });
+    }
+    if (document.readyState === 'complete') {
+      scheduleFallback();
     } else {
-      timerId = window.setTimeout(loadGtag, 1500);
+      window.addEventListener('load', scheduleFallback, { once: true });
     }
 
     try {
@@ -92,8 +112,11 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
     document.addEventListener('click', onDocumentClick, { passive: true });
     return () => {
       document.removeEventListener('click', onDocumentClick);
-      if (idleId !== undefined && typeof idleWindow.cancelIdleCallback === 'function') {
-        idleWindow.cancelIdleCallback(idleId);
+      window.removeEventListener('load', scheduleFallback);
+      if (interactionBound) {
+        for (const ev of interactionEvents) {
+          window.removeEventListener(ev, triggerLoad);
+        }
       }
       if (timerId !== undefined) {
         window.clearTimeout(timerId);

@@ -1,10 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { motion, useScroll, useMotionValueEvent, useTransform } from "framer-motion";
 import { List, Wallet } from "@phosphor-icons/react";
 import { cn } from "../../lib/utils";
-
 import { WalletState } from "../../wallet/freighter";
 
 interface AnimatedNavProps {
@@ -24,97 +22,45 @@ const navItems = [
 
 const EXPAND_SCROLL_THRESHOLD = 80;
 
-// Docs site (VitePress, same domain in prod at /docs).
-// Override locally with VITE_DOCS_URL=http://localhost:5174/docs/
 const DOCS_URL: string =
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_DOCS_URL ??
   '/docs/';
 
-const containerVariants = {
-  expanded: {
-    y: 0,
-    opacity: 1,
-    left: "50%",
-    x: "-50%",
-    width: "auto",
-    transition: {
-      type: "spring",
-      stiffness: 70,
-      damping: 20,
-      mass: 1,
-      staggerChildren: 0.04,
-      delayChildren: 0.05,
-    },
-  },
-  collapsed: {
-    y: 0,
-    opacity: 1,
-    left: "2rem",
-    x: "0%",
-    width: "3.5rem",
-    transition: {
-      type: "spring",
-      stiffness: 70,
-      damping: 20,
-      mass: 1,
-      when: "afterChildren",
-      staggerChildren: 0.03,
-      staggerDirection: -1,
-    },
-  },
-};
-
-const logoVariants = {
-  expanded: { opacity: 1, scale: 1, x: 0, transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1] } },
-  collapsed: { opacity: 0, scale: 0.8, x: -10, transition: { duration: 0.2 } },
-};
-
-const itemVariants = {
-  expanded: { opacity: 1, scale: 1, x: 0, transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1] } },
-  collapsed: { opacity: 0, scale: 0.8, x: -10, transition: { duration: 0.15 } },
-};
-
-const collapsedIconVariants = {
-  expanded: { opacity: 0, scale: 0.6, rotate: -45, transition: { duration: 0.2 } },
-  collapsed: {
-    opacity: 1,
-    scale: 1,
-    rotate: 0,
-    transition: {
-      type: "spring",
-      stiffness: 150,
-      damping: 15,
-      delay: 0.1,
-    }
-  },
-};
-
 export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSection, onNavigate }: AnimatedNavProps) {
   const [isExpanded, setExpanded] = React.useState(true);
+  const [isAtFooter, setAtFooter] = React.useState(false);
 
-  const { scrollY } = useScroll();
   const lastScrollY = React.useRef(0);
   const scrollPositionOnCollapse = React.useRef(0);
 
-  useMotionValueEvent(scrollY, "change", (latest) => {
-    const previous = lastScrollY.current;
+  React.useEffect(() => {
+    const onScroll = () => {
+      const latest = window.scrollY;
+      const previous = lastScrollY.current;
+      const atBottom = window.innerHeight + latest >= document.body.offsetHeight - 200;
 
-    // Hide navbar if near the bottom of the page (footer)
-    const isAtBottom = typeof window !== 'undefined' &&
-      (window.innerHeight + window.scrollY >= document.body.offsetHeight - 200);
+      setAtFooter(atBottom);
+      setExpanded((curr) => {
+        if (atBottom) {
+          scrollPositionOnCollapse.current = latest;
+          return false;
+        }
+        if (curr && latest > previous && latest > 150) {
+          scrollPositionOnCollapse.current = latest;
+          return false;
+        }
+        if (!curr && !atBottom && latest < previous && scrollPositionOnCollapse.current - latest > EXPAND_SCROLL_THRESHOLD) {
+          return true;
+        }
+        return curr;
+      });
 
-    if (isAtBottom) {
-      setExpanded(false);
-      scrollPositionOnCollapse.current = latest;
-    } else if (isExpanded && latest > previous && latest > 150) {
-      setExpanded(false);
-      scrollPositionOnCollapse.current = latest;
-    } else if (!isExpanded && !isAtBottom && latest < previous && (scrollPositionOnCollapse.current - latest > EXPAND_SCROLL_THRESHOLD)) {
-      setExpanded(true);
-    }
+      lastScrollY.current = latest;
+    };
 
-    lastScrollY.current = latest;
-  });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const handleNavClick = (e: React.MouseEvent) => {
     if (!isExpanded) {
@@ -123,31 +69,23 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
     }
   };
 
-  const footerOpacity = useTransform(scrollY, (y) => {
-    if (typeof window === 'undefined') return 1;
-    return window.innerHeight + y >= document.body.offsetHeight - 200 ? 0 : 1;
-  });
-
   return (
-    <motion.nav
-      initial={{ y: -80, opacity: 0 }}
-      animate={isExpanded ? "expanded" : "collapsed"}
-      variants={containerVariants}
-      whileHover={!isExpanded ? { scale: 1.1 } : {}}
-      whileTap={!isExpanded ? { scale: 0.95 } : {}}
+    <nav
+      aria-label="Primary navigation"
       onClick={handleNavClick}
-      style={{
-        opacity: footerOpacity,
-        pointerEvents: isExpanded || !isExpanded ? 'auto' : 'none',
-      }}
+      style={{ opacity: isAtFooter ? 0 : 1 }}
       className={cn(
-        "fixed top-6 z-50 flex items-center justify-between overflow-hidden rounded-full border border-slate-800/90 bg-slate-900/95 shadow-2xl backdrop-blur-xl h-14 sm:h-16 px-6 sm:px-8 max-w-[92vw]",
-        !isExpanded && "cursor-pointer justify-center px-0 h-14"
+        "fixed top-6 z-50 flex items-center justify-between overflow-hidden rounded-full border border-slate-800/90 bg-slate-900/95 shadow-2xl backdrop-blur-xl h-14 sm:h-16 transition-all duration-300 max-w-[92vw]",
+        isExpanded
+          ? "left-1/2 -translate-x-1/2 w-auto px-6 sm:px-8"
+          : "left-8 translate-x-0 w-14 cursor-pointer justify-center px-0 h-14 hover:scale-110 active:scale-95"
       )}
     >
-      <motion.div
-        variants={logoVariants}
-        className="flex-shrink-0 flex items-center font-semibold cursor-pointer pr-2"
+      <div
+        className={cn(
+          "flex-shrink-0 flex items-center font-semibold cursor-pointer pr-2 transition-all duration-200",
+          !isExpanded && "opacity-0 scale-75 pointer-events-none"
+        )}
         onClick={() => {
           onNavigate?.('home');
           setActiveSection?.('hero');
@@ -155,20 +93,18 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
         }}
       >
         <img src="/assets/img/final.svg" alt="Anchor CCTP Logo" width={28} height={28} className="h-7 w-7 object-contain" />
-      </motion.div>
+      </div>
 
-      <motion.div
-        variants={itemVariants}
+      <div
         className={cn(
-          "flex items-center gap-1 sm:gap-3 px-2 sm:px-4",
-          !isExpanded && "pointer-events-none opacity-0 transition-opacity duration-200"
+          "flex items-center gap-1 sm:gap-3 px-2 sm:px-4 transition-opacity duration-200",
+          !isExpanded && "pointer-events-none opacity-0"
         )}
       >
         {navItems.map((item) => (
-          <motion.a
+          <a
             key={item.name}
             href={item.href}
-            variants={itemVariants}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -183,28 +119,27 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
             )}
           >
             {item.name}
-          </motion.a>
+          </a>
         ))}
-      </motion.div>
+      </div>
 
-      <motion.div
-        variants={itemVariants}
+      <div
         className={cn(
-          "flex items-center space-x-3 pl-2",
-          !isExpanded && "pointer-events-none opacity-0 transition-opacity duration-200"
+          "flex items-center space-x-3 pl-2 transition-opacity duration-200",
+          !isExpanded && "pointer-events-none opacity-0"
         )}
       >
-        <motion.a
+        <a
           href={DOCS_URL}
           target="_blank"
           rel="noreferrer"
-          variants={itemVariants}
           onClick={(e) => e.stopPropagation()}
           className="text-xs sm:text-sm font-extrabold transition-all px-4 py-2 rounded-full cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800/60"
         >
           Docs
-        </motion.a>
+        </a>
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             onConnect?.();
@@ -214,16 +149,16 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
           <Wallet className="w-4 h-4 mr-2" />
           <span>{wallet?.connected ? `${wallet.address?.slice(0, 6)}...${wallet.address?.slice(-4)}` : "Connect Wallet"}</span>
         </button>
-      </motion.div>
-
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <motion.div
-          variants={collapsedIconVariants}
-          animate={isExpanded ? "expanded" : "collapsed"}
-        >
-          <List className="h-5 w-5 text-white" />
-        </motion.div>
       </div>
-    </motion.nav>
+
+      <div
+        className={cn(
+          "absolute inset-0 flex items-center justify-center pointer-events-none transition-all duration-200",
+          isExpanded ? "opacity-0 scale-75 -rotate-45" : "opacity-100 scale-100 rotate-0"
+        )}
+      >
+        <List className="h-5 w-5 text-white" />
+      </div>
+    </nav>
   );
 }
