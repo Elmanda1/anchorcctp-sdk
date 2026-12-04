@@ -4,7 +4,100 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/assets/img/final.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AnchorCCTP - Universal USDC Cross-Chain Ingestion for Stellar</title>
+    <title>AnchorCCTP: Cross-Chain USDC Settlement for Stellar</title>
+    <link rel="canonical" href="https://anchorcctp.dev/" />
+    <meta
+      name="description"
+      content="AnchorCCTP is an open-source TypeScript SDK for Stellar anchors to settle 1:1 USDC deposits from 26+ Circle CCTP domains on Soroban with lossless Stroop math."
+    />
+    <meta property="og:site_name" content="AnchorCCTP" />
+    <meta property="og:url" content="https://anchorcctp.dev/" />
+    <meta property="og:title" content="AnchorCCTP: Cross-Chain USDC Settlement for Stellar" />
+    <meta
+      property="og:description"
+      content="Accept 1:1 USDC deposits from 26+ Circle CCTP domains on Stellar via Circle Iris attestation and Soroban forwarder contracts."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AnchorCCTP: Cross-Chain USDC Settlement for Stellar" />
+    <meta
+      name="twitter:description"
+      content="Accept 1:1 USDC deposits from 26+ Circle CCTP domains on Stellar via Circle Iris attestation and Soroban forwarder contracts."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://anchorcctp.dev/#organization",
+            "name": "AnchorCCTP",
+            "url": "https://anchorcctp.dev/",
+            "email": "support@anchorcctp.dev",
+            "sameAs": [
+              "https://github.com/Elmanda1/anchorcctp-sdk"
+            ]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://anchorcctp.dev/#software",
+            "name": "AnchorCCTP",
+            "url": "https://anchorcctp.dev/",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Cross-platform",
+            "publisher": {
+              "@id": "https://anchorcctp.dev/#organization"
+            },
+            "description": "Open-source TypeScript SDK for Stellar anchors to accept 1:1 cross-chain USDC deposits from 26+ Circle CCTP domains on Soroban."
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is AnchorCCTP?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "AnchorCCTP is an open-source TypeScript SDK that accepts 1:1 cross-chain USDC deposits from 26+ Circle CCTP blockchains into Stellar without bridging friction."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does 6-to-7 Stroop decimal conversion work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Circle CCTP standardizes on 6 decimal places for USDC, whereas Stellar native assets use 7 decimals (Stroop). AnchorCCTP performs automated integer scaling with zero rounding loss."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which Circle CCTP domains are supported?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "AnchorCCTP supports all production Circle CCTP domains, including Ethereum, Solana, Arbitrum, Optimism, Polygon, Base, Avalanche, and Stellar (Domain 27)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does the Soroban forwarder contract do?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The Soroban contract acts as an on-chain minting proxy on Stellar: it verifies Circle Iris attestation signatures and automatically provisions destination USDC trustlines (capped at 2 XLM)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How are deposit orders tracked and deduplicated?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Every transfer includes a verified burn hash tracked in an idempotency store. You can query status and inspect attestation proofs on-chain in real time."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

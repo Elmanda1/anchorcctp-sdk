@@ -1,0 +1,24 @@
+# AnchorCCTP
+
+> AnchorCCTP is an open-source TypeScript SDK (`@anchor-cctp/core-sdk`) and CLI (`@anchor-cctp/cli`) for Stellar anchors to accept 1:1 cross-chain USDC deposits from 26+ Circle CCTP domains on Soroban.
+
+## Overview
+
+- **SDK:** `@anchor-cctp/core-sdk` (TypeScript)
+- **Settlement Network:** Stellar (CCTP Domain 27) via Soroban forwarder contract
+- **Attestation:** Circle Iris API (`https://iris-api.circle.com`) cryptographic proof verification
+- **Decimal Math:** Lossless integer scaling from 6-decimal source USDC to 7-decimal Stellar Stroops
+- **Replay Protection:** Burn transaction hash idempotency store
+- **Trustline Handling:** Optional Soroban-delegated trustline creation capped at 2 XLM
+
+## Mainnet Configuration
+
+- **Production Site:** https://anchorcctp.dev/
+- **USDC Issuer:** `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`
+- **Forwarder Contract:** `CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T`
+- **Stellar TOML:** https://anchorcctp.dev/.well-known/stellar.toml
+
+## Repository & Docs
+
+- **GitHub:** https://github.com/Elmanda1/anchorcctp-sdk
+- **Docs:** https://anchorcctp.dev/docs/
