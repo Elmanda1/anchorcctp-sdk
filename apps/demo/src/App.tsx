@@ -11,6 +11,7 @@ import { WalletState, connectFreighter } from './wallet/freighter';
 import { PrivacyPolicyPage } from './components/PrivacyPolicyPage';
 import { TermsOfServicePage } from './components/TermsOfServicePage';
 import { SupportPage } from './components/SupportPage';
+import { AnalyticsTracker } from './components/AnalyticsTracker';
 
 export function App() {
   const [wallet, setWallet] = useState<WalletState>({
@@ -110,6 +111,7 @@ export function App() {
       </main>
 
       <AnimatedFooter onNavigate={setCurrentPage} />
+      <AnalyticsTracker currentPage={currentPage} />
     </div>
   );
 }
