@@ -26,7 +26,7 @@ const EXPAND_SCROLL_THRESHOLD = 80;
 
 // Docs site (VitePress, same domain in prod at /docs).
 // Override locally with VITE_DOCS_URL=http://localhost:5174/docs/
-export const DOCS_URL: string =
+const DOCS_URL: string =
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_DOCS_URL ??
   '/docs/';
 
@@ -154,7 +154,7 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
           document.getElementById('hero')?.scrollIntoView({ behavior: 'smooth' });
         }}
       >
-        <img src="/assets/img/final.svg" alt="Anchor CCTP Logo" className="h-7 w-7 object-contain" />
+        <img src="/assets/img/final.svg" alt="Anchor CCTP Logo" width={28} height={28} className="h-7 w-7 object-contain" />
       </motion.div>
 
       <motion.div
@@ -178,7 +178,7 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
             className={cn(
               "text-xs sm:text-sm font-extrabold transition-all px-4 py-2 rounded-full cursor-pointer whitespace-nowrap",
               activeSection === item.id
-                ? "text-white bg-[#3E6BFF] shadow-sm"
+                ? "text-white bg-[#2553E8] shadow-sm"
                 : "text-slate-300 hover:text-white hover:bg-slate-800/60"
             )}
           >
@@ -209,7 +209,7 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
             e.stopPropagation();
             onConnect?.();
           }}
-          className="text-xs font-extrabold bg-[#3E6BFF] hover:bg-[#345CE0] text-white px-5 py-2.5 rounded-full transition-all shadow-md cursor-pointer shrink-0 whitespace-nowrap flex items-center"
+          className="text-xs font-extrabold bg-[#2553E8] hover:bg-[#1E45C9] text-white px-5 py-2.5 rounded-full transition-all shadow-md cursor-pointer shrink-0 whitespace-nowrap flex items-center"
         >
           <Wallet className="w-4 h-4 mr-2" />
           <span>{wallet?.connected ? `${wallet.address?.slice(0, 6)}...${wallet.address?.slice(-4)}` : "Connect Wallet"}</span>

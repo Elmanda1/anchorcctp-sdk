@@ -33,7 +33,7 @@ export const FaqSection: React.FC = () => {
   };
 
   return (
-    <section id="faq" className="py-24 relative bg-[#03060c] w-full border-t border-slate-800/60 font-sans overflow-hidden">
+    <section id="faq" className="py-24 relative bg-[#03060c] w-full border-t border-slate-800/60 font-sans overflow-hidden [content-visibility:auto] [contain-intrinsic-size:auto_900px]">
       <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-16 space-y-16">
 
         <motion.div

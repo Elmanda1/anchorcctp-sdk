@@ -42,17 +42,17 @@ const CHAIN_LOGOS: Record<string, string> = {
   solana: '/logos/solana.svg',
   base: '/logos/base.svg',
   polygon: '/logos/polygon.svg',
-  aptos: '/logos/aptos.png',
-  linea: '/logos/linea.png',
-  sonic: '/logos/sonic.png',
-  monad: '/logos/monad.png',
-  sei: '/logos/sei.png',
-  bnb: '/logos/bnb.png',
-  xdc: '/logos/xdc.png',
-  hyperevm: '/logos/hyperevm.png',
+  aptos: '/logos/aptos.webp',
+  linea: '/logos/linea.webp',
+  sonic: '/logos/sonic.webp',
+  monad: '/logos/monad.webp',
+  sei: '/logos/sei.webp',
+  bnb: '/logos/bnb.webp',
+  xdc: '/logos/xdc.webp',
+  hyperevm: '/logos/hyperevm.webp',
   stellar: '/logos/stellar.png',
-  cronos: '/logos/cronos.png',
-  plasma: '/logos/plasma.png',
+  cronos: '/logos/cronos.webp',
+  plasma: '/logos/plasma.webp',
 };
 
 const CHAIN_MONOGRAMS: Record<string, { color: string; label: string }> = {
@@ -76,7 +76,19 @@ const DomainLogo: React.FC<{ chain: string; name: string; className?: string }> 
   className,
 }) => {
   const src = CHAIN_LOGOS[chain];
-  if (src) return <img src={src} alt={name} className={className} />;
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        width={30}
+        height={30}
+        loading="lazy"
+        decoding="async"
+        className={className}
+      />
+    );
+  }
 
   const mark = CHAIN_MONOGRAMS[chain] ?? { color: '#334155', label: name.charAt(0) };
   return (
@@ -721,10 +733,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
                 <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 p-4 space-y-3">
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                    <label htmlFor="usdc-amount" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                       Amount (USDC)
                     </label>
                     <input
+                      id="usdc-amount"
                       type="number"
                       value={usdcAmount}
                       onChange={(e) => setUsdcAmount(e.target.value)}
@@ -733,10 +746,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                    <label htmlFor="burn-tx-hash" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                       Burn Tx Hash
                     </label>
                     <input
+                      id="burn-tx-hash"
                       type="text"
                       value={burnTxHash}
                       onChange={(e) => setBurnTxHash(e.target.value)}
@@ -746,10 +760,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                    <label htmlFor="stellar-destination" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                       Stellar destination
                     </label>
                     <input
+                      id="stellar-destination"
                       type="text"
                       readOnly
                       value={wallet.connected && wallet.address ? wallet.address : 'Connect Freighter Wallet…'}
@@ -826,10 +841,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  <label htmlFor="max-fee" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                     Max Fee (USDC, optional)
                   </label>
                   <input
+                    id="max-fee"
                     type="text"
                     value={maxFee}
                     onChange={(e) => setMaxFee(e.target.value)}
@@ -862,10 +878,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
                 {wallet.connected && (
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                    <label htmlFor="simulate-error" className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                       Simulate Error
                     </label>
                     <select
+                      id="simulate-error"
                       value={simError}
                       onChange={(e) => setSimError(e.target.value)}
                       disabled={inputsDisabled}
@@ -882,7 +899,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                 <button
                   onClick={wallet.connected ? handleExecuteDeposit : onConnectWallet}
                   disabled={inputsDisabled}
-                  className="mt-auto w-full py-3.5 rounded-xl bg-[#3E6BFF] hover:bg-[#345CE0] text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                  className="mt-auto w-full py-3.5 rounded-xl bg-[#2553E8] hover:bg-[#1E45C9] text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-wait"
                 >
                   {inFlight || waiting ? (
                     <>

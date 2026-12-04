@@ -91,7 +91,7 @@ export const WorkflowSection: React.FC = () => {
   ];
 
   return (
-    <section id="features" className="py-16 relative bg-slate-50 dark:bg-slate-950 w-full">
+    <section id="features" className="py-16 relative bg-[#070C18] w-full [content-visibility:auto] [contain-intrinsic-size:auto_1800px]">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16 space-y-16">
         <div className="space-y-8">
           <motion.div
@@ -100,7 +100,7 @@ export const WorkflowSection: React.FC = () => {
             viewport={{ once: true }}
             className="space-y-2 text-left"
           >
-            <h2 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight sm:text-4xl">
+            <h2 className="text-3xl font-black text-white tracking-tight sm:text-4xl">
               CCTP Ingestion Lifecycle
             </h2>
             <p className="text-slate-300 max-w-xl text-sm font-medium">
