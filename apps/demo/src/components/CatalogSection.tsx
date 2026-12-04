@@ -586,7 +586,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
             transition={{ duration: 0.6, ease: 'easeOut' }}
             className="lg:col-span-3 space-y-5 lg:sticky lg:top-32"
           >
-            <p className="font-mono text-xs font-bold uppercase tracking-[0.3em] text-[#3E6BFF]">
+            <p className="font-mono text-xs font-bold uppercase tracking-[0.3em] text-[#6B93FF]">
               How to use
             </p>
             <h2 className="text-5xl xl:text-6xl font-black text-white tracking-tighter leading-[0.95]">
@@ -633,7 +633,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       onClick={() => setSelectedCategory(cat.id)}
                       className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
                         selectedCategory === cat.id
-                          ? 'bg-[#3E6BFF] text-white shadow-lg shadow-blue-500/25'
+                          ? 'bg-[#2553E8] text-white shadow-lg shadow-blue-500/25'
                           : 'bg-slate-900/80 text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700'
                       }`}
                     >
@@ -642,7 +642,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                   ))}
                 </div>
 
-                <p className="text-[11px] font-mono text-slate-500 -mt-3">
+                <p className="text-[11px] font-mono text-slate-400 -mt-3">
                   {filteredDomains.length} source chains available — scroll for more
                 </p>
 
@@ -684,10 +684,10 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                                 {domain.networkType}
                               </span>
                             </span>
-                            <span className="block text-[11px] font-mono text-slate-500">ID: {domain.domainId} · CCTP v1 Standard</span>
+                            <span className="block text-[11px] font-mono text-slate-400">ID: {domain.domainId} · CCTP v1 Standard</span>
                           </span>
                           <span className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center text-[12px] font-black ${
-                            isSelected ? 'bg-[#3E6BFF] border-[#3E6BFF] text-white' : 'border-slate-700 text-transparent'
+                            isSelected ? 'bg-[#2553E8] border-[#2553E8] text-white' : 'border-slate-700 text-transparent'
                           }`}>
                             ✓
                           </span>
@@ -726,7 +726,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     <span className="block text-sm font-extrabold text-white truncate">{activeDomain.name}</span>
                     <span className="block text-[11px] font-mono text-blue-400 font-bold">Circle Domain ID: {activeDomain.domainId}</span>
                   </span>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#3E6BFF] text-white shadow-md shrink-0">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#2553E8] text-white shadow-md shrink-0">
                     Selected
                   </span>
                 </div>
@@ -768,7 +768,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       type="text"
                       readOnly
                       value={wallet.connected && wallet.address ? wallet.address : 'Connect Freighter Wallet…'}
-                      className="w-full bg-slate-950/60 border border-slate-800/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-500 cursor-not-allowed truncate"
+                      className="w-full bg-slate-950/60 border border-slate-800/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-400 cursor-not-allowed truncate"
                     />
                   </div>
                 </div>
@@ -830,7 +830,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                         disabled={inputsDisabled || (mode === 'fast' && fastUnavailable)}
                         className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                           deposit.mode === mode
-                            ? 'bg-[#3E6BFF] text-white shadow-md'
+                            ? 'bg-[#2553E8] text-white shadow-md'
                             : 'bg-slate-900/80 text-slate-400 border border-slate-800 hover:text-white hover:border-slate-700'
                         }`}
                       >
@@ -853,7 +853,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     disabled={inputsDisabled}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:ring-2 focus:ring-[#3E6BFF] outline-none transition-all"
                   />
-                  <p className="text-[11px] font-mono text-slate-500">
+                  <p className="text-[11px] font-mono text-slate-400">
                     Fee: {quote ? `${quote.minimumFee} bps` : quoteError ? 'unavailable' : 'quoting…'}
                   </p>
                   {overMax && (
@@ -971,12 +971,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                           <div className="flex flex-col items-center gap-1.5">
                             <span className={`w-7 h-7 rounded-full border flex items-center justify-center text-[11px] font-black transition-all ${
                               done ? 'bg-emerald-500 border-emerald-500 text-white'
-                              : current ? 'bg-[#3E6BFF] border-[#3E6BFF] text-white'
-                              : 'border-slate-700 text-slate-500'
+                              : current ? 'bg-[#2553E8] border-[#2553E8] text-white'
+                              : 'border-slate-700 text-slate-400'
                             }`}>
                               {done ? '✓' : i + 1}
                             </span>
-                            <span className={`text-[10px] font-bold ${done || current ? 'text-white' : 'text-slate-500'}`}>{label}</span>
+                            <span className={`text-[10px] font-bold ${done || current ? 'text-white' : 'text-slate-400'}`}>{label}</span>
                           </div>
                           {i < 2 && <div className={`flex-1 h-[2px] mx-1 mb-5 rounded ${i < activeIdx ? 'bg-emerald-500' : 'bg-slate-800'}`} />}
                         </React.Fragment>
@@ -1030,11 +1030,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                   ) : deposit.step === 'cancelled' ? (
                     <div className="space-y-3">
                       <p className="font-extrabold text-slate-200">Cancelled — no mint was attempted.</p>
-                      <p className="text-slate-500">Cancelling stops waiting; your burn stays valid — retry anytime.</p>
+                      <p className="text-slate-400">Cancelling stops waiting; your burn stays valid — retry anytime.</p>
                       <div className="flex gap-2">
                         <button
                           onClick={handleRetryStandard}
-                          className="flex-1 py-2.5 rounded-xl bg-[#3E6BFF] hover:bg-[#345CE0] text-white font-extrabold text-[11px] transition-all cursor-pointer"
+                          className="flex-1 py-2.5 rounded-xl bg-[#2553E8] hover:bg-[#1E45C9] text-white font-extrabold text-[11px] transition-all cursor-pointer"
                         >
                           Retry Standard
                         </button>
@@ -1060,7 +1060,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       </div>
                       {waiting && (
                         <div className="space-y-2 border-t border-slate-800 pt-3">
-                          <p className="text-slate-500">
+                          <p className="text-slate-400">
                             Cancelling stops waiting; your burn stays valid — retry anytime.
                           </p>
                           <button
@@ -1073,13 +1073,13 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       )}
                     </div>
                   ) : (
-                    <p className="text-slate-500 leading-relaxed">
+                    <p className="text-slate-400 leading-relaxed">
                       No transfer yet — pick a domain, fill in the burn hash, then execute. Live status shows up here.
                     </p>
                   )}
                 </div>
 
-                <div className="mt-auto pt-4 border-t border-slate-800/80 text-[11px] font-mono text-slate-500 space-y-1">
+                <div className="mt-auto pt-4 border-t border-slate-800/80 text-[11px] font-mono text-slate-400 space-y-1">
                   <div className="flex justify-between">
                     <span>Route:</span>
                     <span className="text-slate-200 font-bold">{activeDomain.name} → Stellar</span>

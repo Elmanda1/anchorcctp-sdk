@@ -153,7 +153,7 @@ export const WorkflowSection: React.FC = () => {
                       {/* Content without traditional card borders */}
                       <div className="relative z-10 pl-6 border-l-2 border-[#3E6BFF]/30 group-hover:border-[#3E6BFF] transition-colors duration-500 space-y-4">
                         <div className="inline-block relative">
-                          <span className="text-xs font-black uppercase tracking-widest text-[#3E6BFF] bg-[#3E6BFF]/10 px-3 py-1 rounded-sm">
+                          <span className="text-xs font-black uppercase tracking-widest text-[#6B93FF] bg-[#3E6BFF]/10 px-3 py-1 rounded-sm">
                             {item.badge}
                           </span>
                         </div>
