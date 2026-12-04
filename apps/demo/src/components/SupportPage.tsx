@@ -31,7 +31,7 @@ export const SupportPage: React.FC<Props> = ({ onNavigate }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-12">
           <a href="https://github.com/mothersgrace/anchorcctp-sdk" target="_blank" rel="noreferrer" className="block p-8 rounded-3xl bg-slate-900 border border-slate-800 hover:border-slate-600 transition-all group">
             <Code className="w-10 h-10 text-white mb-6" />
-            <h3 className="text-2xl font-bold text-white mb-3">GitHub Issues</h3>
+            <h2 className="text-2xl font-bold text-white mb-3">GitHub Issues</h2>
             <p className="text-slate-400 text-sm mb-6">
               Report bugs, submit feature requests, and review ongoing pull requests. This is the fastest channel for technical troubleshooting.
             </p>
@@ -42,7 +42,7 @@ export const SupportPage: React.FC<Props> = ({ onNavigate }) => {
 
           <a href="mailto:support@anchorcctp.dev" className="block p-8 rounded-3xl bg-slate-900 border border-slate-800 hover:border-slate-600 transition-all group">
             <Envelope className="w-10 h-10 text-white mb-6" />
-            <h3 className="text-2xl font-bold text-white mb-3">Direct Contact</h3>
+            <h2 className="text-2xl font-bold text-white mb-3">Direct Contact</h2>
             <p className="text-slate-400 text-sm mb-6">
               For partnership inquiries, anchor onboarding coordination, or responsible security disclosures.
             </p>

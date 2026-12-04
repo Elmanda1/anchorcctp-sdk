@@ -8,22 +8,22 @@ export const FaqSection: React.FC = () => {
   const faqs = [
     {
       question: 'What is AnchorCCTP?',
-      answer: 'AnchorCCTP is an open-source TypeScript SDK that accepts 1:1 cross-chain USDC deposits from 26+ Circle CCTP blockchains into the Stellar ecosystem without bridging friction.'
+      answer: 'AnchorCCTP is an open-source TypeScript SDK that accepts 1:1 cross-chain USDC deposits from 26+ Circle CCTP blockchains into Stellar without bridging friction.'
     },
     {
-      question: '6-to-7 Stroop Decimals',
-      answer: 'Circle CCTP standardizes on 6 decimal places for USDC, whereas Stellar native assets use 7 decimals (Stroop). AnchorCCTP performs automated high-precision integer scaling with zero rounding loss.'
+      question: 'How does 6-to-7 Stroop decimal conversion work?',
+      answer: 'Circle CCTP standardizes on 6 decimal places for USDC, whereas Stellar native assets use 7 decimals (Stroop). AnchorCCTP performs automated integer scaling with zero rounding loss.'
     },
     {
-      question: '26+ Circle CCTP Domains',
+      question: 'Which Circle CCTP domains are supported?',
       answer: 'AnchorCCTP supports all production Circle CCTP domains, including Ethereum, Solana, Arbitrum, Optimism, Polygon, Base, Avalanche, and Stellar (Domain 27).'
     },
     {
-      question: 'Soroban Forwarder Contract',
+      question: 'What does the Soroban forwarder contract do?',
       answer: 'The Soroban contract acts as an on-chain minting proxy on Stellar: it verifies Circle Iris attestation signatures and automatically provisions destination USDC trustlines (capped at 2 XLM).'
     },
     {
-      question: 'Deposit Order Tracking',
+      question: 'How are deposit orders tracked and deduplicated?',
       answer: 'Every transfer includes a verified burn hash tracked in an idempotency store. You can query status and inspect attestation proofs on-chain in real time.'
     },
   ];
@@ -36,7 +36,6 @@ export const FaqSection: React.FC = () => {
     <section id="faq" className="py-24 relative bg-[#03060c] w-full border-t border-slate-800/60 font-sans overflow-hidden">
       <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-16 space-y-16">
 
-        {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -47,7 +46,7 @@ export const FaqSection: React.FC = () => {
             Got questions?
           </h2>
           <p className="text-slate-400 text-base md:text-lg font-medium leading-relaxed max-w-sm">
-            Some of answered questions that might help you.
+            Answers to common integration questions.
           </p>
           <div className="hidden lg:block pt-8">
             <div className="w-20 h-1 bg-[#3E6BFF] rounded-full" />
@@ -117,7 +116,10 @@ export const FaqSection: React.FC = () => {
                       <div className="relative flex items-center justify-center w-72 h-72 lg:w-[30rem] lg:h-[30rem]">
                         <img
                           src="/assets/img/final.svg"
-                          alt="Logo"
+                          alt="AnchorCCTP emblem"
+                          width={416}
+                          height={416}
+                          loading="lazy"
                           className="w-64 h-64 lg:w-[26rem] lg:h-[26rem] object-contain drop-shadow-[0_0_40px_rgba(62,107,255,0.5)] relative z-10 hover:scale-105 transition-transform duration-500"
                         />
                       </div>

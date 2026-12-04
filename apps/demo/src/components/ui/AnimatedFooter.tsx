@@ -12,9 +12,6 @@ if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
 }
 
-// -------------------------------------------------------------------------
-// 2. MAGNETIC BUTTON PRIMITIVE (Zero Dependency)
-// -------------------------------------------------------------------------
 export type MagneticButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & 
   React.AnchorHTMLAttributes<HTMLAnchorElement> & {
     as?: React.ElementType;
@@ -89,15 +86,12 @@ const MagneticButton = React.forwardRef<HTMLElement, MagneticButtonProps>(
 );
 MagneticButton.displayName = "MagneticButton";
 
-// -------------------------------------------------------------------------
-// 3. MAIN COMPONENT
-// -------------------------------------------------------------------------
 const MarqueeItem = () => (
   <div className="flex items-center space-x-12 px-6">
     <span>Anchor CCTP SDK</span> <span className="text-blue-500/60">✦</span>
     <span>Cross-Chain Native</span> <span className="text-cyan-500/60">✦</span>
     <span>Soroban Smart Contracts</span> <span className="text-blue-500/60">✦</span>
-    <span>Seamless USDC Integration</span> <span className="text-cyan-500/60">✦</span>
+    <span>1:1 USDC Settlement</span> <span className="text-cyan-500/60">✦</span>
     <span>Built for Stellar</span> <span className="text-blue-500/60">✦</span>
   </div>
 );

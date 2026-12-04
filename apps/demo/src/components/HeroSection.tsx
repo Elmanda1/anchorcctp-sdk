@@ -87,7 +87,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     <section className="relative pt-8 pb-16 overflow-hidden border-b border-slate-800/80 w-full">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          {/* Left Column */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -96,7 +95,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             className="lg:col-span-7 space-y-6 text-left"
           >
 
-            {/* Main Title — gradient reserved for the single action word */}
             <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black text-white tracking-tight leading-[1.08]">
               Cross-Chain USDC <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#3E6BFF] via-[#60A5FA] to-[#06B6D4]">
@@ -105,12 +103,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               for Stellar Anchors.
             </h1>
 
-            {/* Description */}
             <p className="text-slate-300 text-base sm:text-lg max-w-2xl leading-relaxed font-medium">
-              Accept 1:1 USDC deposits from <strong className="text-white">26+ Circle CCTP domains</strong> directly on Stellar. Verified via Circle Iris attestation, executed on Soroban, with automatic 6-to-7 decimal Stroop conversion.
+              AnchorCCTP settles 1:1 USDC deposits from <strong className="text-white">26+ Circle CCTP domains</strong> directly on Stellar. Verified via Circle Iris attestation, executed on Soroban, with automatic 6-to-7 decimal Stroop conversion.
             </p>
 
-            {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2">
               <motion.button
                 whileHover={{ scale: 1.02 }}
@@ -144,7 +140,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           >
             <motion.div
               role="img"
-              aria-label="AnchorCCTP logo — anchor fused with the Stellar orbit mark, ringed by logos of the source chains a deposit can come from"
+              aria-label="AnchorCCTP logo: anchor fused with the Stellar orbit mark, ringed by source-chain logos"
               tabIndex={0}
               initial="rest"
               animate="rest"

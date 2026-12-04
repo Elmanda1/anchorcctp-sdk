@@ -145,7 +145,6 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
         !isExpanded && "cursor-pointer justify-center px-0 h-14"
       )}
     >
-      {/* Left Brand Logo Icon only */}
       <motion.div
         variants={logoVariants}
         className="flex-shrink-0 flex items-center font-semibold cursor-pointer pr-2"
@@ -158,7 +157,6 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
         <img src="/assets/img/final.svg" alt="Anchor CCTP Logo" className="h-7 w-7 object-contain" />
       </motion.div>
 
-      {/* Nav Links */}
       <motion.div
         variants={itemVariants}
         className={cn(
@@ -189,7 +187,6 @@ export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSect
         ))}
       </motion.div>
 
-      {/* Right Controls */}
       <motion.div
         variants={itemVariants}
         className={cn(

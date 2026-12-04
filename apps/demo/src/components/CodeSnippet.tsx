@@ -6,17 +6,14 @@ export const CodeSnippet: React.FC = () => {
 
   const codeExample = `import { createAnchorCCTP } from '@anchor-cctp/core-sdk';
 
-// 1. Initialize SDK with anchor configuration
 const cctp = createAnchorCCTP({
   dustCollectorAddress: 'GAM2LT4MNPTLO6ODP5UEB2OTNJTEDSZRGVQG4354AUSFI27YOO5KHVES', // anchor-owned sink, real G...
   trustline: { allowCreation: true, spendCapXlm: 2 }
 });
 
-// 2. Subscribe to real-time deposit lifecycle events
 cctp.on('onReceiving', (evt) => console.log('Attesting Iris Proof:', evt.burnTxHash));
 cctp.on('onSettled', (evt) => console.log('Settled on Stellar:', evt.amount, evt.txHash));
 
-// 3. Receive cross-chain USDC with single async function call
 const result = await cctp.receive({
   sourceDomain: 0, // Ethereum
   burnTxHash: '0x9a8f4c2e...',

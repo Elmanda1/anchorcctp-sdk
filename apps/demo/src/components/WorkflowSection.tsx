@@ -93,7 +93,6 @@ export const WorkflowSection: React.FC = () => {
   return (
     <section id="features" className="py-16 relative bg-slate-50 dark:bg-slate-950 w-full">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16 space-y-16">
-        {/* Section 1: Buying Workflow Timeline */}
         <div className="space-y-8">
           <motion.div
             initial={{ opacity: 0, y: 15 }}
@@ -176,16 +175,14 @@ export const WorkflowSection: React.FC = () => {
           </div>
         </div>
 
-        {/* Section 2: Core Capabilities Editorial Index (Cardless) */}
         <div className="pt-32 pb-24 border-t border-slate-800/50 mt-12">
           <div className="flex flex-col lg:flex-row gap-16 lg:gap-24 relative">
             
-            {/* Sticky Header */}
             <div className="lg:w-5/12 relative">
               <div className="sticky top-40 space-y-6">
-                <h3 className="text-4xl md:text-6xl lg:text-7xl font-black text-white tracking-tighter leading-[1.1]">
+                <h2 className="text-4xl md:text-6xl lg:text-7xl font-black text-white tracking-tighter leading-[1.1]">
                   Cross-Chain <br className="hidden lg:block"/> Core <br className="hidden lg:block"/> Engine
-                </h3>
+                </h2>
                 <p className="text-slate-400 text-base md:text-lg font-medium leading-relaxed max-w-sm">
                   Deterministic security guarantees and developer primitives for liquidity movement across Stellar.
                 </p>
@@ -225,14 +222,13 @@ export const WorkflowSection: React.FC = () => {
                     {React.cloneElement(feat.icon as React.ReactElement, { className: "w-10 h-10 md:w-12 md:h-12 relative z-10" })}
                   </motion.div>
 
-                  {/* Text Content */}
                   <div className="space-y-4 flex-grow max-w-full overflow-hidden">
-                    <motion.h4 
+                    <motion.h3 
                       variants={{ inactive: { x: 0, color: "#e2e8f0" }, active: { x: 8, color: "#ffffff" } }}
                       className="text-2xl md:text-3xl font-extrabold tracking-tight transition-all duration-500"
                     >
                       {feat.title}
-                    </motion.h4>
+                    </motion.h3>
                     <motion.p 
                       variants={{ inactive: { color: "#94a3b8" }, active: { color: "#cbd5e1" } }}
                       className="text-sm md:text-base font-medium leading-relaxed max-w-xl transition-colors duration-500"
