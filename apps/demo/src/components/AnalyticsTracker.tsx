@@ -23,7 +23,10 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
   useEffect(() => {
     if (!GA_ID) return;
 
-    if (!document.querySelector(`script[src*="googletagmanager.com/gtag/js?id=${GA_ID}"]`)) {
+    const loadGtag = () => {
+      if (document.querySelector(`script[src*="googletagmanager.com/gtag/js?id=${GA_ID}"]`)) {
+        return;
+      }
       window.dataLayer = window.dataLayer || [];
       window.gtag = function gtag(...args: unknown[]) {
         window.dataLayer?.push(args);
@@ -35,6 +38,18 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
       script.async = true;
       script.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
       document.head.appendChild(script);
+    };
+
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | undefined;
+    let timerId: number | undefined;
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      idleId = idleWindow.requestIdleCallback(loadGtag, { timeout: 2500 });
+    } else {
+      timerId = window.setTimeout(loadGtag, 1500);
     }
 
     try {
@@ -75,7 +90,15 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
     };
 
     document.addEventListener('click', onDocumentClick, { passive: true });
-    return () => document.removeEventListener('click', onDocumentClick);
+    return () => {
+      document.removeEventListener('click', onDocumentClick);
+      if (idleId !== undefined && typeof idleWindow.cancelIdleCallback === 'function') {
+        idleWindow.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
+    };
   }, []);
 
   useEffect(() => {

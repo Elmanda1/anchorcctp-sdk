@@ -87,13 +87,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     <section className="relative pt-8 pb-16 overflow-hidden border-b border-slate-800/80 w-full">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-50px" }}
-            transition={{ duration: 0.6, ease: 'easeOut' }}
-            className="lg:col-span-7 space-y-6 text-left"
-          >
+          <div className="lg:col-span-7 space-y-6 text-left">
 
             <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black text-white tracking-tight leading-[1.08]">
               Cross-Chain USDC <br />
@@ -112,7 +106,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={onExploreDemo}
-                className="px-7 py-4 rounded-full font-extrabold text-sm bg-[#3E6BFF] hover:bg-[#345CE0] text-white shadow-lg flex items-center justify-center space-x-2 cursor-pointer"
+                className="px-7 py-4 rounded-full font-extrabold text-sm bg-[#2553E8] hover:bg-[#1E45C9] text-white shadow-lg flex items-center justify-center space-x-2 cursor-pointer"
               >
                 <span>View catalog & demo</span>
                 <ArrowRight className="w-4 h-4" />
@@ -127,14 +121,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 <span>SDK Documentation</span>
               </motion.button>
             </div>
-          </motion.div>
+          </div>
 
           {/* Right Column: pointer-tilted logo wrapped in an attestation ring */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            viewport={{ once: true, margin: "-50px" }}
-            transition={{ duration: 0.8, delay: 0.2 }}
+          <div
             className="lg:col-span-5 flex justify-center items-center relative overflow-visible"
             style={{ perspective: 1000 }}
           >
@@ -169,6 +159,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <motion.img
                 src="/assets/img/final.svg"
                 alt=""
+                width={650}
+                height={650}
+                fetchPriority="high"
+                decoding="sync"
                 style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}
                 className="relative z-10 w-full h-full object-contain drop-shadow-[0_20px_50px_rgba(62,107,255,0.2)] transition-[filter] duration-500 group-hover:drop-shadow-[0_28px_80px_rgba(62,107,255,0.45)] group-focus-visible:drop-shadow-[0_28px_80px_rgba(62,107,255,0.45)] motion-reduce:transition-none"
               />
@@ -185,6 +179,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <img
                       src={src}
                       alt=""
+                      width={26}
+                      height={26}
                       draggable={false}
                       loading="lazy"
                       decoding="async"
@@ -194,7 +190,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 ))}
               </span>
             </motion.div>
-          </motion.div>
+          </div>
         </div>
       </div>
     </section>
