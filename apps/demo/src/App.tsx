@@ -33,8 +33,44 @@ export function App() {
   });
   const [activeSection, setActiveSection] = useState<string>('hero');
   const [currentPage, setCurrentPage] = useState<'home' | 'privacy' | 'terms' | 'support'>('home');
+  const [belowFoldReady, setBelowFoldReady] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.location.hash && window.location.hash !== '#hero');
+  });
+
+  useEffect(() => {
+    if (belowFoldReady) return;
+
+    const unlock = () => setBelowFoldReady(true);
+    const onScroll = () => {
+      if (window.scrollY > 20) unlock();
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+    window.addEventListener('keydown', unlock, { once: true });
+
+    let timerId: number | undefined;
+    const scheduleFallback = () => {
+      timerId = window.setTimeout(unlock, 6500);
+    };
+    if (document.readyState === 'complete') {
+      scheduleFallback();
+    } else {
+      window.addEventListener('load', scheduleFallback, { once: true });
+    }
+
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      window.removeEventListener('load', scheduleFallback);
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [belowFoldReady]);
 
   const handleConnectWallet = async () => {
+    setBelowFoldReady(true);
     const res = await connectFreighter();
     setWallet(res);
   };
@@ -47,9 +83,16 @@ export function App() {
     });
   }, []);
 
+  const handleSetActiveSection = (section: string) => {
+    setBelowFoldReady(true);
+    setActiveSection(section);
+    requestAnimationFrame(() => {
+      document.getElementById(section)?.scrollIntoView({ behavior: 'smooth' });
+    });
+  };
+
   const scrollToDemo = () => {
-    setActiveSection('catalog');
-    document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
+    handleSetActiveSection('catalog');
   };
 
   const scrollToDocs = () => {
@@ -70,8 +113,11 @@ export function App() {
         wallet={wallet}
         onConnect={handleConnectWallet}
         activeSection={activeSection}
-        setActiveSection={setActiveSection}
-        onNavigate={setCurrentPage}
+        setActiveSection={handleSetActiveSection}
+        onNavigate={(page) => {
+          setBelowFoldReady(true);
+          setCurrentPage(page);
+        }}
       />
 
       <main className="relative z-10 w-full flex-grow flex flex-col pt-32 lg:pt-40 pb-16">
@@ -81,14 +127,18 @@ export function App() {
               onExploreDemo={scrollToDemo}
               onExploreDocs={scrollToDocs}
             />
-            <Suspense fallback={<div className="min-h-[1200px]" aria-hidden="true" />}>
-              <CatalogSection
-                wallet={wallet}
-                onConnectWallet={handleConnectWallet}
-              />
-              <WorkflowSection />
-              <FaqSection />
-            </Suspense>
+            {belowFoldReady ? (
+              <Suspense fallback={<div id="catalog" className="min-h-[1200px]" aria-hidden="true" />}>
+                <CatalogSection
+                  wallet={wallet}
+                  onConnectWallet={handleConnectWallet}
+                />
+                <WorkflowSection />
+                <FaqSection />
+              </Suspense>
+            ) : (
+              <div id="catalog" className="min-h-[1200px]" aria-hidden="true" />
+            )}
           </div>
         )}
         {currentPage === 'privacy' && (
@@ -114,9 +164,11 @@ export function App() {
         )}
       </main>
 
-      <Suspense fallback={null}>
-        <AnimatedFooter onNavigate={setCurrentPage} />
-      </Suspense>
+      {belowFoldReady && (
+        <Suspense fallback={null}>
+          <AnimatedFooter onNavigate={setCurrentPage} />
+        </Suspense>
+      )}
       <AnalyticsTracker currentPage={currentPage} />
     </div>
   );
