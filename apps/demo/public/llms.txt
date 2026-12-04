@@ -13,12 +13,12 @@
 
 ## Mainnet Configuration
 
-- **Production Site:** https://anchorcctp.dev/
+- **Production Site:** https://www.anchorcctp.dev/
 - **USDC Issuer:** `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`
 - **Forwarder Contract:** `CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T`
-- **Stellar TOML:** https://anchorcctp.dev/.well-known/stellar.toml
+- **Stellar TOML:** https://www.anchorcctp.dev/.well-known/stellar.toml
 
 ## Repository & Docs
 
 - **GitHub:** https://github.com/Elmanda1/anchorcctp-sdk
-- **Docs:** https://anchorcctp.dev/docs/
+- **Docs:** https://www.anchorcctp.dev/docs/

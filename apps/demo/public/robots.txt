@@ -14,5 +14,5 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
-Sitemap: https://anchorcctp.dev/sitemap.xml
-Host: https://anchorcctp.dev
+Sitemap: https://www.anchorcctp.dev/sitemap.xml
+Host: https://www.anchorcctp.dev
