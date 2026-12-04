@@ -4,7 +4,8 @@
 
 **Goal:** Close every verified divergence between `packages/core` and Circle's four official references (V2 wire contracts, Stellar Soroban contracts, `cctp-go`, Circle developer docs).
 
-**Spec:** `docs/superpowers/specs/2026-11-05-circle-cctp-parity-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-05-circle-cctp-parity-design.md`  
+**25-Day Release & X Cadence:** `docs/superpowers/plans/2026-12-04-25day-parallel-release-and-x-plan.md` (Dev A / Dev B code DLs, 5 npm publishes, 13 X posts)
 
 ## Why split
 

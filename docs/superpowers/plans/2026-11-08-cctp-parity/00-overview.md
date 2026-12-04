@@ -6,7 +6,8 @@
 
 **Architecture:** Phase 0 lands shared error types sequentially. Two lanes then run concurrently. Lane A owns inbound frame validation, replay records, trustline classification, Iris polling, and core configuration. Lane B owns EVM burn bounds, the domain registry, Soroban submission, and shipped documentation. The integration gate runs after both lanes merge.
 
-**Spec:** `docs/superpowers/specs/2026-11-05-circle-cctp-parity-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-05-circle-cctp-parity-design.md`  
+**25-Day Release & X Cadence:** `docs/superpowers/plans/2026-12-04-25day-parallel-release-and-x-plan.md` (Dev A / Dev B code DLs, 5 npm publishes, 13 X posts)
 
 ---
 
