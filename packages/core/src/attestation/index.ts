@@ -91,7 +91,6 @@ export class AttestationClient {
     return this.isWellFormedAttestation(m, s);
   }
 
-
   /**
    * Polls Circle Iris Attestation API until status is complete or retries expire.
    */

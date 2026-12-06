@@ -11,9 +11,7 @@ const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const MAINNET_PASSPHRASE = 'Public Global Stellar Network ; September 2015';
 
 function isContractId(v: string): boolean {
-  const maybe = (StrKey as unknown as { isValidContract?: (s: string) => boolean }).isValidContract;
-  if (typeof maybe === 'function') return maybe.call(StrKey, v);
-  return /^C[A-Z2-7]{55}$/.test(v);
+  return StrKey.isValidContract(v);
 }
 
 function fail(why: string): never { throw new Error(`NETWORK_CONFIG ${why}`); }

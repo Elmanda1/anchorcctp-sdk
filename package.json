@@ -21,7 +21,7 @@
     "testnet:receive": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-receive.ts",
     "testnet:auto": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-auto.ts",
     "testnet:deploy": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-deploy.ts",
-    "lint": "eslint packages/core/src packages/cli/src"
+    "lint": "eslint packages/core/src packages/cli/src && npm run lint --workspace=@anchor-cctp/demo"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",

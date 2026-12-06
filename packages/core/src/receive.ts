@@ -127,10 +127,10 @@ export async function receive(
     throw new InvalidAmountError('Amount is required and must be a positive BigInt (> 0n).');
   }
 
-  // 1. Normalize burnTxHash (0x + 64 hex, lowercase)
+  // Normalize burnTxHash (0x + 64 hex, lowercase)
   const burnTxHash = normalizeBurnTxHash(burnTxHashRaw);
 
-  // 2. Verify source domain is supported
+  // Verify source domain is supported
   assertSupportedDomain(sourceDomain);
 
   // Network the XDRs are encoded for: explicit param → client config → undefined
@@ -144,21 +144,21 @@ export async function receive(
         ? Networks.TESTNET
         : undefined);
 
-  // 3. Replay Protection Guard
+  // Replay protection
   const isAlreadyProcessed = await ctx.replayStore.isProcessed(burnTxHash);
   if (isAlreadyProcessed) {
     throw new ReplayTransferError(burnTxHash);
   }
 
-  // 5. Address translation & validation
+  // Address translation and validation
   const stellarDestination = translateToStellar(destinationAddress);
 
-  // 5b. Mainnet fail-closed: usdcIssuer required (no testnet default on mainnet)
+  // Mainnet fail-closed: usdcIssuer required (no testnet default on mainnet)
   if (ctx.network === 'mainnet' && !ctx.defaultUsdcIssuer) {
     throw new InvalidConfigError('usdcIssuer is required on mainnet (no testnet default).');
   }
 
-  // 6. Attestation Polling
+  // Attestation polling
   ctx.logger.info('Starting CCTP attestation polling', { burnTxHash, sourceDomain });
   let attResult: AttestationResult;
 
@@ -195,7 +195,7 @@ export async function receive(
     );
   }
 
-  // 7. Well-formed Attestation Check (forwarder contract is sole cryptographic verifier)
+  // Well-formed attestation check (forwarder contract is sole cryptographic verifier)
   const isWellFormed = ctx.attestationClient.isWellFormedAttestation(
     attResult.message,
     attResult.signature
@@ -228,7 +228,7 @@ export async function receive(
     throw error;
   }
 
-  // 8. Trustline Inspection & Opt-in Creation
+  // Trustline inspection and opt-in creation
   const allowTrustline =
     params.allowTrustlineCreation ??
     ctx.defaultTrustline?.allowCreation ??
@@ -272,7 +272,7 @@ export async function receive(
     ...(networkPassphrase === undefined ? {} : { networkPassphrase }),
   });
 
-  // 9. Soroban Forwarder Mint Submission
+  // Soroban forwarder mint submission
   const forwarderContractId =
     params.forwarderContractId ?? ctx.defaultForwarderContractId;
 
@@ -334,7 +334,7 @@ export async function receive(
     status: 'submitted',
   });
 
-  // 10. Decimal Conversion (6 -> 7 decimals) & Dust Routing
+  // Decimal conversion (6 -> 7 decimals) and dust routing
   // B7: on a Fast transfer the forwarder mints `amount - feeExecuted` (the source-side
   // fee was already taken), so the receipt must report the net credited amount — not
   // the gross burn amount. `dust` stays structurally zero for the exact EVM→Stellar ×10.
@@ -364,7 +364,7 @@ export async function receive(
   };
   await ctx.replayStore.markProcessed(burnTxHash, record);
 
-  // 12. Emit Lifecycle Events
+  // Emit lifecycle events
   ctx.emitter.emit('onSettled', {
     amount: stellarAmount,
     dust,

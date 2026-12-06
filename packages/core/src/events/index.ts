@@ -1,4 +1,3 @@
-
 export interface ReceivingPayload {
   burnTxHash: string;
   status: string;

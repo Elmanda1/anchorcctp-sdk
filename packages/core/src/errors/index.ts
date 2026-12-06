@@ -160,6 +160,7 @@ export class InvalidConfigError extends AnchorCCTPError {
     super(`Invalid config: ${reason}.`);
   }
 }
+
 /**
  * Thrown when burnTxHash is malformed (not 0x + 64 hex chars).
  */
@@ -209,4 +210,3 @@ export class ReplayTransferError extends AnchorCCTPError {
     super(`Burn transaction ${burnTxHash} has already been processed.`);
   }
 }
-

@@ -29,11 +29,7 @@ function isGAddress(v: unknown): v is string {
 }
 
 function isContractId(v: unknown): v is string {
-  if (typeof v !== 'string') return false;
-  const withPrefix = (StrKey as unknown as { isValidContract?: (s: string) => boolean })
-    .isValidContract;
-  if (typeof withPrefix === 'function') return withPrefix(v);
-  return /^C[A-Z2-7]{55}$/.test(v);
+  return typeof v === 'string' && StrKey.isValidContract(v);
 }
 
 /**

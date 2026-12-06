@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk';
 import {
@@ -193,7 +193,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     try { return loadNetworkConfig().network; } catch { return 'testnet'; }
   }, []);
 
-  const refreshBalances = async () => {
+  const refreshBalances = useCallback(async () => {
     if (!wallet.address) return;
     try {
       const balances = await fetchBalances(wallet.address);
@@ -216,9 +216,9 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       setXlmBalance(null);
       setUsdcBalance(null);
     }
-  };
+  }, [wallet.address]);
 
-  const checkNetwork = () => {
+  const checkNetwork = useCallback(() => {
     try {
       const config = loadNetworkConfig();
       setNetworkOk(true);
@@ -229,7 +229,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       setNetworkLabel('Config error');
       setNetworkError(err instanceof Error ? err.message : 'Unknown config error');
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (wallet.connected && wallet.address) {
@@ -242,14 +242,21 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       setNetworkLabel('');
       setNetworkError(null);
     }
-  }, [wallet.connected, wallet.address]);
+  }, [wallet.connected, wallet.address, refreshBalances, checkNetwork]);
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
 
   // Spec §7: the poller stops on settled/cancelled/error — and on unmount.
   useEffect(() => {
     if (isPollingStep(deposit.step)) return;
     pollingRef.current = false;
     stopPolling();
-  }, [deposit.step]);
+  }, [deposit.step, stopPolling]);
 
   useEffect(
     () => () => {
@@ -257,37 +264,36 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       stopPolling();
       runRef.current = null;
     },
-    [],
+    [stopPolling],
   );
 
-  const stopPolling = () => {
-    if (pollTimerRef.current !== null) {
-      clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  };
+  /** Latest pollOnce, assigned once it exists — breaks the schedule↔poll cycle. */
+  const pollOnceRef = useRef<() => Promise<void>>(async () => {});
+
+  /** Latest settleRun, assigned once it exists. */
+  const settleRunRef = useRef<(run: TransferRun) => Promise<void>>(async () => {});
 
   /** Spec §7: 5s with jitter, 15s after 2 minutes — never a fixed `setInterval`,
    *  because the delay changes with jitter and backoff. */
-  const scheduleNextPoll = () => {
+  const scheduleNextPoll = useCallback(() => {
     stopPolling();
     const run = runRef.current;
     if (!run || !pollingRef.current) return;
     pollTimerRef.current = setTimeout(() => {
-      void pollOnce();
+      void pollOnceRef.current();
     }, nextPollDelay(Date.now() - run.startedAt, Math.random));
-  };
+  }, [stopPolling]);
 
-  const finishRun = () => {
+  const finishRun = useCallback(() => {
     pollingRef.current = false;
     stopPolling();
-  };
+  }, [stopPolling]);
 
   /**
    * One status read. Terminates the wait on settled/failed; settles when the
    * attestation is ready; otherwise re-arms with the jittered delay.
    */
-  const pollOnce = async () => {
+  const pollOnce = useCallback(async () => {
     const run = runRef.current;
     if (!run || !pollingRef.current) return;
 
@@ -332,14 +338,18 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       setDeposit((s) => reduceDeposit(s, { type: 'fast-window-expired' }));
     }
     if (frame.status === 'ready' || frame.attestationReady) {
-      await settleRun(run);
+      await settleRunRef.current(run);
       return;
     }
     scheduleNextPoll();
-  };
+  }, [finishRun, scheduleNextPoll]);
+
+  useEffect(() => {
+    pollOnceRef.current = pollOnce;
+  }, [pollOnce]);
 
   /** POST /api/receive/settle — the only call that mints (spec §4). */
-  const settleRun = async (run: TransferRun) => {
+  const settleRun = useCallback(async (run: TransferRun) => {
     setDeposit((s) => reduceDeposit(s, { type: 'settle-ready' }));
     try {
       const res = await fetch('/api/receive/settle', {
@@ -392,10 +402,14 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         }),
       );
     }
-  };
+  }, [finishRun]);
+
+  useEffect(() => {
+    settleRunRef.current = settleRun;
+  }, [settleRun]);
 
   /** POST /api/receive/initiate, then start the status poller (spec §4/§7). */
-  const startRun = async (mode: TransferMode) => {
+  const startRun = useCallback(async (mode: TransferMode) => {
     const address = wallet.address;
     if (!address) return;
     try {
@@ -452,10 +466,10 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         }),
       );
     }
-  };
+  }, [wallet.address, usdcAmount, maxFee, burnTxHash, activeDomain.domainId, scheduleNextPoll, finishRun]);
 
   /** Quote the fee for a mode. Stale responses are dropped, not rendered. */
-  const refreshQuote = async (mode: TransferMode) => {
+  const refreshQuote = useCallback(async (mode: TransferMode) => {
     const seq = ++quoteSeqRef.current;
     try {
       const query = new URLSearchParams({
@@ -490,7 +504,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       if (seq !== quoteSeqRef.current) return;
       setQuoteError('Fee quote unavailable — retry, or switch to Standard.');
     }
-  };
+  }, [activeDomain.domainId]);
 
   // The panel's inputs live in the machine so the quote rules see them.
   useEffect(() => {
@@ -505,20 +519,20 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   useEffect(() => {
     if (!wallet.connected) return;
     void refreshQuote(deposit.mode);
-  }, [wallet.connected, activeDomain.domainId, deposit.mode]);
+  }, [wallet.connected, activeDomain.domainId, deposit.mode, refreshQuote]);
 
   // Execute asked for a quote (fresh or after the 5-minute rule). `quoting` is the
   // machine's instruction to fetch; the frame's arrival moves it on to `burning`.
   useEffect(() => {
     if (deposit.step !== 'quoting') return;
     void refreshQuote(deposit.mode);
-  }, [deposit.step]);
+  }, [deposit.step, deposit.mode, refreshQuote]);
 
   // Execute cleared the panel: register the intent and start polling.
   useEffect(() => {
     if (deposit.step !== 'burning' || runRef.current) return;
     void startRun(deposit.mode);
-  }, [deposit.step]);
+  }, [deposit.step, deposit.mode, startRun]);
 
   const handleModeChange = (mode: TransferMode) => {
     setDeposit((s) => reduceDeposit(s, { type: 'mode-change', mode }));

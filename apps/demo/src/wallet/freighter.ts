@@ -106,8 +106,8 @@ async function finishConnect(address: string): Promise<WalletState> {
       };
     }
     const expectedPassphrase =
-      (import.meta as any).env?.VITE_STELLAR_NETWORK_PASSPHRASE ??
-      'Test SDF Network ; September 2015';
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+        ?.VITE_STELLAR_NETWORK_PASSPHRASE ?? 'Test SDF Network ; September 2015';
 
     if (networkPassphrase !== expectedPassphrase) {
       return {
@@ -190,10 +190,7 @@ export async function verifyAccountFunded(
       balances.find((b) => b.asset_type === 'native')?.balance ?? '0';
     const usdcBalance =
       balances.find(
-        (b) =>
-          b.asset_type !== 'native' &&
-          'asset_code' in b &&
-          (b as any).asset_code === 'USDC'
+        (b) => b.asset_type !== 'native' && b.asset_code === 'USDC'
       )?.balance ?? '0';
 
     return { xlm: xlmBalance, usdc: usdcBalance, exists: true };
@@ -205,7 +202,7 @@ export async function verifyAccountFunded(
   }
 }
 
-export async function getAccountBalances(address: string, horizonUrl: string): Promise<Array<{ asset_type: string; balance: string }>> {
+export async function getAccountBalances(address: string, horizonUrl: string): Promise<Array<{ asset_type: string; asset_code?: string; balance: string }>> {
   if (!horizonUrl.startsWith('https://')) {
     throw new Error('Horizon URL must use https');
   }

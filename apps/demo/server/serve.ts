@@ -3,7 +3,7 @@
 // ponytail: server-only, esbuild bundles to dist-server/serve.cjs.
 
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { normalizeBurnTxHash, assertSupportedDomain, FileReplayStore, createAnchorCCTPFromEnv } from '@anchor-cctp/core-sdk';
+import { FileReplayStore, createAnchorCCTPFromEnv } from '@anchor-cctp/core-sdk';
 import type { AnchorCCTP, ReceiveParams, ReceiveResult } from '@anchor-cctp/core-sdk';
 import { validateEventParams, publicConfigBundle, SimTimeline, postInitiate, gateRealStream, createIntentStore, createRealGate, RateLimitBuckets, collectSseReal, readBodyCapped } from './events.js';
 import {
@@ -17,7 +17,7 @@ import {
 } from './handlers.js';
 import type { HandlerDeps, HandlerResult } from './handlers.js';
 import { MemoryBuckets, MemoryFeeCache, MemoryIntentStore, MemoryLock, SETTLE_MAX_RETRIES } from './kv.js';
-import { Horizon, Networks, StrKey } from '@stellar/stellar-sdk';
+import { Horizon, Networks } from '@stellar/stellar-sdk';
 
 // ─── Env ─────────────────────────────────────────────────────────────────────
 
