@@ -1,5 +1,5 @@
 import { runCli } from './helpers.js';
-import { readFileSync, unlinkSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { runInitCommand } from '../src/commands/init.js';
 
 describe('anchor-cctp init', () => {
@@ -93,13 +93,11 @@ describe('anchor-cctp init', () => {
   });
 
   test('init refuses to overwrite existing file without --force', async () => {
-    const { writeFileSync } = require('node:fs');
     writeFileSync(out, 'existing', 'utf8');
     const { stdout, code } = await runCli(['init', '--output', out]);
     expect(code).toBe(1);
     const o = JSON.parse(stdout);
     expect(o.code).toBe('FILE_EXISTS');
-    const { unlinkSync } = require('node:fs');
     unlinkSync(out);
   });
 
@@ -109,7 +107,6 @@ describe('anchor-cctp init', () => {
     const o = JSON.parse(stdout);
     expect(o.configBlock).toContain('CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ');
     expect(o.configBlock).not.toContain('CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC');
-    const { unlinkSync } = require('node:fs');
     unlinkSync(out);
   });
 
@@ -137,6 +134,7 @@ describe('anchor-cctp init', () => {
     const o = JSON.parse(stdoutData);
     expect(o.success).toBe(true);
     expect(o.writtenPath).toBe(out);
+    expect(stderrData).toContain('[INFO] stellar.toml CCTP block generated');
 
     stdoutData = '';
     // Direct invalid domain

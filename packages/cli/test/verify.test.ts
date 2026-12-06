@@ -119,6 +119,7 @@ describe('anchor-cctp verify', () => {
     ]);
     writeStdoutSpy.mockRestore();
     writeStderrSpy.mockRestore();
+    expect(code).toBe(1);
     // Fails with network error (VERIFY_FAILED or ATTESTATION_TIMEOUT), NOT INVALID_CONFIG
     const o = JSON.parse(stdoutData);
     expect(o.code).not.toBe('INVALID_CONFIG');

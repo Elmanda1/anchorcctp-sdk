@@ -1,4 +1,4 @@
-import { createLogger, Logger } from '../src/logger/index.js';
+import { createLogger } from '../src/logger/index.js';
 
 describe('Structured JSON Logger', () => {
   it('logs structured JSON with namespace + level', () => {

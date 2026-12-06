@@ -1,5 +1,6 @@
 import { runCli } from './helpers.js';
 import { runListenCommand } from '../src/commands/listen.js';
+import { createServer } from 'node:http';
 
 describe('anchor-cctp listen', () => {
   const validAddress = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -37,7 +38,20 @@ describe('anchor-cctp listen', () => {
     expect(event2.txHash).toBeDefined();
   });
 
-  test('live mode polls Horizon stub and exits 0 with --limit 1', async () => {
+  test('live mode polls Horizon endpoint and exits 0 with --limit 1', async () => {
+    const server = createServer((req, res) => {
+      if (req.url?.includes(`/accounts/${validAddress}/effects`)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ _embedded: { records: [{ type: 'payment' }] } }));
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({}));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+
     let stdoutData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
       stdoutData += str;
@@ -45,22 +59,24 @@ describe('anchor-cctp listen', () => {
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
-    const code = await runListenCommand([
-      validAddress,
-      '--limit', '1',
-      '--horizon-url', 'https://horizon-testnet.stellar.org',
-    ]);
-    writeStdoutSpy.mockRestore();
-    writeStderrSpy.mockRestore();
+    try {
+      const code = await runListenCommand([
+        validAddress,
+        '--limit', '1',
+        '--horizon-url', `http://127.0.0.1:${port}`,
+      ]);
 
-    expect(code).toBe(0);
-    const lines = stdoutData.trim().split('\n').filter((l) => l.trim().length > 0);
-    expect(lines.length).toBeGreaterThanOrEqual(1);
-    if (lines.length > 0) {
+      expect(code).toBe(0);
+      const lines = stdoutData.trim().split('\n').filter((l) => l.trim().length > 0);
+      expect(lines).toHaveLength(1);
       const event = JSON.parse(lines[0]);
       expect(event.event).toBe('horizon_effect');
-      expect(event.type).toBeDefined();
+      expect(event.type).toBe('payment');
       expect(event.account).toBe(validAddress);
+    } finally {
+      writeStdoutSpy.mockRestore();
+      writeStderrSpy.mockRestore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 15000);
 
