@@ -1,4 +1,4 @@
-import { ensureTrustline, buildChangeTrustXdr, TESTNET_USDC_ISSUER } from '../src/trustline/index.js';
+import { ensureTrustline, buildChangeTrustXdr, TESTNET_USDC_ISSUER, isClassicAccount } from '../src/trustline/index.js';
 import { TrustlineMissingError, TrustlineCreationError } from '../src/errors/index.js';
 import { TransactionBuilder, StrKey } from '@stellar/stellar-sdk';
 
@@ -196,6 +196,16 @@ describe('Trustline Inspection & Management', () => {
     });
     expect(r.created).toBe(true);
     expect(() => (TransactionBuilder as any).fromXDR(captured, 'TESTNET')).not.toThrow();
+  });
+
+  it('isClassicAccount classifies G, M, and C addresses', () => {
+    const g = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x11));
+    const m = StrKey.encodeMed25519PublicKey(Buffer.alloc(40, 0x22));
+    const c = StrKey.encodeContract(Buffer.alloc(32, 0x33));
+    expect(isClassicAccount(g)).toBe(true);
+    expect(isClassicAccount(m)).toBe(true);
+    expect(isClassicAccount(c)).toBe(false);
+    expect(isClassicAccount('not-an-address')).toBe(false);
   });
 });
 

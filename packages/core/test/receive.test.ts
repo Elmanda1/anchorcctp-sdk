@@ -1301,4 +1301,68 @@ describe('Task A2: inbound frame trust boundary', () => {
       sdk.receive({ sourceDomain: 6, burnTxHash: H('33'), destinationAddress: G_DEST, amount: 100n }),
     ).rejects.toThrow(InvalidAmountError);
   });
+
+  it('Task A3: does not require a trustline provider or G... dust collector for a contract destination', async () => {
+    const CONTRACT_DEST = 'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP';
+    const sdk = createAnchorCCTP({
+      signer: async () => 'SIGNED_TX_123',
+      sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
+      sorobanTransport: {
+        simulateTransaction: async () => ({}),
+        assembleTransaction: (xdr) => xdr,
+        sendTransaction: async (signedXdr) => ({ status: 'PENDING', hash: signedXdr }),
+        getTransaction: async () => ({ status: 'SUCCESS' }),
+      },
+      forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+      _test: {
+        attestation: async () => ({
+          status: 'complete',
+          attestation: '0x' + 'ab'.repeat(40),
+          message: wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, hookRecipient: CONTRACT_DEST }),
+          signature: goodSig,
+        }),
+      },
+    } as never);
+
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: H('44'), destinationAddress: CONTRACT_DEST, amount: 1_000_000n }),
+    ).resolves.toMatchObject({ settled: true, dust: 0n });
+  });
+
+  it('Task A4: signs change-trust with the owner and the mint with the sponsor', async () => {
+    const ownerSigner = jest.fn(async (x: string) => x);
+    const sponsorSigner = jest.fn(async (x: string) => x);
+    const sdk = createAnchorCCTP({
+      sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
+      sorobanTransport: {
+        simulateTransaction: async () => ({}),
+        assembleTransaction: (xdr) => xdr,
+        sendTransaction: async (signedXdr) => ({ status: 'PENDING', hash: signedXdr }),
+        getTransaction: async () => ({ status: 'SUCCESS' }),
+      },
+      forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+      trustline: { allowCreation: true, spendCapXlm: 5 },
+      _test: {
+        attestation: async () => ({
+          status: 'complete',
+          attestation: '0x' + 'ab'.repeat(40),
+          message: wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6 }),
+          signature: goodSig,
+        }),
+        hasTrustline: async () => false,
+        createTrustline: async (x: string) => ownerSigner(x),
+      },
+    } as never);
+
+    await sdk.receive({
+      sourceDomain: 6,
+      burnTxHash: H('a1'),
+      destinationAddress: G_DEST,
+      amount: 1_000_000n,
+      signer: ownerSigner,
+      sponsorSigner,
+    });
+    expect(ownerSigner).toHaveBeenCalledTimes(1);
+    expect(sponsorSigner).toHaveBeenCalledTimes(1);
+  });
 });

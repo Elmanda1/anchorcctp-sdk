@@ -1,7 +1,7 @@
 import { assertSupportedDomain } from './domains/index.js';
 import { translateToStellar, submitMint, SignerCallback, SorobanTransport } from './forwarder/index.js';
 import { convert6to7 } from './decimals/index.js';
-import { ensureTrustline, TESTNET_USDC_ISSUER, TrustlineProvider } from './trustline/index.js';
+import { ensureTrustline, TESTNET_USDC_ISSUER, TrustlineProvider, isClassicAccount } from './trustline/index.js';
 import { ReplayStore, SettlementRecord } from './replay/index.js';
 import { AttestationClient, AttestationResult } from './attestation/index.js';
 import { decodeCctpMessage, DecodedCctpMessage } from './cctp-message.js';
@@ -50,6 +50,8 @@ export interface ReceiveParams {
    * a testnet-encoded XDR is rejected by a mainnet RPC by passphrase mismatch.
    */
   networkPassphrase?: string;
+  /** Optional signer for the sponsor account (mint TX). Defaults to `signer` / `config.signer`. */
+  sponsorSigner?: SignerCallback;
 }
 
 export interface ReceiveResult {
@@ -307,42 +309,45 @@ export async function receive(
     false;
   const spendCap = params.spendCapXlm ?? ctx.defaultTrustline?.spendCapXlm;
 
-  const effectiveSigner = params.signer ?? ctx.defaultSigner;
-  if (!effectiveSigner) {
+  const ownerSigner = params.signer ?? ctx.defaultSigner;
+  if (!ownerSigner) {
     throw new MintFailedError(burnTxHash, 'No signer configured. Pass params.signer or config.signer.');
   }
+  const sponsorSigner = params.sponsorSigner ?? ownerSigner;
 
-  // B5: the config-supplied provider wins; `_test` stays a test-only fallback (the
-  // factory already rejects `_test` when NODE_ENV=production — N1 — so production
-  // can never reach it; no extra env branch is needed here).
-  const configTrustlineProvider = ctx.defaultTrustlineProvider;
-  const hasTrustline: (() => Promise<boolean>) | undefined = configTrustlineProvider
-    ? () => configTrustlineProvider.hasTrustline(stellarDestination)
-    : ctx._test?.hasTrustline;
-  if (!hasTrustline) {
-    throw new TrustlineCreationError(
-      stellarDestination,
-      'No hasTrustline provider wired. Pass config.trustlineProvider (production) or _test.hasTrustline (tests).'
-    );
+  if (isClassicAccount(stellarDestination)) {
+    // B5: the config-supplied provider wins; `_test` stays a test-only fallback (the
+    // factory already rejects `_test` when NODE_ENV=production — N1 — so production
+    // can never reach it; no extra env branch is needed here).
+    const configTrustlineProvider = ctx.defaultTrustlineProvider;
+    const hasTrustline: (() => Promise<boolean>) | undefined = configTrustlineProvider
+      ? () => configTrustlineProvider.hasTrustline(stellarDestination)
+      : ctx._test?.hasTrustline;
+    if (!hasTrustline) {
+      throw new TrustlineCreationError(
+        stellarDestination,
+        'No hasTrustline provider wired. Pass config.trustlineProvider (production) or _test.hasTrustline (tests).'
+      );
+    }
+    const createTrustline = configTrustlineProvider
+      ? (xdr: string) => configTrustlineProvider.createTrustline(xdr)
+      : ctx._test?.createTrustline ?? (async (xdr: string) => ownerSigner(xdr));
+
+    // O15: sourceSequence must be numeric string
+    if (params.sourceSequence !== undefined && !/^\d+$/.test(params.sourceSequence)) {
+      throw new InvalidConfigError('sourceSequence must be numeric string');
+    }
+
+    await ensureTrustline({
+      destination: stellarDestination,
+      allowCreation: allowTrustline,
+      spendCapXlm: spendCap,
+      hasTrustline,
+      createTrustline,
+      usdcIssuer: ctx.defaultUsdcIssuer ?? TESTNET_USDC_ISSUER,
+      ...(networkPassphrase === undefined ? {} : { networkPassphrase }),
+    });
   }
-  const createTrustline = configTrustlineProvider
-    ? (xdr: string) => configTrustlineProvider.createTrustline(xdr)
-    : ctx._test?.createTrustline ?? (async (xdr: string) => effectiveSigner(xdr));
-
-  // O15: sourceSequence must be numeric string
-  if (params.sourceSequence !== undefined && !/^\d+$/.test(params.sourceSequence)) {
-    throw new InvalidConfigError('sourceSequence must be numeric string');
-  }
-
-  await ensureTrustline({
-    destination: stellarDestination,
-    allowCreation: allowTrustline,
-    spendCapXlm: spendCap,
-    hasTrustline,
-    createTrustline,
-    usdcIssuer: ctx.defaultUsdcIssuer ?? TESTNET_USDC_ISSUER,
-    ...(networkPassphrase === undefined ? {} : { networkPassphrase }),
-  });
 
   // 9. Soroban Forwarder Mint Submission (forwarderContractId already resolved above)
 
@@ -381,7 +386,7 @@ export async function receive(
         ...(params.sourceSequence === undefined ? {} : { sourceSequence: params.sourceSequence }),
         ...(networkPassphrase === undefined ? {} : { networkPassphrase }),
       },
-      effectiveSigner,
+      sponsorSigner,
       rpc
     );
   } catch (submitErr) {
@@ -412,8 +417,8 @@ export async function receive(
     cfg: ctx.defaultDustCollector,
   });
 
-  // M4: validate resolved dust collector is valid StrKey
-  if (!StrKey.isValidEd25519PublicKey(effectiveDustCollector)) {
+  // M4: validate resolved dust collector is valid StrKey when dust is non-zero
+  if (dust > 0n && !StrKey.isValidEd25519PublicKey(effectiveDustCollector)) {
     throw new InvalidConfigError(`dustCollectorAddress must be a valid G... StrKey, got: "${effectiveDustCollector}"`);
   }
 
