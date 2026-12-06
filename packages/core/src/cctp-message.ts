@@ -1,45 +1,104 @@
 import { AttestationVerificationError } from './errors/index.js';
 
-/**
- * Absolute byte offsets of the two uint256 fields inside the CCTP v2 message
- * body, as emitted by Circle's Iris attestation API.
- *
- * Body (after the `BurnMessage` header) carries `amount` at body+68 and
- * `feeExecuted` at body+164; with a 148-byte header those land at absolute
- * offsets 216 and 312. Both fields are big-endian uint256 — the old
- * `readBigUInt64LE(4)` read `sourceDomain` and can never match the burn amount.
- */
-const AMOUNT_ABS = 216; // body+68, uint256 BE
-const FEE_ABS = 312; // body+164, uint256 BE
+const MESSAGE_HEADER_BYTES = 148; // MessageV2 header
+const BURN_BODY_BYTES = 228; // BurnMessageV2 through HOOK_DATA_INDEX
+export const MIN_MESSAGE_BYTES = MESSAGE_HEADER_BYTES + BURN_BODY_BYTES;
+export const HOOK_DATA_ABS = 376;
 const UINT256_BYTES = 32;
+const HEX_RE = /^[0-9a-fA-F]+$/;
+
+export interface DecodedCctpMessage {
+  version: number;
+  sourceDomain: number;
+  destinationDomain: number;
+  nonce: string;
+  sender: string;
+  recipient: string;
+  destinationCaller: string;
+  minFinalityThreshold: number;
+  finalityThresholdExecuted: number;
+  burnVersion: number;
+  burnToken: string;
+  mintRecipient: string;
+  amount: bigint;
+  messageSender: string;
+  maxFee: bigint;
+  feeExecuted: bigint;
+  expirationBlock: bigint;
+  hookData: string;
+  hookRecipient?: string;
+}
 
 /**
- * Parses the transferred amount and the fee Circle already executed from a raw
- * CCTP message hex string.
+ * Decodes a raw CCTP v2 Message + BurnMessage frame from hex.
  *
- * Fail-closed: a message too short to hold both fields throws
- * {@link AttestationVerificationError} rather than returning a partial or
- * zeroed result.
- *
- * @param messageHex raw message, with or without a `0x` prefix
- * @returns `amount` (gross burn amount) and `feeExecuted` (Fast fee already
- *   taken on the source chain), both as BigInt
+ * Fail-closed: rejects empty, odd-length, non-hex, or < 376-byte payloads
+ * with {@link AttestationVerificationError}.
  */
+export function decodeCctpMessage(messageHex: string): DecodedCctpMessage {
+  const hex = messageHex.startsWith('0x') ? messageHex.slice(2) : messageHex;
+  const tag = messageHex.slice(0, 18);
+
+  if (hex.length === 0 || hex.length % 2 !== 0 || !HEX_RE.test(hex)) {
+    throw new AttestationVerificationError(
+      tag,
+      'invalid CCTP message hex: must be non-empty, even-length hexadecimal',
+    );
+  }
+
+  const bytes = Buffer.from(hex, 'hex');
+  if (bytes.length < MIN_MESSAGE_BYTES) {
+    throw new AttestationVerificationError(
+      tag,
+      `message too short for canonical CCTP v2 frame (need >= ${MIN_MESSAGE_BYTES} bytes, got ${bytes.length})`,
+    );
+  }
+
+  const u32 = (abs: number): number => bytes.readUInt32BE(abs);
+  const h32 = (abs: number): string => '0x' + bytes.subarray(abs, abs + 32).toString('hex');
+  const u256 = (abs: number): bigint =>
+    BigInt('0x' + bytes.subarray(abs, abs + UINT256_BYTES).toString('hex'));
+
+  const hookSlice = bytes.subarray(HOOK_DATA_ABS);
+  const hookData = hookSlice.length > 0 ? '0x' + hookSlice.toString('hex') : '0x';
+
+  let hookRecipient: string | undefined;
+  if (bytes.length >= HOOK_DATA_ABS + 32 && u32(HOOK_DATA_ABS + 24) === 0) {
+    const strLen = u32(HOOK_DATA_ABS + 28);
+    const strStart = HOOK_DATA_ABS + 32;
+    if (strLen > 0 && strStart + strLen <= bytes.length) {
+      hookRecipient = bytes.subarray(strStart, strStart + strLen).toString('utf8');
+    }
+  }
+
+  return {
+    version: u32(0),
+    sourceDomain: u32(4),
+    destinationDomain: u32(8),
+    nonce: h32(12),
+    sender: h32(44),
+    recipient: h32(76),
+    destinationCaller: h32(108),
+    minFinalityThreshold: u32(140),
+    finalityThresholdExecuted: u32(144),
+    burnVersion: u32(148),
+    burnToken: h32(152),
+    mintRecipient: h32(184),
+    amount: u256(216),
+    messageSender: h32(248),
+    maxFee: u256(280),
+    feeExecuted: u256(312),
+    expirationBlock: u256(344),
+    hookData,
+    hookRecipient,
+  };
+}
+
+/** @deprecated Prefer {@link decodeCctpMessage}. */
 export function parseTransferAmounts(messageHex: string): {
   amount: bigint;
   feeExecuted: bigint;
 } {
-  const hex = messageHex.startsWith('0x') ? messageHex.slice(2) : messageHex;
-  const bytes = Buffer.from(hex, 'hex');
-  const minBytes = FEE_ABS + UINT256_BYTES;
-  if (bytes.length < minBytes) {
-    throw new AttestationVerificationError(
-      messageHex.slice(0, 18),
-      `message too short for amount/fee fields (need >= ${minBytes} bytes, got ${bytes.length})`
-    );
-  }
-  // BigInt('0x' + hex) of an all-zero slice is 0n, matching the uint256 value.
-  const u256 = (abs: number): bigint =>
-    BigInt('0x' + bytes.subarray(abs, abs + UINT256_BYTES).toString('hex'));
-  return { amount: u256(AMOUNT_ABS), feeExecuted: u256(FEE_ABS) };
+  const { amount, feeExecuted } = decodeCctpMessage(messageHex);
+  return { amount, feeExecuted };
 }
