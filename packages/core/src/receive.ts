@@ -4,7 +4,8 @@ import { convert6to7 } from './decimals/index.js';
 import { ensureTrustline, TESTNET_USDC_ISSUER, TrustlineProvider } from './trustline/index.js';
 import { ReplayStore, SettlementRecord } from './replay/index.js';
 import { AttestationClient, AttestationResult } from './attestation/index.js';
-import { parseTransferAmounts } from './cctp-message.js';
+import { decodeCctpMessage, DecodedCctpMessage } from './cctp-message.js';
+import { contractStrkeyToBytes32 } from './evm/hook.js';
 import { AnchorCCTPEventEmitter } from './events/index.js';
 import { Logger } from './logger/index.js';
 import { Networks, StrKey } from '@stellar/stellar-sdk';
@@ -34,6 +35,8 @@ export interface ReceiveParams {
   signer?: SignerCallback;
   allowTrustlineCreation?: boolean;
   spendCapXlm?: number;
+  /** Optional source chain block number for expirationBlock validation. */
+  sourceChainBlockNumber?: number;
   forwarderContractId?: string;
   sourceSequence?: string;
   /** O15: Sponsor account used as transaction source for the mint XDR. */
@@ -112,6 +115,67 @@ export function normalizeBurnTxHash(h: string): string {
 /**
  * Orchestrates the full CCTP receive lifecycle on Stellar.
  */
+const STELLAR_DOMAIN_ID = 27;
+
+function validateInboundFrame(
+  frame: DecodedCctpMessage,
+  expected: {
+    sourceDomain: number;
+    destinationAddress: string;
+    forwarderContractId: string;
+    amount: bigint;
+    sourceChainBlockNumber?: number;
+  },
+): void {
+  if (frame.version !== 1) {
+    throw new AttestationVerificationError('frame', `unsupported message version ${frame.version}`);
+  }
+  if (frame.burnVersion !== 1) {
+    throw new AttestationVerificationError('frame', `unsupported burn version ${frame.burnVersion}`);
+  }
+  if (frame.destinationDomain !== STELLAR_DOMAIN_ID) {
+    throw new AttestationVerificationError('frame', `destinationDomain ${frame.destinationDomain} is not Stellar (27)`);
+  }
+  if (frame.sourceDomain !== expected.sourceDomain) {
+    throw new AttestationVerificationError(
+      'frame',
+      `sourceDomain ${frame.sourceDomain} does not match requested ${expected.sourceDomain}`,
+    );
+  }
+  if (frame.feeExecuted >= frame.amount) {
+    throw new InvalidAmountError(`feeExecuted ${frame.feeExecuted} must be below amount ${frame.amount}`);
+  }
+  if (frame.amount !== expected.amount) {
+    throw new InvalidAmountError(
+      `amount mismatch: caller supplied ${expected.amount} but attestation message contains ${frame.amount}`,
+    );
+  }
+  const forwarded = contractStrkeyToBytes32(expected.forwarderContractId);
+  if (frame.mintRecipient.toLowerCase() !== forwarded.toLowerCase()) {
+    throw new AttestationVerificationError(
+      'frame',
+      `mintRecipient ${frame.mintRecipient} does not match forwarder ${forwarded}`,
+    );
+  }
+  const declared = translateToStellar(expected.destinationAddress);
+  if (frame.hookRecipient === undefined) {
+    throw new AttestationVerificationError('frame', 'hookData recipient is missing');
+  }
+  if (frame.hookRecipient !== declared) {
+    throw new AttestationVerificationError(
+      'frame',
+      `hookData recipient ${frame.hookRecipient} does not match destinationAddress ${declared}`,
+    );
+  }
+  if (
+    expected.sourceChainBlockNumber !== undefined &&
+    frame.expirationBlock !== 0n &&
+    frame.expirationBlock < BigInt(expected.sourceChainBlockNumber)
+  ) {
+    throw new AttestationVerificationError('frame', `message expired at block ${frame.expirationBlock}`);
+  }
+}
+
 export async function receive(
   params: ReceiveParams,
   ctx: ReceiveContext
@@ -209,23 +273,31 @@ export async function receive(
     throw error;
   }
 
-  // O2/B6: Parse amount and executed fee from CCTP message (uint256 BE at absolute
-  // offsets 216 and 312 — see cctp-message.ts) and cross-check the amount against
-  // the caller-supplied value. Too short → fail closed.
-  let parsedAmount: bigint;
+  // O15: sourceSequence must be numeric string
+  if (params.sourceSequence !== undefined && !/^\d+$/.test(params.sourceSequence)) {
+    throw new InvalidConfigError('sourceSequence must be numeric string');
+  }
+
+  const forwarderContractId =
+    params.forwarderContractId ?? ctx.defaultForwarderContractId;
+  if (!forwarderContractId) {
+    throw new MintFailedError(burnTxHash, 'forwarderContractId required. Pass params.forwarderContractId or config.network/forwarderContractId.');
+  }
+
   let feeExecuted: bigint;
   try {
-    ({ amount: parsedAmount, feeExecuted } = parseTransferAmounts(attResult.message));
+    const frame = decodeCctpMessage(attResult.message);
+    validateInboundFrame(frame, {
+      sourceDomain,
+      destinationAddress: stellarDestination,
+      forwarderContractId,
+      amount,
+      ...(params.sourceChainBlockNumber === undefined ? {} : { sourceChainBlockNumber: params.sourceChainBlockNumber }),
+    });
+    feeExecuted = frame.feeExecuted;
   } catch (parseErr) {
     ctx.emitter.emit('onError', { error: parseErr, burnTxHash });
     throw parseErr;
-  }
-  if (parsedAmount !== amount) {
-    const error = new InvalidAmountError(
-      `amount mismatch: caller supplied ${amount} but attestation message contains ${parsedAmount}`
-    );
-    ctx.emitter.emit('onError', { error, burnTxHash });
-    throw error;
   }
 
   // 8. Trustline Inspection & Opt-in Creation
@@ -272,13 +344,7 @@ export async function receive(
     ...(networkPassphrase === undefined ? {} : { networkPassphrase }),
   });
 
-  // 9. Soroban Forwarder Mint Submission
-  const forwarderContractId =
-    params.forwarderContractId ?? ctx.defaultForwarderContractId;
-
-  if (!forwarderContractId) {
-    throw new MintFailedError(burnTxHash, 'forwarderContractId required. Pass params.forwarderContractId or config.network/forwarderContractId.');
-  }
+  // 9. Soroban Forwarder Mint Submission (forwarderContractId already resolved above)
 
   // O15: validate sponsorAccount early (before buildMintAndForwardXdr)
   if (params.sponsorAccount && !StrKey.isValidEd25519PublicKey(params.sponsorAccount)) {
@@ -338,7 +404,7 @@ export async function receive(
   // B7: on a Fast transfer the forwarder mints `amount - feeExecuted` (the source-side
   // fee was already taken), so the receipt must report the net credited amount — not
   // the gross burn amount. `dust` stays structurally zero for the exact EVM→Stellar ×10.
-  const { stellarAmount, dust } = convert6to7(parsedAmount - feeExecuted);
+  const { stellarAmount, dust } = convert6to7(amount - feeExecuted);
 
   const effectiveDustCollector = resolveDustCollector({
     dest: stellarDestination,

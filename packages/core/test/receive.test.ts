@@ -27,10 +27,45 @@ import { Networks, StrKey } from '@stellar/stellar-sdk';
  * amount ×10 keep their original expectations; pass a non-zero fee to exercise
  * the Fast-transfer netting (B7).
  */
-function wellFormedMsg(amount: bigint, feeExecuted = 0n): string {
-  const buf = Buffer.alloc(408, 0);
+function wellFormedMsg(
+  amount: bigint,
+  feeExecuted = 0n,
+  opts: {
+    version?: number;
+    sourceDomain?: number;
+    destinationDomain?: number;
+    burnVersion?: number;
+    mintRecipient?: string;
+    hookRecipient?: string | null;
+    expirationBlock?: bigint;
+  } = {},
+): string {
+  const defaultDest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
+  const rec = opts.hookRecipient === undefined ? defaultDest : opts.hookRecipient;
+  const recBytes = rec ? Buffer.from(rec, 'utf8') : Buffer.alloc(0);
+  const hook = rec ? Buffer.alloc(32 + recBytes.length) : Buffer.alloc(0);
+  if (rec) {
+    hook.writeUInt32BE(0, 24);
+    hook.writeUInt32BE(recBytes.length, 28);
+    recBytes.copy(hook, 32);
+  }
+  const buf = Buffer.alloc(376 + hook.length, 0);
+  buf.writeUInt32BE(opts.version ?? 1, 0);
+  buf.writeUInt32BE(opts.sourceDomain ?? 0, 4);
+  buf.writeUInt32BE(opts.destinationDomain ?? 27, 8);
+  buf.writeUInt32BE(opts.burnVersion ?? 1, 148);
+  if (opts.mintRecipient) {
+    Buffer.from(opts.mintRecipient.replace(/^0x/, ''), 'hex').copy(buf, 184);
+  } else {
+    const fwd = StrKey.decodeContract('CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ');
+    Buffer.from(fwd).copy(buf, 184);
+  }
   buf.writeBigUInt64BE(amount, 216 + 24);
   buf.writeBigUInt64BE(feeExecuted, 312 + 24);
+  if (opts.expirationBlock !== undefined) {
+    buf.writeBigUInt64BE(opts.expirationBlock, 344 + 24);
+  }
+  hook.copy(buf, 376);
   return '0x' + buf.toString('hex');
 }
 
@@ -220,7 +255,7 @@ describe('receive() Orchestration Engine', () => {
       ({
         ok: true,
         json: async () => ({
-          messages: [{ message: wellFormedMsg(amount), attestation: '0x' + 'cd'.repeat(70), status: 'complete' }],
+          messages: [{ message: wellFormedMsg(amount, 0n, { sourceDomain: 6 }), attestation: '0x' + 'cd'.repeat(70), status: 'complete' }],
         }),
       } as unknown as Response);
 
@@ -265,7 +300,7 @@ describe('receive() Orchestration Engine', () => {
       _test: {
         attestation: async () => ({
           status: 'complete',
-          message: wellFormedMsg(amount),
+          message: wellFormedMsg(amount, 0n, { sourceDomain: 27 }),
           signature: goodSig,
         }),
         hasTrustline: async () => false,
@@ -402,7 +437,7 @@ describe('receive() Orchestration Engine', () => {
       _test: {
         attestation: async () => ({
           status: 'complete',
-          message: wellFormedMsg(amount),
+          message: wellFormedMsg(amount, 0n, { sourceDomain: 6 }),
           signature: goodSig,
         }),
         hasTrustline: async () => true,
@@ -428,6 +463,7 @@ describe('receive() Orchestration Engine', () => {
     const sdk = createAnchorCCTP({
       sorobanTransport: fakeTransport(),
       signer: async (x) => 'SIGNED_TX',
+      forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
         attestation: async () => ({
           status: 'complete',
@@ -1155,7 +1191,7 @@ describe('networkPassphrase threading (mainnet XDRs must be built for PUBLIC)', 
       sorobanTransport: capturingTransport(seen),
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
-        attestation: async () => ({ status: 'complete', message: MSG, signature: sig }),
+        attestation: async () => ({ status: 'complete', message: wellFormedMsg(1_000_000n, 0n, { hookRecipient: dest }), signature: sig }),
         hasTrustline: async () => true,
       },
     } as never);
@@ -1189,5 +1225,80 @@ describe('networkPassphrase threading (mainnet XDRs must be built for PUBLIC)', 
     const { sdk, seen } = sdkWith('testnet');
     await sdk.receive(params() as never);
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe('Task A2: inbound frame trust boundary', () => {
+  const G_DEST = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
+  const G_OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
+  const goodSig = '0x' + 'cd'.repeat(70);
+  const H = (suffix: string) => '0x' + suffix.padStart(64, '0').slice(0, 64);
+
+  function makeA2Sdk(message: string) {
+    return createAnchorCCTP({
+      signer: async () => 'SIGNED_TX_123',
+      dustCollectorAddress: G_DEST,
+      sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
+      sorobanTransport: {
+        simulateTransaction: async () => ({}),
+        assembleTransaction: (xdr) => xdr,
+        sendTransaction: async (signedXdr) => ({ status: 'PENDING', hash: signedXdr }),
+        getTransaction: async () => ({ status: 'SUCCESS' }),
+      },
+      forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+      _test: {
+        attestation: async () => ({
+          status: 'complete',
+          attestation: '0x' + 'ab'.repeat(40),
+          message,
+          signature: goodSig,
+        }),
+        hasTrustline: async () => true,
+      },
+    } as never);
+  }
+
+  it('rejects a frame whose hookData names a different recipient', async () => {
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, hookRecipient: G_OTHER }));
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: H('cd'), destinationAddress: G_DEST, amount: 1_000_000n }),
+    ).rejects.toThrow(/hookData recipient .* does not match destinationAddress/);
+  });
+
+  it('rejects a forwarder frame with no hook recipient', async () => {
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, hookRecipient: null }));
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: H('66'), destinationAddress: G_DEST, amount: 1_000_000n }),
+    ).rejects.toThrow(/hookData recipient is missing/);
+  });
+
+  it('rejects a frame whose sourceDomain differs from the request', async () => {
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6 }));
+    await expect(
+      sdk.receive({ sourceDomain: 5, burnTxHash: H('ef'), destinationAddress: G_DEST, amount: 1_000_000n }),
+    ).rejects.toThrow(/sourceDomain 6 does not match requested 5/);
+  });
+
+  it('rejects non-V2 header and body versions and a non-Stellar destination', async () => {
+    for (const bad of [{ version: 2 }, { burnVersion: 0 }, { destinationDomain: 6 }]) {
+      const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, ...bad }));
+      await expect(
+        sdk.receive({ sourceDomain: 6, burnTxHash: H('11'), destinationAddress: G_DEST, amount: 1_000_000n }),
+      ).rejects.toThrow(AttestationVerificationError);
+    }
+  });
+
+  it('rejects a mintRecipient that is not the configured forwarder', async () => {
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, mintRecipient: '0x' + '99'.repeat(32) }));
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: H('22'), destinationAddress: G_DEST, amount: 1_000_000n }),
+    ).rejects.toThrow(/mintRecipient .* does not match forwarder/);
+  });
+
+  it('rejects feeExecuted >= amount', async () => {
+    const sdk = makeA2Sdk(wellFormedMsg(100n, 100n, { sourceDomain: 6 }));
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: H('33'), destinationAddress: G_DEST, amount: 100n }),
+    ).rejects.toThrow(InvalidAmountError);
   });
 });
