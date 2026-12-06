@@ -210,3 +210,16 @@ export class ReplayTransferError extends AnchorCCTPError {
     super(`Burn transaction ${burnTxHash} has already been processed.`);
   }
 }
+
+/**
+ * Thrown when the replay store cannot be read. Failing closed is required: treating
+ * an unreadable store as empty would allow a processed burn to be credited again.
+ */
+export class ReplayStoreError extends AnchorCCTPError {
+  readonly code = 'REPLAY_STORE_UNAVAILABLE';
+  readonly remediation = 'Inspect or restore the replay store file before retrying; do not clear it, or processed burns may be credited twice.';
+
+  constructor(public readonly storePath: string, reason: string) {
+    super(`Replay store at ${storePath} is unavailable: ${reason}.`);
+  }
+}

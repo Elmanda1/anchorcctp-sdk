@@ -5,6 +5,7 @@ import {
   decodeSettlementRecord,
 } from '../src/replay/index.js';
 import { FileReplayStore } from '../src/replay/file-store.js';
+import { ReplayStoreError } from '../src/errors/index.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -84,6 +85,7 @@ describe('FileReplayStore', () => {
   afterEach(() => {
     try { fs.unlinkSync(storePath); } catch { /* ok */ }
     try { fs.unlinkSync(storePath + '.tmp'); } catch { /* ok */ }
+    try { fs.rmSync(storePath + '-dir', { recursive: true, force: true }); } catch { /* ok */ }
   });
 
   it('same adapter across clients rejects replay (restart-simulated)', async () => {
@@ -115,6 +117,43 @@ describe('FileReplayStore', () => {
     const stat = fs.statSync(storePath);
     const mode = (stat.mode & 0o777).toString(8);
     expect(mode).toBe('600');
+  });
+
+  it('fails closed on corrupt JSON instead of forgetting processed hashes', async () => {
+    const hash = '0x' + 'ab'.repeat(32);
+    const adapter = new FileReplayStore(storePath);
+    adapter.markProcessed(hash, { burnTxHash: hash, txHash: 'T1' });
+    fs.writeFileSync(storePath, '{"truncated":', 'utf8');
+
+    const fresh = new FileReplayStore(storePath);
+    expect(() => fresh.isProcessed(hash)).toThrow(ReplayStoreError);
+    expect(() => fresh.markProcessed(hash, { burnTxHash: hash, txHash: 'T2' })).toThrow(ReplayStoreError);
+    expect(fs.readFileSync(storePath, 'utf8')).toBe('{"truncated":');
+
+    const wrapped = new ReplayStore(new FileReplayStore(storePath));
+    await expect(wrapped.isProcessed(hash)).rejects.toBeInstanceOf(ReplayStoreError);
+  });
+
+  it('fails closed when the store file is not a JSON object', () => {
+    fs.writeFileSync(storePath, 'null', 'utf8');
+    expect(() =>
+      new FileReplayStore(storePath).isProcessed('0x' + 'ab'.repeat(32))
+    ).toThrow(ReplayStoreError);
+  });
+
+  it('fails closed when the store path is not a readable file', () => {
+    const dirPath = storePath + '-dir';
+    fs.mkdirSync(dirPath, { recursive: true });
+    expect(() =>
+      new FileReplayStore(dirPath).isProcessed('0x' + 'ab'.repeat(32))
+    ).toThrow(ReplayStoreError);
+  });
+
+  it('fails closed when the store parent directory is missing', () => {
+    const missing = path.join(TMP_DIR, 'missing-parent', 'replay.json');
+    expect(() =>
+      new FileReplayStore(missing).isProcessed('0x' + 'ab'.repeat(32))
+    ).toThrow(ReplayStoreError);
   });
 
   it('returns null/empty for missing keys', async () => {

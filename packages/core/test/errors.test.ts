@@ -7,6 +7,7 @@ import {
   MintUnconfirmedError,
   TrustlineCreationError,
   ReplayTransferError,
+  ReplayStoreError,
   AttestationVerificationError,
   AttestationRequestError,
   ForwarderContractError,
@@ -136,6 +137,14 @@ describe('Typed Error Classes', () => {
     );
     expect(err.contractCode).toBe(7301);
     expect(new MintFailedError('0x' + 'ab'.repeat(32)).contractCode).toBeUndefined();
+  });
+
+  it('ReplayStoreError pins the code, path, and fail-closed remediation', () => {
+    const err = new ReplayStoreError('/var/lib/anchor/replay.json', 'corrupt JSON');
+    expect(err.code).toBe('REPLAY_STORE_UNAVAILABLE');
+    expect(err.storePath).toBe('/var/lib/anchor/replay.json');
+    expect(err.message).toContain('corrupt JSON');
+    expect(err.remediation).toContain('do not clear');
   });
 });
 
