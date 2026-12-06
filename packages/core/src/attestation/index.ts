@@ -32,6 +32,8 @@ export interface AttestationClientOptions {
   maxIntervalMs?: number;
   maxRetries?: number;
   max404Retries?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
   logger?: Logger | ((msg: string) => void);
 }
 
@@ -39,8 +41,21 @@ function isLogger(obj: unknown): obj is Logger {
   return typeof obj === 'object' && obj !== null && 'info' in obj;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error('Aborted'));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
@@ -53,6 +68,8 @@ export class AttestationClient {
   private readonly maxIntervalMs: number;
   private readonly maxRetries: number;
   private readonly max404Retries: number;
+  private readonly timeoutMs: number;
+  private readonly signal?: AbortSignal;
   private readonly logger: Logger;
 
   constructor(options: AttestationClientOptions = {}) {
@@ -64,8 +81,10 @@ export class AttestationClient {
     this.fetchImpl = options.fetchImpl || (typeof fetch !== 'undefined' ? fetch : (null as unknown as typeof fetch));
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.maxIntervalMs = options.maxIntervalMs ?? 15000;
-    this.maxRetries = options.maxRetries ?? 60;
+    this.maxRetries = options.maxRetries ?? 200;
     this.max404Retries = options.max404Retries ?? 3;
+    this.timeoutMs = options.timeoutMs ?? 25 * 60 * 1000;
+    this.signal = options.signal;
 
     if (isLogger(options.logger)) {
       this.logger = options.logger;
@@ -120,6 +139,7 @@ export class AttestationClient {
     let consecutive404 = 0;
 
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
+      if (this.signal?.aborted || Date.now() - startTime >= this.timeoutMs) break;
       const elapsedMs = Date.now() - startTime;
       this.logger.debug('Polling Circle Attestation', { burnTxHash, attempt, elapsedMs });
 
@@ -177,7 +197,7 @@ export class AttestationClient {
 
       onPoll?.(attempt, elapsedMs);
 
-      if (attempt === this.maxRetries) {
+      if (attempt === this.maxRetries || this.signal?.aborted || Date.now() - startTime >= this.timeoutMs) {
         break;
       }
 
@@ -185,7 +205,11 @@ export class AttestationClient {
         this.pollIntervalMs * Math.pow(1.5, attempt - 1),
         this.maxIntervalMs
       );
-      await sleep(backoffInterval);
+      try {
+        await sleep(backoffInterval, this.signal);
+      } catch {
+        break;
+      }
     }
 
     const totalElapsedMs = Date.now() - startTime;
@@ -210,6 +234,7 @@ export class AttestationClient {
     let consecutive404 = 0;
 
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
+      if (this.signal?.aborted || Date.now() - startTime >= this.timeoutMs) break;
       const elapsedMs = Date.now() - startTime;
       this.logger.debug('Polling CCTP v2 messages', { sourceDomain, txHash, attempt, elapsedMs });
 
@@ -270,12 +295,16 @@ export class AttestationClient {
       }
 
       onPoll?.(attempt, elapsedMs);
-      if (attempt === this.maxRetries) break;
+      if (attempt === this.maxRetries || this.signal?.aborted || Date.now() - startTime >= this.timeoutMs) break;
       const backoffInterval = Math.min(
         this.pollIntervalMs * Math.pow(1.5, attempt - 1),
         this.maxIntervalMs
       );
-      await sleep(backoffInterval);
+      try {
+        await sleep(backoffInterval, this.signal);
+      } catch {
+        break;
+      }
     }
 
     const totalElapsedMs = Date.now() - startTime;

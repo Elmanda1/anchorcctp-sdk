@@ -19,6 +19,7 @@ export interface TrustlineConfig {
 
 export interface AnchorCCTPConfig {
   attestationBaseUrl?: string;
+  attestationTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   pollIntervalMs?: number;
   maxRetries?: number;
@@ -84,6 +85,7 @@ export function createAnchorCCTP(config: AnchorCCTPConfig): AnchorCCTP {
     fetchImpl: config.fetchImpl || (config._test?.fetchImpl as typeof fetch),
     pollIntervalMs: config.pollIntervalMs,
     maxRetries: config.maxRetries,
+    timeoutMs: config.attestationTimeoutMs,
     logger,
   });
 

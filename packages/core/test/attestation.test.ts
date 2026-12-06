@@ -372,5 +372,39 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
       expect(fetchImpl).toHaveBeenCalledTimes(3);
     });
   });
+
+  describe('Task C2: route-aware deadline and abort support', () => {
+    const IRIS_MAINNET = 'https://iris-api.circle.com';
+
+    it('default budget outlasts a Standard attestation', () => {
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl: jest.fn() });
+      expect((client as unknown as { timeoutMs: number }).timeoutMs).toBeGreaterThanOrEqual(20 * 60 * 1000);
+    });
+
+    it('default retry cap can also reach the deadline', () => {
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl: jest.fn() });
+      const maxRetries = (client as unknown as { maxRetries: number }).maxRetries;
+      const maxIntervalMs = (client as unknown as { maxIntervalMs: number }).maxIntervalMs;
+      expect(maxRetries * maxIntervalMs).toBeGreaterThanOrEqual(20 * 60 * 1000);
+    });
+
+    it('stops polling once the deadline passes', async () => {
+      const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ messages: [] }) });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 5, timeoutMs: 20, maxRetries: 10_000 });
+      await expect(client.pollAttestationByTx(6, '0x' + '78'.repeat(32))).rejects.toThrow(AttestationTimeoutError);
+      expect(fetchImpl.mock.calls.length).toBeLessThan(10_000);
+    });
+
+    it('an aborted signal stops immediately', async () => {
+      const controller = new AbortController();
+      const fetchImpl = jest.fn().mockImplementation(async () => {
+        controller.abort();
+        return { ok: true, status: 200, json: async () => ({ messages: [] }) };
+      });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 5, signal: controller.signal });
+      await expect(client.pollAttestationByTx(6, '0x' + '9a'.repeat(32))).rejects.toThrow(AttestationTimeoutError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
