@@ -1,4 +1,8 @@
-import { AttestationTimeoutError } from '../errors/index.js';
+import {
+  AttestationTimeoutError,
+  AttestationRequestError,
+  AttestationVerificationError,
+} from '../errors/index.js';
 import { createLogger, Logger } from '../logger/index.js';
 
 export interface AttestationResult {
@@ -27,6 +31,7 @@ export interface AttestationClientOptions {
   pollIntervalMs?: number;
   maxIntervalMs?: number;
   maxRetries?: number;
+  max404Retries?: number;
   logger?: Logger | ((msg: string) => void);
 }
 
@@ -47,6 +52,7 @@ export class AttestationClient {
   private readonly pollIntervalMs: number;
   private readonly maxIntervalMs: number;
   private readonly maxRetries: number;
+  private readonly max404Retries: number;
   private readonly logger: Logger;
 
   constructor(options: AttestationClientOptions = {}) {
@@ -59,6 +65,7 @@ export class AttestationClient {
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.maxIntervalMs = options.maxIntervalMs ?? 15000;
     this.maxRetries = options.maxRetries ?? 60;
+    this.max404Retries = options.max404Retries ?? 3;
 
     if (isLogger(options.logger)) {
       this.logger = options.logger;
@@ -92,6 +99,13 @@ export class AttestationClient {
   }
 
 
+  /** 4xx retrying cannot fix, except 404 (not indexed yet). */
+  private classify(res: Response): 'retry' | 'terminal' {
+    if (res.status === 404 || res.status === 408 || res.status === 425) return 'retry';
+    if (res.status >= 500) return 'retry'; // deliberate divergence: cctp-go is stricter
+    return 'terminal';
+  }
+
   /**
    * Polls Circle Iris Attestation API until status is complete or retries expire.
    */
@@ -102,6 +116,8 @@ export class AttestationClient {
     const startTime = Date.now();
     const base = this.baseUrl.replace(/\/+$/, '');
     const url = `${base}/v1/attestations/${encodeURIComponent(burnTxHash)}`;
+
+    let consecutive404 = 0;
 
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
       const elapsedMs = Date.now() - startTime;
@@ -114,6 +130,7 @@ export class AttestationClient {
         });
 
         if (res.ok) {
+          consecutive404 = 0;
           const data = (await res.json()) as {
             status?: string;
             attestation?: string;
@@ -141,9 +158,21 @@ export class AttestationClient {
               elapsedTimeMs: elapsedMs,
             };
           }
+        } else if (res.status === 404) {
+          consecutive404 += 1;
+          if (consecutive404 >= this.max404Retries) throw new AttestationRequestError(404);
+        } else {
+          consecutive404 = 0;
+          if (this.classify(res) === 'terminal') {
+            const header = res.headers?.get?.('retry-after');
+            throw new AttestationRequestError(res.status, header ? Number(header) * 1000 : undefined);
+          }
         }
-      } catch {
-        // Retry on network drops or non-200 responses
+      } catch (err) {
+        if (err instanceof AttestationRequestError || err instanceof AttestationVerificationError) {
+          throw err;
+        }
+        // Retry on network drops or 5xx/404/408/425 responses
       }
 
       onPoll?.(attempt, elapsedMs);
@@ -178,6 +207,8 @@ export class AttestationClient {
     const base = this.baseUrl.replace(/\/+$/, '');
     const url = `${base}/v2/messages/${sourceDomain}?transactionHash=${encodeURIComponent(txHash)}`;
 
+    let consecutive404 = 0;
+
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
       const elapsedMs = Date.now() - startTime;
       this.logger.debug('Polling CCTP v2 messages', { sourceDomain, txHash, attempt, elapsedMs });
@@ -189,11 +220,13 @@ export class AttestationClient {
         });
 
         if (res.ok) {
+          consecutive404 = 0;
           const data = (await res.json()) as {
             messages?: Array<{
               message?: string;
               attestation?: string;
               status?: string;
+              delayReason?: string | null;
               decodedMessage?: {
                 finalityThresholdExecuted?: number | string | null;
                 delayReason?: string | null;
@@ -201,6 +234,9 @@ export class AttestationClient {
             }>;
           };
           const msg = data.messages?.[0];
+          if (msg?.status === 'complete' && msg.attestation === '') {
+            throw new AttestationVerificationError(txHash, 'attestation status is complete but attestation is empty');
+          }
           if (msg?.message && msg.attestation && msg.attestation !== 'PENDING' && msg.status === 'complete') {
             // Tier fields are nested under decodedMessage (verified live 2026-09-25) —
             // the top-level message row leaves them undefined.
@@ -213,12 +249,24 @@ export class AttestationClient {
               attempts: attempt,
               elapsedTimeMs: elapsedMs,
               finalityThresholdExecuted: executed === undefined || executed === null ? undefined : Number(executed),
-              delayReason: msg.decodedMessage?.delayReason ?? null,
+              delayReason: msg.delayReason ?? msg.decodedMessage?.delayReason ?? null,
             };
           }
+        } else if (res.status === 404) {
+          consecutive404 += 1;
+          if (consecutive404 >= this.max404Retries) throw new AttestationRequestError(404);
+        } else {
+          consecutive404 = 0;
+          if (this.classify(res) === 'terminal') {
+            const header = res.headers?.get?.('retry-after');
+            throw new AttestationRequestError(res.status, header ? Number(header) * 1000 : undefined);
+          }
         }
-      } catch {
-        // Retry on network drops or non-200 responses
+      } catch (err) {
+        if (err instanceof AttestationRequestError || err instanceof AttestationVerificationError) {
+          throw err;
+        }
+        // Retry on network drops or 5xx/404/408/425 responses
       }
 
       onPoll?.(attempt, elapsedMs);

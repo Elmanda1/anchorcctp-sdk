@@ -1,5 +1,9 @@
 import { AttestationClient } from '../src/attestation/index.js';
-import { AttestationTimeoutError } from '../src/errors/index.js';
+import {
+  AttestationTimeoutError,
+  AttestationRequestError,
+  AttestationVerificationError,
+} from '../src/errors/index.js';
 
 describe('Circle Attestation Client', () => {
   const okFetch = async () =>
@@ -317,6 +321,56 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
     const stub = async () => ({ ok: true, json: async () => frame });
     const client = new AttestationClient({ baseUrl: 'https://x', fetchImpl: stub as never, maxRetries: 2, pollIntervalMs: 1 });
     await expect(client.pollAttestationByTx(6, '0x' + 'ab'.repeat(32))).rejects.toThrow(/timed out/i);
+  });
+
+  describe('Task C1: Iris response classification', () => {
+    const IRIS_MAINNET = 'https://iris-api.circle.com';
+
+    it('treats 400 as terminal instead of retrying to timeout', async () => {
+      const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({}) });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxRetries: 5 });
+      await expect(client.pollAttestationByTx(6, '0x' + 'ab'.repeat(32))).rejects.toThrow(AttestationRequestError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats 429 as terminal and reports the block', async () => {
+      const fetchImpl = jest.fn().mockResolvedValue({
+        ok: false, status: 429, headers: { get: () => '300' }, json: async () => ({}),
+      });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0 });
+      await expect(client.pollAttestationByTx(6, '0x' + 'cd'.repeat(32))).rejects.toMatchObject({ status: 429, retryAfterMs: 300_000 });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up after three consecutive 404s with a not-indexed message', async () => {
+      const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxRetries: 10 });
+      await expect(client.pollAttestationByTx(6, '0x' + 'ef'.repeat(32))).rejects.toThrow(AttestationRequestError);
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    });
+
+    it('treats complete-with-empty-attestation as terminal', async () => {
+      const fetchImpl = jest.fn().mockResolvedValue({
+        ok: true, status: 200,
+        json: async () => ({ messages: [{ message: '0x' + 'ab'.repeat(400), attestation: '', status: 'complete' }] }),
+      });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxRetries: 5 });
+      await expect(client.pollAttestationByTx(6, '0x' + '34'.repeat(32))).rejects.toThrow(AttestationVerificationError);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps retrying 5xx and network drops (documented divergence)', async () => {
+      const fetchImpl = jest.fn()
+        .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })
+        .mockRejectedValueOnce(new Error('ECONNRESET'))
+        .mockResolvedValueOnce({
+          ok: true, status: 200,
+          json: async () => ({ messages: [{ message: '0x' + 'ab'.repeat(400), attestation: '0x' + 'cd'.repeat(65), status: 'complete' }] }),
+        });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxRetries: 5 });
+      await expect(client.pollAttestationByTx(6, '0x' + '56'.repeat(32))).resolves.toMatchObject({ status: 'complete' });
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    });
   });
 });
 
