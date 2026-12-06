@@ -441,5 +441,40 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
       expect((client as unknown as { baseUrl: string }).baseUrl).toBe(IRIS_SANDBOX);
     });
   });
+
+  describe('Task C4: disambiguate multi-message transactions', () => {
+    it('rejects a transaction with more than one complete message', async () => {
+      const one = { message: '0x' + 'ab'.repeat(400), attestation: '0x' + 'cd'.repeat(65), status: 'complete' };
+      const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ messages: [one, one] }) });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0 });
+      await expect(client.pollAttestationByTx(6, '0x' + 'bc'.repeat(32))).rejects.toThrow(/ambiguous/i);
+    });
+
+    it('selects the message addressed to Stellar when several are present', async () => {
+      const evm = {
+        message: '0x' + 'aa'.repeat(400), attestation: '0x' + 'dd'.repeat(65), status: 'complete',
+        decodedMessage: { destinationDomain: '6', finalityThresholdExecuted: '1000' },
+      };
+      const stellar = {
+        message: '0x' + 'bb'.repeat(400), attestation: '0x' + 'ee'.repeat(65), status: 'complete',
+        decodedMessage: { destinationDomain: '27', finalityThresholdExecuted: '2000' },
+      };
+      const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ messages: [evm, stellar] }) });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0 });
+      const result = await client.pollAttestationByTx(6, '0x' + 'de'.repeat(32), undefined, { expectedDestinationDomain: 27 });
+      expect(result.message).toBe(stellar.message);
+    });
+
+    it('rejects when no complete message matches the expected destination', async () => {
+      const evm = {
+        message: '0x' + 'aa'.repeat(400), attestation: '0x' + 'dd'.repeat(65), status: 'complete',
+        decodedMessage: { destinationDomain: '6' },
+      };
+      const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ messages: [evm] }) });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0 });
+      await expect(client.pollAttestationByTx(6, '0x' + 'de'.repeat(32), undefined, { expectedDestinationDomain: 27 }))
+        .rejects.toThrow(/no complete message is addressed to destination domain 27/);
+    });
+  });
 });
 

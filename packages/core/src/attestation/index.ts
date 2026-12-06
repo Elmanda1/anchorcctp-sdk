@@ -243,7 +243,8 @@ export class AttestationClient {
   async pollAttestationByTx(
     sourceDomain: number,
     txHash: string,
-    onPoll?: (attempt: number, elapsedMs: number) => void
+    onPoll?: (attempt: number, elapsedMs: number) => void,
+    opts?: { expectedDestinationDomain?: number }
   ): Promise<AttestationResult> {
     const startTime = Date.now();
     const base = this.baseUrl.replace(/\/+$/, '');
@@ -271,24 +272,46 @@ export class AttestationClient {
               status?: string;
               delayReason?: string | null;
               decodedMessage?: {
+                destinationDomain?: number | string;
                 finalityThresholdExecuted?: number | string | null;
                 delayReason?: string | null;
               };
             }>;
           };
-          const msg = data.messages?.[0];
-          if (msg?.status === 'complete' && msg.attestation === '') {
-            throw new AttestationVerificationError(txHash, 'attestation status is complete but attestation is empty');
+          const rawMessages = data.messages ?? [];
+          for (const m of rawMessages) {
+            if (m?.status === 'complete' && m.attestation === '') {
+              throw new AttestationVerificationError(txHash, 'attestation status is complete but attestation is empty');
+            }
           }
-          if (msg?.message && msg.attestation && msg.attestation !== 'PENDING' && msg.status === 'complete') {
+          const complete = rawMessages.filter(
+            (m) => m?.message && m.attestation && m.attestation !== 'PENDING' && m.status === 'complete'
+          );
+          if (complete.length > 0) {
+            const narrowed = opts?.expectedDestinationDomain === undefined
+              ? complete
+              : complete.filter((m) => Number(m.decodedMessage?.destinationDomain) === opts.expectedDestinationDomain);
+            if (opts?.expectedDestinationDomain !== undefined && narrowed.length === 0) {
+              throw new AttestationVerificationError(
+                txHash,
+                `no complete message is addressed to destination domain ${opts.expectedDestinationDomain}`
+              );
+            }
+            if (narrowed.length > 1) {
+              throw new AttestationVerificationError(
+                txHash,
+                `ambiguous attestation: ${narrowed.length} complete messages match; pass expectedDestinationDomain`
+              );
+            }
+            const msg = narrowed[0] ?? complete[0];
             // Tier fields are nested under decodedMessage (verified live 2026-09-25) —
             // the top-level message row leaves them undefined.
             const executed = msg.decodedMessage?.finalityThresholdExecuted;
             return {
               status: 'complete',
-              attestation: msg.attestation,
-              message: msg.message,
-              signature: msg.attestation,
+              attestation: msg.attestation!,
+              message: msg.message!,
+              signature: msg.attestation!,
               attempts: attempt,
               elapsedTimeMs: elapsedMs,
               finalityThresholdExecuted: executed === undefined || executed === null ? undefined : Number(executed),
