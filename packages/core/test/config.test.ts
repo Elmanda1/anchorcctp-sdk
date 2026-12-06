@@ -3,7 +3,7 @@ import { InvalidConfigError } from '../src/errors/index.js';
 
 describe('AnchorCCTP Configuration & Factory', () => {
   it('createAnchorCCTP returns object with receive(), on(), once(), and off()', () => {
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async (x) => x,
       dustCollectorAddress: 'G'.repeat(56),
     });
@@ -14,7 +14,7 @@ describe('AnchorCCTP Configuration & Factory', () => {
   });
 
   it('proxies events to underlying event emitter', () => {
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async (x) => x,
     });
 
@@ -36,11 +36,11 @@ describe('AnchorCCTP Configuration & Factory', () => {
       error: jest.fn(),
       debug: jest.fn(),
     };
-    const sdk1 = createAnchorCCTP({ logger: customLogger });
+    const sdk1 = createAnchorCCTP({ network: 'testnet',  logger: customLogger });
     expect(sdk1).toBeDefined();
 
     const logs: string[] = [];
-    const sdk2 = createAnchorCCTP({ logger: (s) => logs.push(s) });
+    const sdk2 = createAnchorCCTP({ network: 'testnet',  logger: (s) => logs.push(s) });
     expect(sdk2).toBeDefined();
   });
 
@@ -49,7 +49,7 @@ describe('AnchorCCTP Configuration & Factory', () => {
     process.env.NODE_ENV = 'production';
     try {
       expect(() =>
-        createAnchorCCTP({ _test: { fake: true } } as any)
+        createAnchorCCTP({ network: 'testnet',  _test: { fake: true } } as any)
       ).toThrow(InvalidConfigError);
     } finally {
       process.env.NODE_ENV = original;
@@ -61,7 +61,7 @@ describe('AnchorCCTP Configuration & Factory', () => {
       hasTrustline: async () => true,
       createTrustline: async (xdr: string) => xdr,
     };
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async (x) => x,
       trustlineProvider: provider,
     } satisfies AnchorCCTPConfig);
@@ -72,7 +72,7 @@ describe('AnchorCCTP Configuration & Factory', () => {
     const original = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
     try {
-      const sdk = createAnchorCCTP({
+      const sdk = createAnchorCCTP({ network: 'testnet', 
         signer: async (x) => x,
         trustlineProvider: {
           hasTrustline: async () => true,
@@ -89,7 +89,7 @@ describe('AnchorCCTP Configuration & Factory', () => {
     const original = process.env.NODE_ENV;
     process.env.NODE_ENV = 'test';
     try {
-      const sdk = createAnchorCCTP({ _test: { fake: true } } as any);
+      const sdk = createAnchorCCTP({ network: 'testnet',  _test: { fake: true } } as any);
       expect(sdk).toBeDefined();
     } finally {
       process.env.NODE_ENV = original;

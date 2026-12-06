@@ -1,8 +1,15 @@
-import { AttestationClient } from '../src/attestation/index.js';
+import {
+  AttestationClient,
+  IRIS_MAINNET,
+  IRIS_SANDBOX,
+  resolveAttestationBaseUrl,
+} from '../src/attestation/index.js';
+import { createAnchorCCTP } from '../src/config.js';
 import {
   AttestationTimeoutError,
   AttestationRequestError,
   AttestationVerificationError,
+  InvalidConfigError,
 } from '../src/errors/index.js';
 
 describe('Circle Attestation Client', () => {
@@ -18,7 +25,7 @@ describe('Circle Attestation Client', () => {
     } as unknown as Response);
 
   it('pollAttestation returns complete result', async () => {
-    const c = new AttestationClient({ fetchImpl: okFetch as any, logger: () => {} });
+    const c = new AttestationClient({ network: 'testnet',  fetchImpl: okFetch as any, logger: () => {} });
     const r = await c.pollAttestation('0x1');
     expect(r.status).toBe('complete');
     expect(r.attestation).toBe('0xatt');
@@ -27,7 +34,7 @@ describe('Circle Attestation Client', () => {
   });
 
   it('isWellFormedAttestation validates hex shape: empty/short false, valid true', () => {
-    const c = new AttestationClient({ fetchImpl: okFetch as any, logger: () => {} });
+    const c = new AttestationClient({ network: 'testnet',  fetchImpl: okFetch as any, logger: () => {} });
     expect(c.isWellFormedAttestation('', '0xsig')).toBe(false);
     expect(c.isWellFormedAttestation('0xmsg', '')).toBe(false);
     expect(c.isWellFormedAttestation(null as any, '0xsig')).toBe(false);
@@ -39,7 +46,7 @@ describe('Circle Attestation Client', () => {
   });
 
   it('verifyAttestation alias delegates to isWellFormedAttestation', () => {
-    const c = new AttestationClient({ fetchImpl: okFetch as any, logger: () => {} });
+    const c = new AttestationClient({ network: 'testnet',  fetchImpl: okFetch as any, logger: () => {} });
     const goodMsg = '0x' + 'ab'.repeat(40);
     const goodSig = '0x' + 'cd'.repeat(70);
     expect(c.verifyAttestation(goodMsg, goodSig)).toBe(true);
@@ -47,7 +54,7 @@ describe('Circle Attestation Client', () => {
   });
 
   it('isWellFormedAttestation rejects attacker long-hex (shape pass ≠ verified)', () => {
-    const c = new AttestationClient({ fetchImpl: okFetch as any, logger: () => {} });
+    const c = new AttestationClient({ network: 'testnet',  fetchImpl: okFetch as any, logger: () => {} });
     expect(c.isWellFormedAttestation('0x' + 'ab'.repeat(100), '0x' + 'cd'.repeat(100))).toBe(true);
   });
 
@@ -57,7 +64,7 @@ describe('Circle Attestation Client', () => {
         ok: true,
         json: async () => ({ status: 'pending' }),
       } as unknown as Response);
-    const c = new AttestationClient({
+    const c = new AttestationClient({ network: 'testnet', 
       fetchImpl: pending as any,
       maxRetries: 2,
       pollIntervalMs: 1,
@@ -88,7 +95,7 @@ describe('Circle Attestation Client', () => {
     };
 
     const pollEvents: { attempt: number; elapsedMs: number }[] = [];
-    const c = new AttestationClient({
+    const c = new AttestationClient({ network: 'testnet', 
       fetchImpl: multiFetch as any,
       maxRetries: 5,
       pollIntervalMs: 2,
@@ -123,7 +130,7 @@ describe('Circle Attestation Client', () => {
       } as unknown as Response;
     };
 
-    const c = new AttestationClient({
+    const c = new AttestationClient({ network: 'testnet', 
       fetchImpl: failThenOkFetch as any,
       maxRetries: 3,
       pollIntervalMs: 1,
@@ -156,7 +163,7 @@ describe('Circle Attestation Client', () => {
   it('supports function sink logger and default parameters', async () => {
 
     const logs: string[] = [];
-    const c = new AttestationClient({
+    const c = new AttestationClient({ network: 'testnet', 
       fetchImpl: okFetch as any,
       logger: (msg) => logs.push(msg),
     });
@@ -177,7 +184,7 @@ describe('Circle Attestation Client', () => {
         }),
       } as unknown as Response);
 
-    const c = new AttestationClient({
+    const c = new AttestationClient({ network: 'testnet', 
       fetchImpl: sigOnlyFetch as any,
       logger: () => {},
     });
@@ -298,7 +305,7 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
           return { messages: [{ message: '0x' + 'ab'.repeat(40), attestation: '0x' + 'cd'.repeat(70), status: 'complete' }] };
         },
       } as unknown as Response);
-    const client = new AttestationClient({ fetchImpl: flakyFetch as any, pollIntervalMs: 1, maxRetries: 3 });
+    const client = new AttestationClient({ network: 'testnet',  fetchImpl: flakyFetch as any, pollIntervalMs: 1, maxRetries: 3 });
     const res = await (client as any).pollAttestationByTx(0, '0xabc');
     expect(res.status).toBe('complete');
     expect(calls).toBe(2);
@@ -404,6 +411,34 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
       const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 5, signal: controller.signal });
       await expect(client.pollAttestationByTx(6, '0x' + '9a'.repeat(32))).rejects.toThrow(AttestationTimeoutError);
       expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Task C3: network-bound Iris host and fail closed', () => {
+    const oldEnv = process.env.CIRCLE_ATTESTATION_BASE_URL;
+    afterEach(() => {
+      if (oldEnv === undefined) delete process.env.CIRCLE_ATTESTATION_BASE_URL;
+      else process.env.CIRCLE_ATTESTATION_BASE_URL = oldEnv;
+    });
+
+    it('resolves sandbox for testnet and mainnet for mainnet', () => {
+      expect(resolveAttestationBaseUrl('testnet')).toBe(IRIS_SANDBOX);
+      expect(resolveAttestationBaseUrl('mainnet')).toBe(IRIS_MAINNET);
+      expect(resolveAttestationBaseUrl(undefined)).toBeUndefined();
+    });
+
+    it('a testnet client pointed at the mainnet host is rejected', () => {
+      expect(() => createAnchorCCTP({ network: 'testnet', attestationBaseUrl: IRIS_MAINNET })).toThrow(InvalidConfigError);
+    });
+
+    it('a client with no host is rejected instead of defaulting to mainnet', () => {
+      delete process.env.CIRCLE_ATTESTATION_BASE_URL;
+      expect(() => new AttestationClient({})).toThrow(InvalidConfigError);
+    });
+
+    it('the constructor resolves the host from the network option', () => {
+      const client = new AttestationClient({ network: 'testnet', fetchImpl: jest.fn() });
+      expect((client as unknown as { baseUrl: string }).baseUrl).toBe(IRIS_SANDBOX);
     });
   });
 });

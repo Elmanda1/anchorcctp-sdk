@@ -91,7 +91,7 @@ describe('receive() Orchestration Engine', () => {
   }
 
   function makeSdk(over: any = {}) {
-    return createAnchorCCTP({
+    return createAnchorCCTP({ network: 'testnet', 
       signer: async (x) => 'SIGNED_TX_123',
       dustCollectorAddress: validDestination,
       sponsorAccount: validSponsor,
@@ -225,7 +225,7 @@ describe('receive() Orchestration Engine', () => {
   });
 
   it('rejects invalid attestation shape with AttestationVerificationError', async () => {
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SIGNED_X',
       _test: {
@@ -288,7 +288,7 @@ describe('receive() Orchestration Engine', () => {
   it('handles trustline options and custom signer in receive()', async () => {
     let trustlineCreated = false;
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'DEFAULT_SIGNER',
       sponsorAccount: validSponsor,
@@ -352,7 +352,7 @@ describe('receive() Orchestration Engine', () => {
     const receivingEvents: any[] = [];
     const amount = 1000000n;
 
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SIGNED_POLL_HOOK',
       sponsorAccount: validSponsor,
@@ -393,7 +393,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('C1: receive without signer or defaultSigner throws MintFailedError', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       _test: {
         attestation: async () => ({
@@ -429,7 +429,7 @@ describe('receive() Orchestration Engine', () => {
   it('receive forwards sourceSequence to the mint XDR', async () => {
     const amount = 1000000n;
     const spy = jest.spyOn(forwarderMod, 'submitMint');
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async (x) => 'SIGNED_SEQ_TX',
       sponsorAccount: validSponsor,
@@ -460,7 +460,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('C2: receive without hasTrustline provider throws TrustlineCreationError', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async (x) => 'SIGNED_TX',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -489,7 +489,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('B5: uses config trustlineProvider instead of _test when present', async () => {
     const seen: string[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async (x) => 'SIGNED_TX_123',
       dustCollectorAddress: validDestination,
       sponsorAccount: validSponsor,
@@ -531,7 +531,7 @@ describe('receive() Orchestration Engine', () => {
   it('B5: createTrustline resolves from config provider, not the signer', async () => {
     const created: string[] = [];
     const signedBySigner: string[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async (xdr) => {
         signedBySigner.push(xdr);
         return 'SIGNED_TX_123';
@@ -581,7 +581,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('O5/M1: normalizes replay key case (0xABC same as 0xabc)', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async (x) => 'SIGNED_NORM',
       sponsorAccount: validSponsor,
@@ -621,7 +621,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('O15: sourceSequence must be numeric string', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async (x) => 'SIGNED_SEQ',
       _test: {
@@ -647,7 +647,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('M4: invalid dust collector StrKey in resolved path throws', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SIGNED_DUST',
       dustCollectorAddress: 'INVALID_DUST',
@@ -677,7 +677,7 @@ describe('receive() Orchestration Engine', () => {
     const replayStore = new ReplayStore();
     const amount = 1000000n;
     const settled: unknown[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => { throw new Error('sign boom'); },
       replayStore,
@@ -724,7 +724,7 @@ describe('receive() Orchestration Engine', () => {
     await replayStore.markProcessed(burnHash, submittedRecord);
 
     const spy = jest.spyOn(forwarderMod, 'submitMint');
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SHOULD_NOT_SIGN',
       replayStore,
@@ -764,7 +764,7 @@ describe('receive() Orchestration Engine', () => {
       return origMark(h, r);
     };
 
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'C5_SIGNED',
       replayStore,
@@ -795,7 +795,7 @@ describe('receive() Orchestration Engine', () => {
   it('O2: amount mismatch between params and attestation message throws InvalidAmountError', async () => {
     const amount = 1000000n;
     const wrongAmount = 9999999n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SHOULD_NOT_SIGN',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -823,7 +823,7 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     // Short message: only 4 bytes (8 hex chars) — below minimum 12 bytes
     const shortMsg = '0x' + 'ab'.repeat(4);
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SHOULD_NOT_SIGN',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -849,7 +849,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('O2: matching amount passes validation', async () => {
     const amount = 5000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'O2_MATCH_SIGNED',
       sponsorAccount: validSponsor,
@@ -879,7 +879,7 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     // 64 bytes: long enough for isWellFormedAttestation (>= 32 bytes), far short of 344.
     const shapeOkButShort = '0x' + 'ab'.repeat(64);
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SHOULD_NOT_SIGN',
       sponsorAccount: validSponsor,
@@ -909,7 +909,7 @@ describe('receive() Orchestration Engine', () => {
   it('B7: receipt reports the net amount (amount - feeExecuted) * 10 on a Fast transfer', async () => {
     const amount = 5000000n;
     const feeExecuted = 1300n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'B7_SIGNED',
       sponsorAccount: validSponsor,
@@ -945,7 +945,7 @@ describe('receive() Orchestration Engine', () => {
   it('B7: caller-supplied amount is still cross-checked against the GROSS parsed amount', async () => {
     const amount = 5000000n;
     const feeExecuted = 1300n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'SHOULD_NOT_SIGN',
       sponsorAccount: validSponsor,
@@ -977,7 +977,7 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sponsor = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x77));
     const spy = jest.spyOn(forwarderMod, 'submitMint');
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'O15_SIGNED',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -1006,7 +1006,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('O15: invalid sponsorAccount throws InvalidAddressError', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'O15_SIGNED',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -1037,7 +1037,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('O15/B2: receive fails loud when no sponsorAccount and no config.sponsorAccount', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
       signer: async () => 'NO_SPONSOR_SIGNED',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -1070,7 +1070,7 @@ describe('receive() Orchestration Engine', () => {
 
   it('B3/B4: receive fails loud when no transport and no config.sorobanTransport', async () => {
     const amount = 1000000n;
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'NO_TRANSPORT_SIGNED',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -1122,7 +1122,7 @@ describe('receive() Orchestration Engine', () => {
       sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
       getTransaction: async () => ({ status: 'SUCCESS' }),
     };
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'PRECEDENCE_TX',
       sponsorAccount: validSponsor,
       sorobanTransport: configRpc,
@@ -1183,7 +1183,7 @@ describe('networkPassphrase threading (mainnet XDRs must be built for PUBLIC)', 
 
   function sdkWith(network?: 'testnet' | 'mainnet') {
     const seen: string[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       ...(network === undefined ? {} : { network }),
       ...(network === 'mainnet' ? { usdcIssuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN' } : {}),
       signer: async () => 'SIGNED',
@@ -1235,7 +1235,7 @@ describe('Task A2: inbound frame trust boundary', () => {
   const H = (suffix: string) => '0x' + suffix.padStart(64, '0').slice(0, 64);
 
   function makeA2Sdk(message: string) {
-    return createAnchorCCTP({
+    return createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'SIGNED_TX_123',
       dustCollectorAddress: G_DEST,
       sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
@@ -1304,7 +1304,7 @@ describe('Task A2: inbound frame trust boundary', () => {
 
   it('Task A3: does not require a trustline provider or G... dust collector for a contract destination', async () => {
     const CONTRACT_DEST = 'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP';
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'SIGNED_TX_123',
       sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
       sorobanTransport: {
@@ -1332,7 +1332,7 @@ describe('Task A2: inbound frame trust boundary', () => {
   it('Task A4: signs change-trust with the owner and the mint with the sponsor', async () => {
     const ownerSigner = jest.fn(async (x: string) => x);
     const sponsorSigner = jest.fn(async (x: string) => x);
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
       sorobanTransport: {
         simulateTransaction: async () => ({}),

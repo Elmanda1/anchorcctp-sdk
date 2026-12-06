@@ -14,7 +14,7 @@ describe('Week2 branch coverage fill', () => {
     expect(f.reason).toBeUndefined();
   });
   it('verifyAttestation rejects non-hex and trims whitespace', () => {
-    const c = new AttestationClient({ fetchImpl: (async () => ({ ok: true, json: async () => ({}) })) as any, logger: () => {} });
+    const c = new AttestationClient({ network: 'testnet',  fetchImpl: (async () => ({ ok: true, json: async () => ({}) })) as any, logger: () => {} });
     expect(c.verifyAttestation('0xZZZZ' + 'ab'.repeat(40), '0x' + 'cd'.repeat(70))).toBe(false);
     expect(c.verifyAttestation('  ' + '0x' + 'ab'.repeat(40) + '  ', '  ' + '0x' + 'cd'.repeat(70) + '  ')).toBe(true);
   });

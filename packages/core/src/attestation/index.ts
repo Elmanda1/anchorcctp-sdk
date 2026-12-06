@@ -2,8 +2,18 @@ import {
   AttestationTimeoutError,
   AttestationRequestError,
   AttestationVerificationError,
+  InvalidConfigError,
 } from '../errors/index.js';
 import { createLogger, Logger } from '../logger/index.js';
+
+export const IRIS_MAINNET = 'https://iris-api.circle.com';
+export const IRIS_SANDBOX = 'https://iris-api-sandbox.circle.com';
+
+export function resolveAttestationBaseUrl(network?: 'testnet' | 'mainnet'): string | undefined {
+  if (network === 'testnet') return IRIS_SANDBOX;
+  if (network === 'mainnet') return IRIS_MAINNET;
+  return undefined;
+}
 
 export interface AttestationResult {
   status: 'pending' | 'complete';
@@ -27,6 +37,7 @@ export interface AttestationResult {
 
 export interface AttestationClientOptions {
   baseUrl?: string;
+  network?: 'testnet' | 'mainnet';
   fetchImpl?: typeof fetch;
   pollIntervalMs?: number;
   maxIntervalMs?: number;
@@ -73,10 +84,17 @@ export class AttestationClient {
   private readonly logger: Logger;
 
   constructor(options: AttestationClientOptions = {}) {
-    this.baseUrl =
+    const explicit =
       options.baseUrl ||
-      (typeof process !== 'undefined' && process.env?.CIRCLE_ATTESTATION_BASE_URL) ||
-      'https://iris-api.circle.com';
+      (options.network ? resolveAttestationBaseUrl(options.network) : undefined) ||
+      (typeof process !== 'undefined' ? process.env?.CIRCLE_ATTESTATION_BASE_URL : undefined);
+    if (!explicit) {
+      throw new InvalidConfigError(
+        'attestationBaseUrl is required (or CIRCLE_ATTESTATION_BASE_URL). There is no cross-network default: ' +
+          'testnet uses https://iris-api-sandbox.circle.com, mainnet uses https://iris-api.circle.com.'
+      );
+    }
+    this.baseUrl = explicit;
 
     this.fetchImpl = options.fetchImpl || (typeof fetch !== 'undefined' ? fetch : (null as unknown as typeof fetch));
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;

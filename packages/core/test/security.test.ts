@@ -39,7 +39,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
 
   it('INVARIANT 1: Replay of same burnTxHash is rejected without double-crediting', async () => {
     const settledEvents: any[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'SIGNED_REPLAY_TX',
       dustCollectorAddress: sampleStellarAddress,
       sponsorAccount: sampleSponsor,
@@ -80,7 +80,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
   });
 
   it('INVARIANT 2: Negative, zero, or invalid amounts are rejected with InvalidAmountError', async () => {
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'TX',
       _test: {
         attestation: async () => ({ status: 'complete', message: wellFormedMsg(1000000n), signature: goodSig }),
@@ -108,7 +108,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
 
   it('INVARIANT 3: Unknown sourceDomain is rejected with InvalidDomainError before network call', async () => {
     const fetchMock = jest.fn();
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       fetchImpl: fetchMock as any,
     });
 
@@ -126,7 +126,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
 
   it('INVARIANT 4: Unattested (pending / unverified) transfer never credits destination', async () => {
     const settledEvents: any[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       _test: {
         attestation: async () => ({
           status: 'pending',
