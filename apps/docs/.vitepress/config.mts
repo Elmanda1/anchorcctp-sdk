@@ -1,31 +1,84 @@
 import { defineConfig } from 'vitepress';
 
+const SITE_DESCRIPTION =
+  'Accept USDC from any CCTP-connected chain on Stellar with a single function call.';
+const SITE_URL = 'https://www.anchorcctp.dev';
+
 export default defineConfig({
   title: 'AnchorCCTP Docs',
-  titleTemplate: ':title — AnchorCCTP Docs',
-  description: 'Accept USDC from any CCTP-connected chain on Stellar with a single function call.',
+  titleTemplate: ':title | AnchorCCTP Docs',
+  description: SITE_DESCRIPTION,
   base: '/docs/',
   appearance: 'dark',
   cleanUrls: true,
+  vite: {
+    // Keep page paths as Vite emits them. Realpath lowercases/uppercases the
+    // drive differently than rolldown's chunk ids on Windows, so the SSG
+    // page-chunk lookup misses and rendering fails.
+    resolve: { preserveSymlinks: true },
+  },
+  sitemap: {
+    hostname: SITE_URL,
+    // VitePress writes root-relative paths; the docs site is mounted at /docs/.
+    transformItems: (items) =>
+      items.map((item) => {
+        const pathname = item.url.startsWith('http') ? new URL(item.url).pathname : item.url;
+        const path = pathname.startsWith('/') ? pathname : `/${pathname}`;
+        return { ...item, url: `${SITE_URL}/docs${path}` };
+      }),
+  },
+  transformHead({ pageData }) {
+    const rel = pageData.relativePath
+      .replace(/(^|\/)index\.md$/, '$1')
+      .replace(/\.md$/, '');
+    const canonical = `${SITE_URL}/docs/${rel}`;
+    const title = pageData.frontmatter.title ?? pageData.title;
+    return [
+      ['link', { rel: 'canonical', href: canonical }],
+      ['meta', { property: 'og:url', content: canonical }],
+      [
+        'meta',
+        {
+          property: 'og:title',
+          content: title
+            ? title.includes('AnchorCCTP')
+              ? title
+              : `${title} | AnchorCCTP Docs`
+            : 'AnchorCCTP Docs',
+        },
+      ],
+      [
+        'meta',
+        {
+          property: 'og:description',
+          content: pageData.description || SITE_DESCRIPTION,
+        },
+      ],
+      ['meta', { property: 'og:image', content: `${SITE_URL}/og-image.png` }],
+      ['meta', { property: 'og:image:width', content: '1200' }],
+      ['meta', { property: 'og:image:height', content: '630' }],
+      ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+      ['meta', { name: 'twitter:image', content: `${SITE_URL}/og-image.png` }],
+      ['meta', { name: 'robots', content: 'index, follow, max-image-preview:large' }],
+    ];
+  },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/assets/img/final.svg' }],
     ['meta', { name: 'theme-color', content: '#070C18' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'AnchorCCTP Docs' }],
-    ['meta', { property: 'og:title', content: 'AnchorCCTP Docs' }],
-    ['meta', { property: 'og:description', content: 'Accept USDC from any CCTP-connected chain on Stellar with a single function call.' }],
   ],
   themeConfig: {
     logo: '/assets/img/final.svg',
     siteTitle: 'AnchorCCTP Docs',
-    socialLinks: [{ icon: 'github', link: 'https://github.com/Dyjuen/anchorcctp-sdk' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/Elmanda1/anchorcctp-sdk' }],
     search: { provider: 'local' },
     nav: [
       { text: 'Guide', link: '/overview/what' },
       { text: 'CLI', link: '/cli/overview' },
       { text: 'Core', link: '/core/overview' },
       { text: 'SEP-CCTP', link: '/sep/overview' },
-      { text: 'Demo', link: process.env.VITE_DEMO_URL ?? '/' },
+      { text: 'Demo', link: process.env.VITE_DEMO_URL ?? 'https://www.anchorcctp.dev/' },
     ],
     sidebar: [
       {

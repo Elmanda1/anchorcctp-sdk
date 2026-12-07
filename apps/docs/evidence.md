@@ -13,7 +13,7 @@ A milestone closes when its artifacts exist, not when code merges. Artifacts liv
 | L09–L10 | Demo portal and docs site screenshots | `ui-demo-portal.png`, `ui-docs-site.png` |
 | L11 | Demo UI balance refresh and error panel | `ui-balance-refresh.md` |
 | L12 | SEP protocol PR link | `sep-pr-link.md` |
-| L13 | Mainnet end-to-end record | `mainnet-e2e.md` (placeholder — do not cite) |
+| L13 | Mainnet end-to-end record | `mainnet-e2e.md` (placeholder; do not cite) |
 
 Coverage figures live in `coverage.md` rather than in a committed HTML report; build and test output is gitignored.
 
