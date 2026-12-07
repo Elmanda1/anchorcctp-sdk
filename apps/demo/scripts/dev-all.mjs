@@ -71,12 +71,21 @@ serverEnv.FORWARDER_CONTRACT_ID ??=
 serverEnv.DUST_COLLECTOR_ADDRESS ??=
   demoEnv.DUST_COLLECTOR_ADDRESS ?? demoEnv.VITE_DUST_COLLECTOR_ADDRESS;
 
+const repoRoot = join(demoDir, '..', '..');
+
 const procs = [
   spawn('node', ['dist-server/serve.cjs'], {
     env: { ...serverEnv, SIM_MODE: serverEnv.SIM_MODE ?? 'false', PORT: serverEnv.PORT ?? '3001' },
     stdio: 'inherit',
   }),
   spawn('npx', ['vite'], { env: process.env, stdio: 'inherit', shell: true }),
+  // Docs dev server on 5174; the demo's Docs links point there in dev.
+  spawn('npm', ['run', 'dev:docs'], {
+    cwd: repoRoot,
+    env: process.env,
+    stdio: 'inherit',
+    shell: true,
+  }),
 ];
 
 const kill = () => { for (const p of procs) p.kill('SIGINT'); };

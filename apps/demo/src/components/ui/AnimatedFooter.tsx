@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { cn } from "../../lib/utils";
+import { DOCS_URL } from "../../config/links";
 import "./AnimatedFooter.css";
 
 // Register ScrollTrigger safely for React
@@ -161,6 +162,7 @@ export function AnimatedFooter({ onNavigate }: { onNavigate?: (page: 'home' | 'p
       */}
       <div
         ref={wrapperRef}
+        data-footer-reveal
         className="relative h-screen w-full"
         style={{ clipPath: "polygon(0% 0, 100% 0%, 100% 100%, 0 100%)" }}
       >
@@ -174,41 +176,41 @@ export function AnimatedFooter({ onNavigate }: { onNavigate?: (page: 'home' | 'p
           {/* Giant background text */}
           <div
             ref={giantTextRef}
-            className="absolute -bottom-[5vh] left-1/2 -translate-x-1/2 whitespace-nowrap z-0 pointer-events-none select-none text-[22vw] font-black tracking-tighter text-white/5"
+            className="absolute -bottom-[1vh] sm:-bottom-[5vh] left-1/2 -translate-x-1/2 whitespace-nowrap z-0 pointer-events-none select-none text-[13vw] sm:text-[22vw] font-black tracking-tighter text-white/5"
           >
             ANCHOR-CCTP SDK
           </div>
 
           {/* 1. Diagonal Sleek Marquee (Top of footer) */}
-          <div className="absolute top-12 left-0 w-full overflow-hidden border-y border-border/50 bg-background/60 backdrop-blur-md py-4 z-10 -rotate-2 scale-110 shadow-2xl">
-            <div className="flex w-max animate-footer-scroll-marquee text-xs md:text-sm font-bold tracking-[0.3em] text-muted-foreground uppercase">
+          <div className="absolute top-6 sm:top-12 left-0 w-full overflow-hidden border-y border-border/50 bg-background/60 backdrop-blur-md py-2.5 sm:py-4 z-10 -rotate-2 scale-110 shadow-2xl">
+            <div className="flex w-max animate-footer-scroll-marquee text-[11px] sm:text-xs md:text-sm font-bold tracking-[0.22em] sm:tracking-[0.3em] text-muted-foreground uppercase">
               <MarqueeItem />
               <MarqueeItem />
             </div>
           </div>
 
           {/* 2. Main Center Content */}
-          <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 mt-20 w-full max-w-5xl mx-auto">
+          <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-5 sm:px-6 mt-14 sm:mt-20 w-full max-w-5xl mx-auto">
             <h2
               ref={headingRef}
-              className="text-5xl md:text-8xl font-black text-white tracking-tighter mb-12 text-center drop-shadow-2xl"
+              className="text-4xl sm:text-6xl md:text-8xl font-black text-white tracking-tighter mb-8 sm:mb-12 text-center drop-shadow-2xl"
             >
               Start building.
             </h2>
 
             {/* Interactive Magnetic Pills Layout */}
-            <div ref={linksRef} className="flex flex-col items-center gap-6 w-full">
-              {/* App Store Links (Primary) */}
-              <div className="flex flex-wrap justify-center gap-4 w-full">
-                <MagneticButton as="a" href="/docs/" className="footer-glass-pill px-10 py-5 rounded-full text-foreground font-bold text-sm md:text-base flex items-center gap-3 group">
-                  <svg className="w-6 h-6 text-muted-foreground group-hover:text-foreground transition-colors" viewBox="0 0 24 24" fill="currentColor">
+            <div ref={linksRef} className="flex flex-col items-center gap-4 sm:gap-6 w-full">
+              {/* Primary Links */}
+              <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 sm:gap-4 w-full">
+                <MagneticButton as="a" href={DOCS_URL} className="footer-glass-pill w-full max-w-[260px] sm:w-auto sm:max-w-none justify-center px-6 py-3.5 sm:px-10 sm:py-5 rounded-full text-foreground font-bold text-sm md:text-base flex items-center gap-2.5 sm:gap-3 group">
+                  <svg className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground group-hover:text-foreground transition-colors" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h-2v-2h2v2zm0-4h-2V7h2v6z" />
                   </svg>
                   Documentation
                 </MagneticButton>
 
-                <MagneticButton as="a" href="https://github.com/Elmanda1/anchorcctp-sdk" className="footer-glass-pill px-10 py-5 rounded-full text-foreground font-bold text-sm md:text-base flex items-center gap-3 group">
-                  <svg className="w-6 h-6 text-muted-foreground group-hover:text-foreground transition-colors" viewBox="0 0 24 24" fill="currentColor">
+                <MagneticButton as="a" href="https://github.com/Elmanda1/anchorcctp-sdk" className="footer-glass-pill w-full max-w-[260px] sm:w-auto sm:max-w-none justify-center px-6 py-3.5 sm:px-10 sm:py-5 rounded-full text-foreground font-bold text-sm md:text-base flex items-center gap-2.5 sm:gap-3 group">
+                  <svg className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground group-hover:text-foreground transition-colors" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" />
                   </svg>
                   GitHub
@@ -216,14 +218,14 @@ export function AnimatedFooter({ onNavigate }: { onNavigate?: (page: 'home' | 'p
               </div>
 
               {/* Secondary Text Links */}
-              <div className="flex flex-wrap justify-center gap-3 md:gap-6 w-full mt-2">
-                <MagneticButton onClick={(e) => { e.preventDefault(); onNavigate?.('privacy'); scrollToTop(); }} className="footer-glass-pill px-6 py-3 rounded-full text-muted-foreground font-medium text-xs md:text-sm hover:text-foreground">
+              <div className="flex flex-wrap justify-center gap-2 sm:gap-3 md:gap-6 w-full mt-1 sm:mt-2">
+                <MagneticButton onClick={(e) => { e.preventDefault(); onNavigate?.('privacy'); scrollToTop(); }} className="footer-glass-pill px-4 py-2 sm:px-6 sm:py-3 rounded-full text-muted-foreground font-medium text-xs md:text-sm hover:text-foreground">
                   Privacy Policy
                 </MagneticButton>
-                <MagneticButton onClick={(e) => { e.preventDefault(); onNavigate?.('terms'); scrollToTop(); }} className="footer-glass-pill px-6 py-3 rounded-full text-muted-foreground font-medium text-xs md:text-sm hover:text-foreground">
+                <MagneticButton onClick={(e) => { e.preventDefault(); onNavigate?.('terms'); scrollToTop(); }} className="footer-glass-pill px-4 py-2 sm:px-6 sm:py-3 rounded-full text-muted-foreground font-medium text-xs md:text-sm hover:text-foreground">
                   Terms of Service
                 </MagneticButton>
-                <MagneticButton onClick={(e) => { e.preventDefault(); onNavigate?.('support'); scrollToTop(); }} className="footer-glass-pill px-6 py-3 rounded-full text-muted-foreground font-medium text-xs md:text-sm hover:text-foreground">
+                <MagneticButton onClick={(e) => { e.preventDefault(); onNavigate?.('support'); scrollToTop(); }} className="footer-glass-pill px-4 py-2 sm:px-6 sm:py-3 rounded-full text-muted-foreground font-medium text-xs md:text-sm hover:text-foreground">
                   Support
                 </MagneticButton>
               </div>
@@ -231,7 +233,7 @@ export function AnimatedFooter({ onNavigate }: { onNavigate?: (page: 'home' | 'p
           </div>
 
           {/* 3. Bottom Bar / Credits */}
-          <div className="relative z-20 w-full pb-8 px-6 md:px-12 flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="relative z-20 w-full pb-6 sm:pb-8 px-6 md:px-12 flex flex-col md:flex-row items-center justify-between gap-4 sm:gap-6">
             
             {/* Copyright */}
             <div className="text-slate-500 text-[10px] md:text-xs font-semibold tracking-widest uppercase w-full text-center md:text-left">

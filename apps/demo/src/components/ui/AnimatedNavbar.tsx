@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { List, Wallet } from "@phosphor-icons/react";
+import { Wallet } from "@phosphor-icons/react";
 import { cn } from "../../lib/utils";
-import { WalletState } from "../../wallet/freighter";
+import type { WalletState } from "../../wallet/freighter";
+import { DOCS_URL } from "../../config/links";
+import PillNav from "../PillNav/PillNav";
 
 interface AnimatedNavProps {
   wallet?: WalletState;
@@ -14,151 +16,159 @@ interface AnimatedNavProps {
 }
 
 const navItems = [
-  { name: "Home", href: "#hero", id: "hero" },
-  { name: "How to use", href: "#catalog", id: "catalog" },
-  { name: "How It Works", href: "#features", id: "features" },
-  { name: "FAQ", href: "#faq", id: "faq" },
+  { label: "Home", href: "#hero" },
+  { label: "How to use", href: "#catalog" },
+  { label: "How It Works", href: "#features" },
+  { label: "Install", href: "#install" },
+  { label: "FAQ", href: "#faq" },
+  { label: "Docs", href: DOCS_URL },
 ];
 
-const EXPAND_SCROLL_THRESHOLD = 80;
-
-const DOCS_URL: string =
-  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_DOCS_URL ??
-  '/docs/';
-
-export function AnimatedNavbar({ wallet, onConnect, activeSection, setActiveSection, onNavigate }: AnimatedNavProps) {
-  const [isExpanded, setExpanded] = React.useState(true);
-  const [isAtFooter, setAtFooter] = React.useState(false);
-
-  const lastScrollY = React.useRef(0);
-  const scrollPositionOnCollapse = React.useRef(0);
+/**
+ * React Bits PillNav, wired to the section scroll-spy and wallet. The capsule
+ * slides away before the footer curtain reaches it.
+ */
+export function AnimatedNavbar({
+  wallet,
+  onConnect,
+  activeSection = 'hero',
+  setActiveSection,
+  onNavigate,
+}: AnimatedNavProps) {
+  const [hidden, setHidden] = React.useState(false);
+  const [wideNav] = React.useState(
+    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1240px)").matches,
+  );
 
   React.useEffect(() => {
+    const hiddenRef = { current: false };
     const onScroll = () => {
-      const latest = window.scrollY;
-      const previous = lastScrollY.current;
-      const atBottom = window.innerHeight + latest >= document.body.offsetHeight - 200;
-
-      setAtFooter(atBottom);
-      setExpanded((curr) => {
-        if (atBottom) {
-          scrollPositionOnCollapse.current = latest;
-          return false;
-        }
-        if (curr && latest > previous && latest > 150) {
-          scrollPositionOnCollapse.current = latest;
-          return false;
-        }
-        if (!curr && !atBottom && latest < previous && scrollPositionOnCollapse.current - latest > EXPAND_SCROLL_THRESHOLD) {
-          return true;
-        }
-        return curr;
-      });
-
-      lastScrollY.current = latest;
+      const reveal = document.querySelector<HTMLElement>('[data-footer-reveal]');
+      const top = reveal
+        ? reveal.getBoundingClientRect().top
+        : document.body.offsetHeight - window.scrollY - window.innerHeight;
+      const threshold = hiddenRef.current
+        ? window.innerHeight * 0.9
+        : window.innerHeight * 0.72;
+      const next = top < threshold;
+      if (next !== hiddenRef.current) {
+        hiddenRef.current = next;
+        setHidden(next);
+      }
     };
-
     window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const handleNavClick = (e: React.MouseEvent) => {
-    if (!isExpanded) {
-      e.preventDefault();
-      setExpanded(true);
-    }
-  };
+  const NavAnchor = React.useCallback(
+    function NavAnchor({
+      href,
+      onClick,
+      children,
+      ...rest
+    }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+      return (
+        <a
+          href={href}
+          onClick={(event) => {
+            if (href?.startsWith('#')) {
+              event.preventDefault();
+              const id = href.slice(1);
+              if (id === 'hero') onNavigate?.('home');
+              setActiveSection?.(id);
+            }
+            onClick?.(event);
+          }}
+          {...rest}
+        >
+          {children}
+        </a>
+      );
+    },
+    [onNavigate, setActiveSection],
+  );
+
+  const handleItemClick = React.useCallback(
+    (item: { href?: string }, _index: number, event: React.MouseEvent) => {
+      if (item.href) return;
+      event.preventDefault();
+      onConnect?.();
+    },
+    [onConnect],
+  );
+
+  const walletLabel =
+    wallet?.connected && wallet.address
+      ? `${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`
+      : "Connect Wallet";
+
+  const items = [
+    ...navItems,
+    ...(wideNav
+      ? []
+      : [
+          {
+            label: walletLabel,
+            icon: <Wallet weight="bold" />,
+            ariaLabel: wallet?.connected ? 'Wallet connected' : 'Connect wallet',
+          },
+        ]),
+  ];
 
   return (
-    <nav
-      aria-label="Primary navigation"
-      onClick={handleNavClick}
-      style={{ opacity: isAtFooter ? 0 : 1 }}
+    <header
       className={cn(
-        "fixed top-6 z-50 flex items-center justify-between overflow-hidden rounded-full border border-slate-800/90 bg-slate-900/95 shadow-2xl backdrop-blur-xl h-14 sm:h-16 transition-all duration-300 max-w-[92vw]",
-        isExpanded
-          ? "left-1/2 -translate-x-1/2 w-auto px-6 sm:px-8"
-          : "left-8 translate-x-0 w-14 cursor-pointer justify-center px-0 h-14 hover:scale-110 active:scale-95"
+        "fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-6 sm:px-5 sm:pt-8 transition-[translate,opacity] duration-500 ease-out",
+        hidden && "pointer-events-none -translate-y-[160%] opacity-0",
       )}
     >
-      <div
-        className={cn(
-          "flex-shrink-0 flex items-center font-semibold cursor-pointer pr-2 transition-all duration-200",
-          !isExpanded && "opacity-0 scale-75 pointer-events-none"
-        )}
-        onClick={() => {
-          onNavigate?.('home');
-          setActiveSection?.('hero');
-          document.getElementById('hero')?.scrollIntoView({ behavior: 'smooth' });
-        }}
-      >
-        <img src="/assets/img/final.svg" alt="Anchor CCTP Logo" width={28} height={28} className="h-7 w-7 object-contain" />
-      </div>
-
-      <div
-        className={cn(
-          "flex items-center gap-1 sm:gap-3 px-2 sm:px-4 transition-opacity duration-200",
-          !isExpanded && "pointer-events-none opacity-0"
-        )}
-      >
-        {navItems.map((item) => (
-          <a
-            key={item.name}
-            href={item.href}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setActiveSection?.(item.id);
-              document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            className={cn(
-              "text-xs sm:text-sm font-extrabold transition-all px-4 py-2 rounded-full cursor-pointer whitespace-nowrap",
-              activeSection === item.id
-                ? "text-white bg-[#2553E8] shadow-sm"
-                : "text-slate-300 hover:text-white hover:bg-slate-800/60"
-            )}
-          >
-            {item.name}
-          </a>
-        ))}
-      </div>
-
-      <div
-        className={cn(
-          "flex items-center space-x-3 pl-2 transition-opacity duration-200",
-          !isExpanded && "pointer-events-none opacity-0"
-        )}
-      >
-        <a
-          href={DOCS_URL}
-          target="_blank"
-          rel="noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="text-xs sm:text-sm font-extrabold transition-all px-4 py-2 rounded-full cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800/60"
-        >
-          Docs
-        </a>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onConnect?.();
+      <div className="flex w-full max-w-[1320px] items-center justify-center gap-3.5">
+        <PillNav
+          logo="/assets/img/final.svg"
+          logoAlt="AnchorCCTP"
+          logoHref="#hero"
+          items={items}
+          activeHref={`#${activeSection}`}
+          size="lg"
+          itemStyle="pill"
+          hoverEffect="none"
+          indicator="dot"
+          linkComponent={NavAnchor}
+          onItemClick={handleItemClick}
+          ariaLabel="Primary navigation"
+          className="site-pill-nav"
+          barColor="rgba(8, 13, 23, 0.88)"
+          textColor="#F8FAFC"
+          highlightColor="#FFFFFF"
+          highlightTextColor="#070C18"
+          style={{
+            '--pn-tile': 'linear-gradient(180deg, rgba(31, 43, 72, 0.95) 0%, rgba(12, 19, 35, 0.98) 100%)',
+            '--pn-tile-rim':
+              'inset 0 0 0 1px rgba(255,255,255,0.08), inset 0 1px 0 rgba(255,255,255,0.10), 0 4px 10px -4px rgba(0,0,0,0.7)',
+            '--pn-dot': '#60A5FA',
+            '--pn-ring': 'rgba(96,165,250,0.55)',
           }}
-          className="text-xs font-extrabold bg-[#2553E8] hover:bg-[#1E45C9] text-white px-5 py-2.5 rounded-full transition-all shadow-md cursor-pointer shrink-0 whitespace-nowrap flex items-center"
-        >
-          <Wallet className="w-4 h-4 mr-2" />
-          <span>{wallet?.connected ? `${wallet.address?.slice(0, 6)}...${wallet.address?.slice(-4)}` : "Connect Wallet"}</span>
-        </button>
-      </div>
-
-      <div
-        className={cn(
-          "absolute inset-0 flex items-center justify-center pointer-events-none transition-all duration-200",
-          isExpanded ? "opacity-0 scale-75 -rotate-45" : "opacity-100 scale-100 rotate-0"
+        />
+        {wideNav && (
+          <div className="rounded-full border border-white/10 bg-[rgba(8,13,23,0.88)] p-1 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.9)] backdrop-blur-md">
+            <button
+              type="button"
+              onClick={onConnect}
+              aria-label={wallet?.connected ? 'Wallet connected' : 'Connect wallet'}
+              style={{
+                background: 'linear-gradient(180deg, rgba(31, 43, 72, 0.95) 0%, rgba(12, 19, 35, 0.98) 100%)',
+                boxShadow:
+                  'inset 0 0 0 1px rgba(255,255,255,0.08), inset 0 1px 0 rgba(255,255,255,0.10), 0 4px 10px -4px rgba(0,0,0,0.7)',
+              }}
+              className="flex cursor-pointer items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-semibold text-[#F8FAFC] transition-all hover:brightness-110 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60A5FA]"
+            >
+              <Wallet weight="bold" className="h-4 w-4 text-[#60A5FA]" />
+              <span>{walletLabel}</span>
+            </button>
+          </div>
         )}
-      >
-        <List className="h-5 w-5 text-white" />
       </div>
-    </nav>
+    </header>
   );
 }

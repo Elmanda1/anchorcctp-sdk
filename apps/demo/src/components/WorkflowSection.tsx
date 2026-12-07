@@ -1,14 +1,32 @@
 import React, { useRef } from 'react';
-import { motion, useScroll, useSpring } from 'framer-motion';
+import { motion, useScroll, useSpring, type Variants } from 'framer-motion';
 import {
-  Globe,
-  Lock,
-  ArrowsClockwise,
-  Cpu,
-  SealCheck,
-  ShieldWarning,
   ArrowRight,
+  Check,
 } from '@phosphor-icons/react';
+import {
+  DomainsOrbitIcon,
+  IrisProofIcon,
+  DecimalScaleIcon,
+  SorobanNodeIcon,
+  ReplayGuardIcon,
+  SepStandardIcon,
+} from './ui/WorkflowIcons';
+
+const revealParent: Variants = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.08 } },
+};
+
+const revealItem: Variants = {
+  hidden: { opacity: 0, y: 26, filter: 'blur(8px)' },
+  show: {
+    opacity: 1,
+    y: 0,
+    filter: 'blur(0px)',
+    transition: { duration: 0.65, ease: 'easeOut' },
+  },
+};
 
 export const WorkflowSection: React.FC = () => {
   const mapRef = useRef<HTMLDivElement>(null);
@@ -47,70 +65,78 @@ export const WorkflowSection: React.FC = () => {
 
   const features = [
     {
-      icon: <Globe className="w-5 h-5 text-[#3E6BFF]" />,
+      icon: <DomainsOrbitIcon className="w-11 h-11 text-[#3E6BFF]" />,
       title: '26+ Circle CCTP Domains',
       description:
         'Full support for Ethereum, Arbitrum, Optimism, Solana, Polygon, Base, Avalanche, and all active CCTP chains.',
-      codeSnippet: `import { Domains } from '@anchor-cctp/core-sdk';\n\nconst dest = Domains.STELLAR; // Domain 27\nconst src = Domains.ETHEREUM; // Domain 0`,
+      terminal: [
+        { kind: 'command', text: 'npx @anchor-cctp/cli verify --burn-tx 0x9a4f...c812 --domain 6' },
+      ],
     },
     {
-      icon: <Lock className="w-5 h-5 text-emerald-400" />,
+      icon: <IrisProofIcon className="w-11 h-11 text-[#3E6BFF]" />,
       title: 'Cryptographic Proof Verification',
       description:
         'Circle Iris API integration with exponential backoff and ECDSA signature checks prior to contract execution.',
-      codeSnippet: `const proof = await irisApi.getAttestation({\n  txHash: burnTxHash,\n  retries: 5,\n});`,
+      terminal: [{ kind: 'check', text: 'Iris attestation verified' }],
     },
     {
-      icon: <ArrowsClockwise className="w-5 h-5 text-cyan-400" />,
+      icon: <DecimalScaleIcon className="w-11 h-11 text-[#3E6BFF]" />,
       title: 'Lossless Decimal Scaling (6 to 7 Stroops)',
       description:
         'Integer math preserves exact value between 6-decimal EVM/SVM tokens and 7-decimal Stellar Stroops.',
-      codeSnippet: `// 1 USDC (6 decimals) -> 10,000,000 stroops\nconst stroopAmount = DecimalMath.scaleToStroop(\n  amount,\n  sourceDecimals\n);`,
+      terminal: [{ kind: 'check', text: '6→7 decimal conversion exact' }],
     },
     {
-      icon: <Cpu className="w-5 h-5 text-purple-400" />,
+      icon: <SorobanNodeIcon className="w-11 h-11 text-[#3E6BFF]" />,
       title: 'Soroban Forwarder Contract',
       description:
         'Delegated minting contract with automated trustline creation and a strict 2 XLM reserve ceiling.',
-      codeSnippet: `await forwarderContract.invoke({\n  method: "receive",\n  args: [recipient, amount, attestation]\n});`,
+      terminal: [{ kind: 'result', text: 'Ready to mint on Stellar (Domain 27)' }],
     },
     {
-      icon: <SealCheck className="w-5 h-5 text-amber-400" />,
+      icon: <ReplayGuardIcon className="w-11 h-11 text-[#3E6BFF]" />,
       title: 'Replay Guard & Idempotency',
       description:
         'Prevents double-crediting by tracking processed burn hashes in an append-only transaction store.',
-      codeSnippet: `if (await store.isBurnProcessed(hash)) {\n  throw new ReplayError("Transaction already minted");\n}`,
+      terminal: [{ kind: 'check', text: 'Burn hash not replayed' }],
     },
     {
-      icon: <ShieldWarning className="w-5 h-5 text-[#3E6BFF]" />,
+      icon: <SepStandardIcon className="w-11 h-11 text-[#3E6BFF]" />,
       title: 'SEP-CCTP Ecosystem Standards',
       description:
         'Stellar ecosystem standard extending stellar.toml with verified forwarder addresses and dust collector rules.',
-      codeSnippet: `[[CCTP_ISSUERS]]\ndomain = 27\nissuer = "G..."\nforwarder = "C..."`,
+      terminal: [{ kind: 'check', text: 'CCTP v2 frame decoded (376 bytes)' }],
     },
   ];
 
   return (
-    <section id="features" className="py-16 relative bg-[#070C18] w-full [content-visibility:auto] [contain-intrinsic-size:auto_1800px]">
+    <section id="features" className="py-16 relative w-full [content-visibility:auto] [contain-intrinsic-size:auto_1800px]">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16 space-y-16">
         <div className="space-y-8">
           <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="space-y-2 text-left"
+            variants={revealParent}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, margin: '-80px' }}
+            className="space-y-2 text-left text-on-bg"
           >
-            <h2 className="text-3xl font-black text-white tracking-tight sm:text-4xl">
+            <motion.h2
+              variants={revealItem}
+              className="text-3xl font-black text-white tracking-tight sm:text-4xl"
+            >
               CCTP Ingestion Lifecycle
-            </h2>
-            <p className="text-slate-300 max-w-xl text-sm font-medium">
+            </motion.h2>
+            <motion.p
+              variants={revealItem}
+              className="text-slate-300 max-w-xl text-sm font-medium"
+            >
               From source transaction burn to final USDC settlement on Soroban Stellar.
-            </p>
+            </motion.p>
           </motion.div>
 
-          {/* Creative Curved Arrow Map */}
+          {/* Curved path linking the steps */}
           <div ref={mapRef} className="relative max-w-6xl mx-auto py-16 mt-16 md:mt-24">
-            {/* Custom SVG Curved Path (Desktop) */}
             <svg className="absolute left-0 top-0 w-full h-full hidden md:block pointer-events-none z-0" viewBox="0 0 1000 800" preserveAspectRatio="none">
               <path
                 d="M 500 0 C 800 150, 800 350, 500 400 C 200 450, 200 650, 500 800"
@@ -131,29 +157,26 @@ export const WorkflowSection: React.FC = () => {
 
             <div className="space-y-32 relative z-10 px-4 md:px-0">
               {steps.map((item, idx) => {
-                // Position logic: Step 1 (Left), Step 2 (Right), Step 3 (Left), Step 4 (Right)
                 const isLeft = idx % 2 === 0;
                 const flexAlign = isLeft ? 'md:items-start md:pl-24 lg:pl-32' : 'md:items-end md:pr-24 lg:pr-32';
                 
                 return (
                   <motion.div
                     key={idx}
-                    initial={{ opacity: 0, y: 40 }}
-                    whileInView={{ opacity: 1, y: 0 }}
+                    initial={{ opacity: 0, y: 40, filter: 'blur(8px)' }}
+                    whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                     viewport={{ once: true, margin: "-100px" }}
                     transition={{ type: "spring", stiffness: 80, damping: 20, delay: 0.1 }}
                     className={`flex flex-col w-full relative ${flexAlign}`}
                   >
                     <div className="relative max-w-lg w-full group cursor-default">
-                      {/* Huge Background Number */}
-                      <div className="absolute -left-10 md:-left-20 -top-16 md:-top-24 text-[120px] md:text-[160px] font-black text-slate-800/30 group-hover:text-[#3E6BFF]/10 transition-colors duration-700 select-none z-0 tracking-tighter">
+                      <div className="absolute -left-10 md:-left-20 -top-16 md:-top-24 text-[120px] md:text-[160px] font-black text-white/20 group-hover:text-white/30 transition-colors duration-700 select-none z-0 tracking-tighter">
                         {item.step}
                       </div>
 
-                      {/* Content without traditional card borders */}
-                      <div className="relative z-10 pl-6 border-l-2 border-[#3E6BFF]/30 group-hover:border-[#3E6BFF] transition-colors duration-500 space-y-4">
+                      <div className="relative z-10 pl-6 border-l-2 border-[#3E6BFF]/30 group-hover:border-[#3E6BFF] transition-colors duration-500 space-y-4 text-on-bg">
                         <div className="inline-block relative">
-                          <span className="text-xs font-black uppercase tracking-widest text-[#6B93FF] bg-[#3E6BFF]/10 px-3 py-1 rounded-sm">
+                          <span className="text-xs font-black uppercase tracking-widest text-white bg-[#3E6BFF]/20 px-3 py-1 rounded-sm">
                             {item.badge}
                           </span>
                         </div>
@@ -165,7 +188,6 @@ export const WorkflowSection: React.FC = () => {
                         </p>
                       </div>
 
-                      {/* Floating glowing dot anchor */}
                       <div className={`absolute top-4 w-3 h-3 rounded-full bg-[#3E6BFF] shadow-[0_0_20px_#3E6BFF] hidden md:block transition-all duration-500 group-hover:scale-150 ${isLeft ? '-left-[4.5px]' : '-left-[4.5px]'}`} />
                     </div>
                   </motion.div>
@@ -179,20 +201,31 @@ export const WorkflowSection: React.FC = () => {
           <div className="flex flex-col lg:flex-row gap-16 lg:gap-24 relative">
             
             <div className="lg:w-5/12 relative">
-              <div className="sticky top-40 space-y-6">
-                <h2 className="text-4xl md:text-6xl lg:text-7xl font-black text-white tracking-tighter leading-[1.1]">
+              <div className="sticky top-40 space-y-6 text-on-bg">
+                <motion.h2
+                  initial={{ opacity: 0, y: 28, filter: 'blur(10px)' }}
+                  whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  viewport={{ once: true, margin: '-80px' }}
+                  transition={{ duration: 0.75, ease: 'easeOut' }}
+                  className="text-4xl md:text-6xl lg:text-7xl font-black text-white tracking-tighter leading-[1.1]"
+                >
                   Cross-Chain <br className="hidden lg:block"/> Core <br className="hidden lg:block"/> Engine
-                </h2>
-                <p className="text-slate-400 text-base md:text-lg font-medium leading-relaxed max-w-sm">
+                </motion.h2>
+                <motion.p
+                  initial={{ opacity: 0, y: 22, filter: 'blur(8px)' }}
+                  whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  viewport={{ once: true, margin: '-80px' }}
+                  transition={{ duration: 0.7, ease: 'easeOut', delay: 0.12 }}
+                  className="text-slate-400 text-base md:text-lg font-medium leading-relaxed max-w-sm"
+                >
                   Deterministic security guarantees and developer primitives for liquidity movement across Stellar.
-                </p>
+                </motion.p>
                 <div className="hidden lg:block pt-8">
                   <div className="w-20 h-1 bg-[#3E6BFF] rounded-full" />
                 </div>
               </div>
             </div>
 
-            {/* Editorial List (Absolutely No Cards) */}
             <div className="lg:w-7/12 flex flex-col">
               {features.map((feat, idx) => (
                 <motion.div
@@ -205,10 +238,10 @@ export const WorkflowSection: React.FC = () => {
                     active: { opacity: 1, scale: 1 }
                   }}
                   transition={{ duration: 0.5, ease: "easeOut" }}
-                  className="relative flex flex-col md:flex-row md:items-start gap-6 md:gap-10 py-10 md:py-16 border-b border-slate-800/60 transition-colors duration-500 first:border-t"
+                  data-ribbon-anchor
+                  className="relative flex flex-col md:flex-row md:items-start gap-6 md:gap-10 py-10 md:py-16 border-b border-slate-800/60 hover:border-[#3E6BFF]/40 transition-colors duration-500 first:border-t"
                 >
-                  {/* Glowing Icon (Scroll-Activated) */}
-                  <motion.div 
+                  <motion.div
                     variants={{
                       inactive: { color: "#475569" }, // slate-600
                       active: { color: "#3E6BFF" }
@@ -223,47 +256,44 @@ export const WorkflowSection: React.FC = () => {
                   </motion.div>
 
                   <div className="space-y-4 flex-grow max-w-full overflow-hidden">
-                    <motion.h3 
+                    <motion.h3
                       variants={{ inactive: { x: 0, color: "#e2e8f0" }, active: { x: 8, color: "#ffffff" } }}
-                      className="text-2xl md:text-3xl font-extrabold tracking-tight transition-all duration-500"
+                      className="text-2xl md:text-3xl font-extrabold tracking-tight text-on-bg transition-all duration-500"
                     >
                       {feat.title}
                     </motion.h3>
-                    <motion.p 
+                    <motion.p
                       variants={{ inactive: { color: "#94a3b8" }, active: { color: "#cbd5e1" } }}
-                      className="text-sm md:text-base font-medium leading-relaxed max-w-xl transition-colors duration-500"
+                      className="text-sm md:text-base font-medium leading-relaxed max-w-xl text-on-bg transition-colors duration-500"
                     >
                       {feat.description}
                     </motion.p>
-                    
-                    {/* Expandable Code Snippet (Reveals on Scroll Active) */}
-                    <motion.div 
-                      initial="inactive"
-                      whileInView="active"
-                      viewport={{ margin: "-35% 0px -35% 0px", amount: "some" }}
-                      variants={{ 
-                        inactive: { maxHeight: 0, opacity: 0, marginTop: 0 }, 
-                        active: { maxHeight: 500, opacity: 1, marginTop: 24 } 
-                      }}
-                      transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                      className="overflow-hidden"
-                    >
-                      <div className="bg-[#070b14] rounded-xl p-4 md:p-5 border border-slate-800/80 shadow-2xl relative">
-                        {/* Fake Window Dots */}
-                        <div className="flex gap-1.5 mb-3">
-                          <div className="w-2.5 h-2.5 rounded-full bg-slate-700" />
-                          <div className="w-2.5 h-2.5 rounded-full bg-slate-700" />
-                          <div className="w-2.5 h-2.5 rounded-full bg-slate-700" />
+
+                    <div className="flex w-full max-w-[560px] flex-col gap-1.5 rounded-xl border border-white/10 bg-[#05080F]/90 px-3.5 py-2.5 font-mono text-[10.5px] leading-relaxed">
+                      {feat.terminal.map((line, i) => (
+                        <div key={i} className="flex items-start gap-2">
+                          {line.kind === 'command' ? (
+                            <>
+                              <span className="shrink-0 text-[#60A5FA]">$</span>
+                              <span className="min-w-0 break-all text-slate-200">{line.text}</span>
+                            </>
+                          ) : line.kind === 'check' ? (
+                            <>
+                              <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" weight="bold" />
+                              <span className="text-slate-300">{line.text}</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="shrink-0 text-[#60A5FA]">→</span>
+                              <span className="text-white">{line.text}</span>
+                            </>
+                          )}
                         </div>
-                        <pre className="font-mono text-[11px] sm:text-xs text-[#89ddff] overflow-x-auto whitespace-pre">
-                          <code>{feat.codeSnippet}</code>
-                        </pre>
-                      </div>
-                    </motion.div>
+                      ))}
+                    </div>
                   </div>
                   
-                  {/* Minimalist Arrow (Appears on Active) */}
-                  <motion.div 
+                  <motion.div
                     variants={{ inactive: { opacity: 0, x: -16 }, active: { opacity: 1, x: 0 } }}
                     className="hidden md:flex shrink-0 transition-all duration-500 mt-2"
                   >

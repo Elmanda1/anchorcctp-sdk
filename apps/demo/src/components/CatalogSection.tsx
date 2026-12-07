@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk';
 import {
   ArrowRight,
@@ -30,9 +30,8 @@ import {
 /**
  * Chain marks for the domain list, keyed by the domain's `chain` slug.
  *
- * Real brand assets live under /logos. Chains we have no asset for fall back to
- * a colored initial tile — the same shape the existing base.svg already uses —
- * so every row reads as its own chain instead of collapsing onto one shared mark.
+ * Real brand assets live under /logos. Chains without one fall back to a
+ * colored initial tile, so every row reads as its own chain.
  */
 const CHAIN_LOGOS: Record<string, string> = {
   ethereum: '/logos/ethereum.svg',
@@ -114,14 +113,28 @@ interface CatalogSectionProps {
   onConnectWallet: () => void;
 }
 
+/** Shared on-scroll reveal: a short rise out of a soft blur, staggered. */
+const revealParent: Variants = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.08 } },
+};
+
+const revealItem: Variants = {
+  hidden: { opacity: 0, y: 26, filter: 'blur(8px)' },
+  show: {
+    opacity: 1,
+    y: 0,
+    filter: 'blur(0px)',
+    transition: { duration: 0.65, ease: 'easeOut' },
+  },
+};
+
 /** CCTP domain of the Stellar destination (spec §4: the demo always mints to 27). */
 const STELLAR_CCTP_DOMAIN = 27;
 
 /**
- * Client-side copy of the fast window. The server owns the real threshold (it
- * computes `degraded` against the intent's `createdAt`) — this only decides when the
- * client's own clock says the window has passed, so a frame that omits `degraded`
- * cannot stall the "continuing as Standard" label.
+ * Client-side copy of the fast window. The server owns the real threshold; this
+ * only checks the client clock so a missing `degraded` cannot stall the label.
  */
 const FAST_WINDOW_FALLBACK_MS = 90_000;
 
@@ -131,7 +144,7 @@ interface TransferRun {
   burnTxHash: string;
   amount: string;
   sourceDomain: number;
-  /** Mode recorded on the intent at initiate — settle must match it byte-for-byte. */
+  /** Mode recorded at initiate; settle must match it byte-for-byte. */
   mode: TransferMode;
   intentId: string;
   maxFee?: string;
@@ -147,24 +160,22 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   const [burnTxHash, setBurnTxHash] = useState<string>('');
   const [usdcAmount, setUsdcAmount] = useState<string>('100.00');
   const [simError, setSimError] = useState<string>('none');
-  /** User's fee cap in USDC — empty means "no cap". */
+  /** User's fee cap in USDC; empty means "no cap". */
   const [maxFee, setMaxFee] = useState<string>('');
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
-  // Deposit state machine
   const [deposit, setDeposit] = useState<DepositState>(initialDeposit);
 
-  // Balance + network state
   const [xlmBalance, setXlmBalance] = useState<string | null>(null);
   const [usdcBalance, setUsdcBalance] = useState<string | null>(null);
   const [networkOk, setNetworkOk] = useState<boolean | null>(null);
   const [networkLabel, setNetworkLabel] = useState<string>('');
-  /** Raw loader message when the env config is invalid — rendered as an actionable hint. */
+  /** Raw loader message when the config is invalid, rendered as an actionable hint. */
   const [networkError, setNetworkError] = useState<string | null>(null);
 
   /** The transfer the poller is driving. Kept through `cancelled` so retry can resume it. */
   const runRef = useRef<TransferRun | null>(null);
-  /** False once the wait is over (cancel/settle/unmount) — stops the next poll from arming. */
+  /** Cleared when the wait ends (cancel/settle/unmount), stopping the next poll. */
   const pollingRef = useRef(false);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Drops quote responses a newer request superseded. */
@@ -179,7 +190,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
   const domainsList = Object.values(CCTP_DOMAINS);
   const filteredDomains = domainsList.filter((d) => {
-    // Stellar (27) is always the destination — never a source.
+    // Stellar (27) is always the destination, never a source.
     if (d.domainId === 27) return false;
     if (selectedCategory === 'evm') return d.domainId !== 5;
     if (selectedCategory === 'svm') return d.domainId === 5;
@@ -251,7 +262,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     }
   }, []);
 
-  // Spec §7: the poller stops on settled/cancelled/error — and on unmount.
+  // Spec §7: the poller stops on settled/cancelled/error and on unmount.
   useEffect(() => {
     if (isPollingStep(deposit.step)) return;
     pollingRef.current = false;
@@ -267,14 +278,13 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     [stopPolling],
   );
 
-  /** Latest pollOnce, assigned once it exists — breaks the schedule↔poll cycle. */
+  /** Latest pollOnce, assigned once it exists, to break the schedule/poll cycle. */
   const pollOnceRef = useRef<() => Promise<void>>(async () => {});
 
-  /** Latest settleRun, assigned once it exists. */
   const settleRunRef = useRef<(run: TransferRun) => Promise<void>>(async () => {});
 
-  /** Spec §7: 5s with jitter, 15s after 2 minutes — never a fixed `setInterval`,
-   *  because the delay changes with jitter and backoff. */
+  /** Spec §7: 5s with jitter, 15s after 2 minutes. A fixed `setInterval` cannot
+   *  express either the jitter or the backoff. */
   const scheduleNextPoll = useCallback(() => {
     stopPolling();
     const run = runRef.current;
@@ -348,7 +358,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     pollOnceRef.current = pollOnce;
   }, [pollOnce]);
 
-  /** POST /api/receive/settle — the only call that mints (spec §4). */
+  /** POST /api/receive/settle, the only call that mints (spec §4). */
   const settleRun = useCallback(async (run: TransferRun) => {
     setDeposit((s) => reduceDeposit(s, { type: 'settle-ready' }));
     try {
@@ -557,7 +567,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     setDeposit((s) => reduceDeposit(s, { type: 'execute' }));
   };
 
-  /** Spec §7: cancel stops the wait only — the burn stays valid and retryable. */
+  /** Spec §7: cancel stops the wait only; the burn stays valid and retryable. */
   const handleCancel = () => {
     finishRun();
     setDeposit((s) => reduceDeposit(s, { type: 'cancel' }));
@@ -588,27 +598,36 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   const fastUnavailable = quote !== undefined && !quote.fastTierAvailable;
 
   return (
-    <section id="catalog" className="py-20 lg:py-28 relative bg-[#070C18] border-t border-slate-800 w-full overflow-hidden">
+    <section id="catalog" className="py-20 lg:py-28 relative w-full overflow-hidden">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-start">
 
           {/* Left: oversized editorial headline, mirroring the reference layout */}
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: '-50px' }}
-            transition={{ duration: 0.6, ease: 'easeOut' }}
-            className="lg:col-span-3 space-y-5 lg:sticky lg:top-32"
+            variants={revealParent}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, margin: '-80px' }}
+            className="lg:col-span-3 space-y-5 lg:sticky lg:top-32 text-on-bg"
           >
-            <p className="font-mono text-xs font-bold uppercase tracking-[0.3em] text-[#6B93FF]">
+            <motion.p
+              variants={revealItem}
+              className="font-mono text-xs font-bold uppercase tracking-[0.3em] text-[#6B93FF]"
+            >
               How to use
-            </p>
-            <h2 className="text-5xl xl:text-6xl font-black text-white tracking-tighter leading-[0.95]">
+            </motion.p>
+            <motion.h2
+              variants={revealItem}
+              className="text-5xl xl:text-6xl font-black text-white tracking-tighter leading-[0.95]"
+            >
               Not sure where to start? here&apos;s how!
-            </h2>
-            <p className="text-slate-400 text-base font-medium leading-relaxed max-w-xs">
+            </motion.h2>
+            <motion.p
+              variants={revealItem}
+              className="text-slate-400 text-base font-medium leading-relaxed max-w-xs"
+            >
               Pick a domain, burn, then watch USDC land on Stellar. Transfer 1:1 USDC from 26+ chains straight to your Stellar account.
-            </p>
+            </motion.p>
             <div className="flex items-center gap-2 pt-2">
               {wallet.connected && (xlmBalance !== null || usdcBalance !== null) && (
                 <span className="inline-flex items-center px-3 py-1.5 rounded-full text-[11px] font-mono font-bold bg-slate-800/80 border border-slate-700 text-slate-200">
@@ -625,13 +644,14 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           <div className="lg:col-span-9 relative">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-10 lg:gap-14 items-stretch relative z-10">
 
-              {/* Card 1 — Pick domain */}
+              {/* Card 1: pick a domain */}
               <motion.div
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 24, filter: 'blur(8px)' }}
+                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ duration: 0.55, ease: 'easeOut' }}
-                className="rounded-3xl bg-[#0D1527] border border-slate-800 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-5 md:-rotate-2 hover:rotate-0 transition-transform duration-500"
+                data-ribbon-anchor
+                className="rounded-3xl bg-[#0B1120]/85 backdrop-blur-md border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-5 md:-rotate-2 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
               >
                 <div>
                   <h3 className="text-2xl font-extrabold text-white tracking-tight">Pick a domain</h3>
@@ -717,13 +737,14 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                 </div>
               </motion.div>
 
-              {/* Card 2 — Burn pakai form */}
+              {/* Card 2: burn form */}
               <motion.div
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 24, filter: 'blur(8px)' }}
+                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ duration: 0.55, ease: 'easeOut', delay: 0.1 }}
-                className="rounded-3xl bg-[#0D1527] border border-slate-800 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-1 hover:rotate-0 transition-transform duration-500"
+                data-ribbon-anchor
+                className="rounded-3xl bg-[#0B1120]/85 backdrop-blur-md border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-1 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
               >
                 <div>
                   <h3 className="text-2xl font-extrabold text-white tracking-tight">Burn & send</h3>
@@ -955,13 +976,14 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                 )}
               </motion.div>
 
-              {/* Card 3 — Receive & tracking */}
+              {/* Card 3: receive and tracking */}
               <motion.div
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 24, filter: 'blur(8px)' }}
+                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ duration: 0.55, ease: 'easeOut', delay: 0.2 }}
-                className="rounded-3xl bg-[#0D1527] border border-slate-800 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-2 hover:rotate-0 transition-transform duration-500"
+                data-ribbon-anchor
+                className="rounded-3xl bg-[#0B1120]/85 backdrop-blur-md border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-2 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
               >
                 <div>
                   <h3 className="text-2xl font-extrabold text-white tracking-tight">Receive USDC</h3>
