@@ -94,7 +94,6 @@ describe('receive() Orchestration Engine', () => {
       dustCollectorAddress: validDestination,
       sponsorAccount: validSponsor,
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
         attestation: async () => ({
@@ -226,7 +225,6 @@ describe('receive() Orchestration Engine', () => {
   it('rejects invalid attestation shape with AttestationVerificationError', async () => {
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SIGNED_X',
       _test: {
         attestation: async () => ({
@@ -291,7 +289,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'DEFAULT_SIGNER',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -356,7 +353,6 @@ describe('receive() Orchestration Engine', () => {
 
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SIGNED_POLL_HOOK',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -398,7 +394,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       _test: {
         attestation: async () => ({
           status: 'complete',
@@ -435,7 +430,6 @@ describe('receive() Orchestration Engine', () => {
     const spy = jest.spyOn(forwarderMod, 'submitMint');
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SIGNED_SEQ_TX',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -467,7 +461,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SIGNED_TX',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -501,7 +494,6 @@ describe('receive() Orchestration Engine', () => {
       dustCollectorAddress: validDestination,
       sponsorAccount: validSponsor,
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       trustlineProvider: {
         hasTrustline: async (addr: string) => {
@@ -548,7 +540,6 @@ describe('receive() Orchestration Engine', () => {
       dustCollectorAddress: validDestination,
       sponsorAccount: validSponsor,
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       trustline: { allowCreation: true, spendCapXlm: 2 },
       trustlineProvider: {
@@ -593,7 +584,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SIGNED_NORM',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -634,7 +624,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SIGNED_SEQ',
       _test: {
         attestation: async () => ({
@@ -661,7 +650,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SIGNED_DUST',
       dustCollectorAddress: 'INVALID_DUST',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -691,7 +679,6 @@ describe('receive() Orchestration Engine', () => {
     const settled: unknown[] = [];
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => { throw new Error('sign boom'); },
       replayStore,
       _test: {
@@ -738,7 +725,6 @@ describe('receive() Orchestration Engine', () => {
     const spy = jest.spyOn(forwarderMod, 'submitMint');
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SHOULD_NOT_SIGN',
       replayStore,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -778,7 +764,6 @@ describe('receive() Orchestration Engine', () => {
 
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'C5_SIGNED',
       replayStore,
       sponsorAccount: validSponsor,
@@ -810,7 +795,6 @@ describe('receive() Orchestration Engine', () => {
     const wrongAmount = 9999999n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SHOULD_NOT_SIGN',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -839,7 +823,6 @@ describe('receive() Orchestration Engine', () => {
     const shortMsg = '0x' + 'ab'.repeat(4);
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SHOULD_NOT_SIGN',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -866,7 +849,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 5000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'O2_MATCH_SIGNED',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -897,7 +879,6 @@ describe('receive() Orchestration Engine', () => {
     const shapeOkButShort = '0x' + 'ab'.repeat(64);
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SHOULD_NOT_SIGN',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -928,7 +909,6 @@ describe('receive() Orchestration Engine', () => {
     const feeExecuted = 1300n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'B7_SIGNED',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -965,7 +945,6 @@ describe('receive() Orchestration Engine', () => {
     const feeExecuted = 1300n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'SHOULD_NOT_SIGN',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -998,7 +977,6 @@ describe('receive() Orchestration Engine', () => {
     const spy = jest.spyOn(forwarderMod, 'submitMint');
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'O15_SIGNED',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -1028,7 +1006,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'O15_SIGNED',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -1060,7 +1037,6 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      network: 'testnet',
       signer: async () => 'NO_SPONSOR_SIGNED',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -1149,7 +1125,6 @@ describe('receive() Orchestration Engine', () => {
     const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'PRECEDENCE_TX',
       sponsorAccount: validSponsor,
-      network: 'testnet',
       sorobanTransport: configRpc,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {

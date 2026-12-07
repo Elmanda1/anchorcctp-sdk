@@ -46,7 +46,6 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
       signer: async () => 'SIGNED_REPLAY_TX',
       dustCollectorAddress: sampleStellarAddress,
       sponsorAccount: sampleSponsor,
-      network: 'testnet',
       sorobanTransport: fakeTransport(),
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
