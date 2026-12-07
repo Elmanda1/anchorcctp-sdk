@@ -1,6 +1,7 @@
 import { parseAbi } from 'viem';
 import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from './hook.js';
 import { MAX_CCTP_AMOUNT } from '../decimals/index.js';
+import { CCTP_DOMAINS } from '../domains/index.js';
 
 export const EVM_TESTNET_MESSENGER = '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA' as `0x${string}`;
 export const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as `0x${string}`;
@@ -59,7 +60,7 @@ export const ERC20_ABI = parseAbi([
 ]);
 
 export const MESSENGER_ABI = parseAbi([
-  'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData) returns (uint64)',
+  'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
 ]);
 
 export interface BurnPlan {
@@ -89,8 +90,16 @@ export interface PlanBurnParams {
    * (`GET /v2/burn/USDC/fees/{source}/{dest}`) via `resolveMaxFee`, never guessed.
    */
   maxFee?: bigint;
-  /** Finality tier to request. Defaults to `'fast'` (threshold 1000). */
+  /**
+   * Finality tier to request. When omitted, derives from `sourceChainDomain`
+   * finality metadata (instant-finality sources default to Standard).
+   */
   transferMode?: 'fast' | 'standard';
+  /**
+   * Circle CCTP domain of the source chain (e.g. 6 for Base). Defaults to 6.
+   * Used only to choose the default transfer tier.
+   */
+  sourceChainDomain?: number;
   /** Burn network. Defaults `'testnet'` — mainnet needs explicit `chainId`. */
   network?: 'testnet' | 'mainnet';
   /**
@@ -129,8 +138,10 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
     );
   }
   const maxFee = params.maxFee;
-  if (maxFee > params.amount) throw new BurnError('INVALID_BURN_AMOUNT', `maxFee exceeds amount: ${maxFee} > ${params.amount}`);
-  const mode = params.transferMode ?? 'fast';
+  if (maxFee >= params.amount) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${maxFee} >= ${params.amount}`);
+  }
+  const mode = resolveTransferMode(params.sourceChainDomain ?? 6, params.transferMode);
   if (mode !== 'fast' && mode !== 'standard') {
     throw new BurnError('INVALID_BURN_AMOUNT', `transferMode must be 'fast'|'standard', got ${mode}`);
   }
@@ -149,19 +160,45 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
 }
 
 /**
+ * Default transfer tier for a source domain. Instant-finality sources gain
+ * nothing from Fast, matching cctp-go's auto-selection; every other source
+ * defaults to Fast. A caller-supplied tier always wins.
+ */
+export function resolveTransferMode(
+  sourceDomain: number,
+  requested?: 'fast' | 'standard'
+): 'fast' | 'standard' {
+  if (requested) return requested;
+  const meta = CCTP_DOMAINS[sourceDomain];
+  return meta?.instantFinality ? 'standard' : 'fast';
+}
+
+/**
  * Converts a fee-API `minimumFee` in basis points (a **ratio**, e.g. `1.3`) to
  * base-6 subunits with **ceiling**, using exact integer arithmetic only so no
- * amount ever passes through a float. Throws when the fee eats the amount.
+ * amount ever passes through a float. Includes Circle's recommended +1 bp
+ * buffer (`feeWithBuffer := feeBps + 1`, cctp-go) and must satisfy
+ * `_maxFee < _amount` for a real burn. A zero quote stays zero.
  */
-export function resolveMaxFee(amount: bigint, minimumFeeBps: number): bigint {
+export function resolveMaxFee(
+  amount: bigint,
+  minimumFeeBps: number,
+  opts: { bufferBps?: number } = {}
+): bigint {
   if (!Number.isFinite(minimumFeeBps) || minimumFeeBps < 0) {
     throw new BurnError('INVALID_BURN_AMOUNT', `minimumFeeBps must be a non-negative number, got ${minimumFeeBps}`);
   }
+  const bufferBps = opts.bufferBps ?? 1; // cctp-go: feeWithBuffer := feeBps + 1
+  if (!Number.isFinite(bufferBps) || bufferBps < 0) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `bufferBps must be a non-negative number, got ${bufferBps}`);
+  }
+  if (minimumFeeBps === 0) return 0n;
   // Exact integer path: tenths of a bp keeps `1.3` exact (amount * bps / 10000, ceiling).
-  const scaled = BigInt(Math.round(minimumFeeBps * 10));
+  const scaled = BigInt(Math.round((minimumFeeBps + bufferBps) * 10));
+  if (scaled === 0n) return 0n;
   const result = (amount * scaled + 100_000n - 1n) / 100_000n;
-  if (result > amount) throw new BurnError('INVALID_BURN_AMOUNT', `maxFee exceeds amount: ${result} > ${amount}`);
-  return result;
+  if (result >= amount) throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${result} >= ${amount}`);
+  return result === 0n ? 1n : result;
 }
 
 export interface BurnClients {

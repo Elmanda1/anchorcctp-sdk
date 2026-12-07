@@ -7,10 +7,11 @@ import {
 } from '../src/index';
 
 describe('CCTP Domain ID Registry', () => {
-  it('registry contains all 30 live domains incl. Stellar=27', () => {
-    expect(Object.keys(CCTP_DOMAINS).length).toBe(30);
+  it('registry contains all 31 CCTP V2 domains incl. Sui and Stellar=27', () => {
+    expect(Object.keys(CCTP_DOMAINS).length).toBe(31);
     expect(CCTP_DOMAINS[27].chain).toBe('stellar');
     expect(CCTP_DOMAINS[0].name).toBe('Ethereum');
+    expect(CCTP_DOMAINS[8]).toMatchObject({ chain: 'sui', name: 'Sui' });
     expect(CCTP_DOMAINS[37].name).toBe('X Layer');
     expect(CCTP_DOMAINS[9].name).toBe('Aptos');
     expect(CCTP_DOMAINS[15].name).toBe('Monad');
@@ -18,6 +19,21 @@ describe('CCTP Domain ID Registry', () => {
     expect(CCTP_DOMAINS[26].name).toBe('Arc');
     expect(CCTP_DOMAINS[33].name).toBe('Plasma');
     expect((CCTP_DOMAINS as any)[4]).toBeUndefined();
+    expect(isSupportedDomain(8)).toBe(true);
+  });
+
+  it('Starknet is not classified as EVM', () => {
+    expect(CCTP_DOMAINS[25].networkType).not.toBe('EVM');
+  });
+
+  it('finality metadata marks instant-finality sources', () => {
+    for (const id of [1, 7, 13, 16, 18, 19]) expect(CCTP_DOMAINS[id].instantFinality).toBe(true);
+    expect(CCTP_DOMAINS[0].instantFinality).toBe(false);
+    expect(CCTP_DOMAINS[27].instantFinality).toBe(false);
+  });
+
+  it('Arc is testnet-only', () => {
+    expect(CCTP_DOMAINS[26].testnetOnly).toBe(true);
   });
 
   it('rejects prototype-chain properties bypassing `in` check', () => {

@@ -1,7 +1,9 @@
 import {
   planBurn,
   resolveMaxFee,
+  resolveTransferMode,
   executeBurn,
+  MESSENGER_ABI,
   EVM_TESTNET_MESSENGER,
   BASE_SEPOLIA_USDC,
   STELLAR_DOMAIN,
@@ -54,15 +56,37 @@ describe('planBurn', () => {
       .toThrow(expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' }));
   });
 
+  test('rejects maxFee equal to amount', () => {
+    expect(() => planBurn({ ...base, amount: 1000n, maxFee: 1000n }))
+      .toThrow(/maxFee must be below amount/);
+  });
+
   test('resolveMaxFee converts bps to subunits with ceiling', () => {
-    expect(resolveMaxFee(100000n, 1.3)).toBe(13n); // matches observed feeExecuted 13 on the real frame
-    expect(() => resolveMaxFee(10n, 20000)).toThrow(/exceeds amount/i);
+    // 100000 * (1.3 + 1 buffer) bp = 23 subunits, ceiling.
+    expect(resolveMaxFee(100000n, 1.3)).toBe(23n);
+    expect(() => resolveMaxFee(10n, 20000)).toThrow(/must be below amount/i);
+  });
+
+  test('resolveMaxFee adds the upstream +1 bp buffer', () => {
+    // 1,000,000 * (1.3 + 1) / 10,000 = 230, ceiling.
+    expect(resolveMaxFee(1_000_000n, 1.3)).toBe(230n);
+  });
+
+  test('resolveMaxFee floors a positive quote at one unit and keeps zero at zero', () => {
+    expect(resolveMaxFee(1n, 0)).toBe(0n);
+    expect(resolveMaxFee(1000n, 0.0001)).toBe(1n);
+  });
+
+  test('resolveMaxFee rejects a fee that consumes the amount', () => {
+    expect(() => resolveMaxFee(1000n, 10_000)).toThrow(BurnError);
+    // Boundary: the contract requires _maxFee < _amount, so equal must reject.
+    expect(() => resolveMaxFee(1000n, 9_999)).toThrow(/must be below amount/);
   });
 
   test('resolveMaxFee ceilings sub-unit remainders', () => {
-    // 1000 * 1.3bp = 0.13 subunits → 1n, not 0n.
+    // 1000 * (1.3 + 1) bp = 0.23 subunits → 1n, not 0n.
     expect(resolveMaxFee(1000n, 1.3)).toBe(1n);
-    expect(resolveMaxFee(1_000_000n, 1.3)).toBe(130n);
+    expect(resolveMaxFee(1_000_000n, 1.3)).toBe(230n);
     expect(resolveMaxFee(1_000_000n, 0)).toBe(0n);
   });
 
@@ -71,6 +95,8 @@ describe('planBurn', () => {
       expect(() => resolveMaxFee(1_000_000n, bad))
         .toThrow(expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' }));
     }
+    expect(() => resolveMaxFee(1n, 0, { bufferBps: -1 }))
+      .toThrow(expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' }));
   });
 
   test('resolveMaxFee result > amount throws typed INVALID_BURN_AMOUNT', () => {
@@ -95,7 +121,25 @@ describe('planBurn', () => {
   test('F2: maxFee > amount throws', () => {
     expect(() =>
       planBurn({ amount: 100n, stellarDestination: DEST, forwarderContractId: FWD, maxFee: 200n }),
-    ).toThrow('maxFee exceeds amount');
+    ).toThrow('maxFee must be below amount');
+  });
+
+  test('the messenger ABI has no outputs, matching TokenMessengerV2', () => {
+    const entry = MESSENGER_ABI.find((i) => i.type === 'function' && i.name === 'depositForBurnWithHook');
+    expect(entry && 'outputs' in entry ? entry.outputs : []).toEqual([]);
+  });
+
+  test('an instant-finality source defaults to standard, others to fast', () => {
+    expect(resolveTransferMode(1, undefined)).toBe('standard');   // Avalanche: instant finality
+    expect(resolveTransferMode(6, undefined)).toBe('fast');       // Base
+    expect(resolveTransferMode(6, 'standard')).toBe('standard');
+    expect(resolveTransferMode(0, undefined)).toBe('fast');
+  });
+
+  test('planBurn derives the default tier from sourceChainDomain', () => {
+    expect(planBurn({ ...base, sourceChainDomain: 1 }).minFinalityThreshold).toBe(2000);
+    expect(planBurn({ ...base, sourceChainDomain: 6 }).minFinalityThreshold).toBe(1000);
+    expect(planBurn({ ...base, sourceChainDomain: 1, transferMode: 'fast' }).minFinalityThreshold).toBe(1000);
   });
 
   test('F3: invalid burnToken throws', () => {
