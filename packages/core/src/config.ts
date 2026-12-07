@@ -1,4 +1,9 @@
-import { AttestationClient } from './attestation/index.js';
+import {
+  AttestationClient,
+  IRIS_MAINNET,
+  IRIS_SANDBOX,
+  resolveAttestationBaseUrl,
+} from './attestation/index.js';
 import { ReplayStore } from './replay/index.js';
 import {
   createEventEmitter,
@@ -19,6 +24,7 @@ export interface TrustlineConfig {
 
 export interface AnchorCCTPConfig {
   attestationBaseUrl?: string;
+  attestationTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   pollIntervalMs?: number;
   maxRetries?: number;
@@ -78,11 +84,21 @@ export function createAnchorCCTP(config: AnchorCCTPConfig): AnchorCCTP {
     logger = createLogger('anchor-cctp');
   }
 
+  const attestationBaseUrl = config.attestationBaseUrl ?? resolveAttestationBaseUrl(config.network);
+  if (config.network === 'testnet' && attestationBaseUrl === IRIS_MAINNET) {
+    throw new InvalidConfigError('testnet must not poll the mainnet Iris host.');
+  }
+  if (config.network === 'mainnet' && attestationBaseUrl === IRIS_SANDBOX) {
+    throw new InvalidConfigError('mainnet must not poll the sandbox Iris host.');
+  }
+
   const attestationClient = new AttestationClient({
-    baseUrl: config.attestationBaseUrl,
+    baseUrl: attestationBaseUrl,
+    network: config.network,
     fetchImpl: config.fetchImpl || (config._test?.fetchImpl as typeof fetch),
     pollIntervalMs: config.pollIntervalMs,
     maxRetries: config.maxRetries,
+    timeoutMs: config.attestationTimeoutMs,
     logger,
   });
 

@@ -1,5 +1,5 @@
 import { TrustlineMissingError, TrustlineCreationError } from '../errors/index.js';
-import { TransactionBuilder, Networks, Account, Operation, Asset } from '@stellar/stellar-sdk';
+import { TransactionBuilder, Networks, Account, Operation, Asset, StrKey } from '@stellar/stellar-sdk';
 
 export const TESTNET_USDC_ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
@@ -105,4 +105,8 @@ export async function ensureTrustline(
     const reason = err instanceof Error ? err.message : String(err);
     throw new TrustlineCreationError(params.destination, reason);
   }
+}
+
+export function isClassicAccount(dest: string): boolean {
+  return StrKey.isValidEd25519PublicKey(dest) || StrKey.isValidMed25519PublicKey(dest);
 }

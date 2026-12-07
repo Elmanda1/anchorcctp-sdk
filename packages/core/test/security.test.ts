@@ -3,6 +3,7 @@ import { AttestationVerificationError } from '../src/errors/index.js';
 import { createLogger } from '../src/logger/index.js';
 import type { SorobanTransport } from '../src/forwarder/index.js';
 import { StrKey } from '@stellar/stellar-sdk';
+import { contractStrkeyToBytes32, buildCctpForwarderHookData } from '../src/evm/hook.js';
 
 /**
  * Fake Soroban transport (B3/B4): confirms immediately and reports the signed
@@ -21,9 +22,15 @@ const fakeTransport = (): SorobanTransport => ({
  * Build a well-formed CCTP message hex matching the real Iris frame layout:
  * `amount` as uint256 BE at absolute offset 216, `feeExecuted` (0 here) at 312.
  */
-function wellFormedMsg(amount: bigint): string {
-  const buf = Buffer.alloc(408, 0);
+function wellFormedMsg(amount: bigint, destination: string): string {
+  const hook = Buffer.from(buildCctpForwarderHookData(destination).slice(2), 'hex');
+  const buf = Buffer.alloc(376 + hook.length, 0);
+  buf.writeUInt32BE(1, 0);
+  buf.writeUInt32BE(27, 8);
+  buf.writeUInt32BE(1, 148);
+  Buffer.from(contractStrkeyToBytes32('CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ').slice(2), 'hex').copy(buf, 184);
   buf.writeBigUInt64BE(amount, 216 + 24);
+  hook.copy(buf, 376);
   return '0x' + buf.toString('hex');
 }
 
@@ -35,7 +42,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
 
   it('INVARIANT 1: Replay of same burnTxHash is rejected without double-crediting', async () => {
     const settledEvents: any[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'SIGNED_REPLAY_TX',
       dustCollectorAddress: sampleStellarAddress,
       sponsorAccount: sampleSponsor,
@@ -45,7 +52,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
       _test: {
         attestation: async () => ({
           status: 'complete',
-          message: wellFormedMsg(1000000n),
+          message: wellFormedMsg(1000000n, sampleStellarAddress),
           signature: goodSig,
         }),
         hasTrustline: async () => true,
@@ -77,10 +84,10 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
   });
 
   it('INVARIANT 2: Negative, zero, or invalid amounts are rejected with InvalidAmountError', async () => {
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'TX',
       _test: {
-        attestation: async () => ({ status: 'complete', message: wellFormedMsg(1000000n), signature: goodSig }),
+        attestation: async () => ({ status: 'complete', message: wellFormedMsg(1000000n, sampleStellarAddress), signature: goodSig }),
       },
     } as any);
 
@@ -105,7 +112,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
 
   it('INVARIANT 3: Unknown sourceDomain is rejected with InvalidDomainError before network call', async () => {
     const fetchMock = jest.fn();
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       fetchImpl: fetchMock as any,
     });
 
@@ -123,11 +130,11 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
 
   it('INVARIANT 4: Unattested (pending / unverified) transfer never credits destination', async () => {
     const settledEvents: any[] = [];
-    const sdk = createAnchorCCTP({
+    const sdk = createAnchorCCTP({ network: 'testnet', 
       _test: {
         attestation: async () => ({
           status: 'pending',
-          message: wellFormedMsg(1000000n),
+          message: wellFormedMsg(1000000n, sampleStellarAddress),
           signature: goodSig,
         }),
         hasTrustline: async () => true,
