@@ -333,11 +333,6 @@ export async function receive(
       ? (xdr: string) => configTrustlineProvider.createTrustline(xdr)
       : ctx._test?.createTrustline ?? (async (xdr: string) => ownerSigner(xdr));
 
-    // O15: sourceSequence must be numeric string
-    if (params.sourceSequence !== undefined && !/^\d+$/.test(params.sourceSequence)) {
-      throw new InvalidConfigError('sourceSequence must be numeric string');
-    }
-
     await ensureTrustline({
       destination: stellarDestination,
       allowCreation: allowTrustline,

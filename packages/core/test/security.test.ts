@@ -85,7 +85,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
     const sdk = createAnchorCCTP({ network: 'testnet', 
       signer: async () => 'TX',
       _test: {
-        attestation: async () => ({ status: 'complete', message: wellFormedMsg(1000000n), signature: goodSig }),
+        attestation: async () => ({ status: 'complete', message: wellFormedMsg(1000000n, sampleStellarAddress), signature: goodSig }),
       },
     } as any);
 

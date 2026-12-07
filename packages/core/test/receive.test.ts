@@ -1158,11 +1158,6 @@ describe('networkPassphrase threading (mainnet XDRs must be built for PUBLIC)', 
   const dest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x77));
   const sponsor = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x88));
   const sig = '0x' + 'cd'.repeat(70);
-  const MSG = (() => {
-    const buf = Buffer.alloc(408, 0);
-    buf.writeBigUInt64BE(1000000n, 216 + 24);
-    return '0x' + buf.toString('hex');
-  })();
 
   /** Captures the XDR the mint path simulated, then confirms immediately. */
   function capturingTransport(seen: string[]): SorobanTransport {
@@ -1237,8 +1232,8 @@ describe('Task A2: inbound frame trust boundary', () => {
       sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
       sorobanTransport: {
         simulateTransaction: async () => ({}),
-        assembleTransaction: (xdr) => xdr,
-        sendTransaction: async (signedXdr) => ({ status: 'PENDING', hash: signedXdr }),
+        assembleTransaction: (xdr: string) => xdr,
+        sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
         getTransaction: async () => ({ status: 'SUCCESS' }),
       },
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -1305,8 +1300,8 @@ describe('Task A2: inbound frame trust boundary', () => {
       sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
       sorobanTransport: {
         simulateTransaction: async () => ({}),
-        assembleTransaction: (xdr) => xdr,
-        sendTransaction: async (signedXdr) => ({ status: 'PENDING', hash: signedXdr }),
+        assembleTransaction: (xdr: string) => xdr,
+        sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
         getTransaction: async () => ({ status: 'SUCCESS' }),
       },
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -1332,8 +1327,8 @@ describe('Task A2: inbound frame trust boundary', () => {
       sponsorAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66)),
       sorobanTransport: {
         simulateTransaction: async () => ({}),
-        assembleTransaction: (xdr) => xdr,
-        sendTransaction: async (signedXdr) => ({ status: 'PENDING', hash: signedXdr }),
+        assembleTransaction: (xdr: string) => xdr,
+        sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
         getTransaction: async () => ({ status: 'SUCCESS' }),
       },
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',

@@ -1,5 +1,4 @@
 import { ensureTrustline, buildChangeTrustXdr, TESTNET_USDC_ISSUER, isClassicAccount } from '../src/trustline/index.js';
-import { TrustlineMissingError, TrustlineCreationError } from '../src/errors/index.js';
 import { Networks, TransactionBuilder, StrKey } from '@stellar/stellar-sdk';
 
 describe('Trustline Inspection & Management', () => {

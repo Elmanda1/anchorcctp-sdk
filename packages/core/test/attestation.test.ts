@@ -475,6 +475,28 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
       await expect(client.pollAttestationByTx(6, '0x' + 'de'.repeat(32), undefined, { expectedDestinationDomain: 27 }))
         .rejects.toThrow(/no complete message is addressed to destination domain 27/);
     });
+
+    it('covers v1 pollAttestation 400/404 terminal paths and mid-sleep AbortSignal', async () => {
+      const fetch400 = jest.fn().mockResolvedValue({ ok: false, status: 400, headers: { get: () => '10' }, json: async () => ({}) });
+      const c1 = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl: fetch400, pollIntervalMs: 0, maxRetries: 3 });
+      await expect(c1.pollAttestation('0x' + '11'.repeat(32))).rejects.toThrow(AttestationRequestError);
+
+      const fetch404 = jest.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+      const c2 = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl: fetch404, pollIntervalMs: 0, maxRetries: 5 });
+      await expect(c2.pollAttestation('0x' + '22'.repeat(32))).rejects.toThrow(AttestationRequestError);
+
+      const ctrl = new AbortController();
+      const slowFetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ status: 'pending' }) });
+      setTimeout(() => ctrl.abort(), 15);
+      const c3 = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl: slowFetch, pollIntervalMs: 200, signal: ctrl.signal });
+      await expect(c3.pollAttestation('0x' + '33'.repeat(32))).rejects.toThrow(AttestationTimeoutError);
+
+      const ctrl2 = new AbortController();
+      const slowFetch2 = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ messages: [] }) });
+      setTimeout(() => ctrl2.abort(), 15);
+      const c4 = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl: slowFetch2, pollIntervalMs: 200, signal: ctrl2.signal });
+      await expect(c4.pollAttestationByTx(6, '0x' + '44'.repeat(32))).rejects.toThrow(AttestationTimeoutError);
+    });
   });
 });
 
