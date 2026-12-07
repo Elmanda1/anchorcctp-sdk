@@ -32,7 +32,7 @@ the same way they discover everything else.
 
 ## Motivation
 
-CCTP connects Stellar to 29 source chains, but each anchor re-solves the same five
+CCTP connects Stellar to 30 source chains, but each anchor re-solves the same five
 problems: 6-decimal source USDC vs 7-decimal Stellar USDC, EVM address formats vs
 `G...` StrKeys, attestation polling/verification, domain mapping, destination
 trustlines. No shared standard exists; Anchor Platform is CCTP-unaware and Circle's

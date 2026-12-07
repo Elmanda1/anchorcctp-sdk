@@ -16,7 +16,7 @@ Stdout example, shortened:
 ]
 ```
 
-The command prints 30 mainnet and testnet entries. The full table with types is in [Domain table](../domains/table).
+The command prints 31 CCTP V2 domain entries. The full table with types is in [Domain table](../domains/table).
 
 The SDK rejects any ID outside this list with `INVALID_DOMAIN`. It never passes unknown domains through to Iris or the forwarder.
 

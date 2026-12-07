@@ -140,8 +140,8 @@ flowchart TD
    - Enforces an allow-list via `assertSupportedDomain(domainId)`. Rejects non-registered or out-of-spec domain IDs with `InvalidDomainError`.
 
 2. **Attestation Engine (`src/attestation/index.ts`)**:
-   - Polls the Circle Attestation Service (`/v1/attestations/{messageHash}`) with configurable exponential backoff and randomized jitter.
-   - Verifies message payload hashes and secp256k1 cryptographic signatures against Circle's public keys before settlement.
+   - Polls the Circle Attestation Service (`/v2/messages/{sourceDomain}?transactionHash={txHash}`) with configurable exponential backoff.
+   - Validates message and signature hex shape locally; the Soroban `MessageTransmitter` verifies the cryptographic signature on-chain during `mint_and_forward`.
 
 3. **Decimal & Dust Engine (`src/decimals/index.ts`)**:
    - Translates between 6-decimal CCTP standard USDC ($10^6$ base units / centi-units) and 7-decimal Stellar USDC ($10^7$ base units / stroops).

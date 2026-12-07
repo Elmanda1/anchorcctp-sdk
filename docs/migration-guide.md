@@ -97,8 +97,8 @@ Ensure your internal accounting ledger reflects 7-decimal Stroop quantities ($1 
 
 | Feature | Legacy Rails | AnchorCCTP SDK |
 |---|---|---|
-| **Supported Chains** | 1–3 custom integrations | 30 CCTP chains out of the box |
-| **Finality Time** | 10–30 mins (bridge dependent) | Circle Iris finality (~1–3 mins) |
+| **Supported Chains** | 1–3 custom integrations | 31 CCTP V2 domains out of the box |
+| **Finality Time** | 10–30 mins (bridge dependent) | Fast ~8–20 s; Standard 15–19 min via Circle Iris |
 | **Trust Model** | Custodial / Bridge multi-sig | Circle native mint + Soroban contract |
 | **Replay Protection**| Custom DB tracking | Built-in cryptographic idempotency |
 | **Error Handling** | Unstandardized exceptions | Typed `AnchorCCTPError` with remediations |

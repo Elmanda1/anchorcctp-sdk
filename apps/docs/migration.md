@@ -11,8 +11,8 @@ Condensed from `docs/migration-guide.md` in the repo. The repo file holds the fu
 
 | Area | Legacy rails | AnchorCCTP |
 |---|---|---|
-| Chains | 1 to 3 custom integrations | 30 CCTP entries out of the box |
-| Finality | 10 to 30 min through a bridge | About 1 to 3 min through Iris |
+| Chains | 1 to 3 custom integrations | 31 CCTP V2 domains out of the box |
+| Finality | 10 to 30 min through a bridge | Fast ~8–20 s; Standard 15–19 min through Iris |
 | Trust | Custodial wallets or multisig | Circle burn and mint plus Soroban |
 | Replay | Custom DB per chain | Built in idempotency on normalized hash |
 | Errors | Mixed exceptions | Typed `AnchorCCTPError` with remediation |

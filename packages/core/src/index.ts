@@ -4,7 +4,7 @@
 export * from './errors/index.js';
 
 /**
- * CCTP Domain ID Registry and metadata mappings for 30 live CCTP chains.
+ * CCTP Domain ID Registry and metadata mappings for 31 CCTP V2 domains.
  */
 export * from './domains/index.js';
 

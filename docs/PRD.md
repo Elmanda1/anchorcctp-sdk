@@ -16,12 +16,12 @@
 
 ## 1. Background
 
-Circle's CCTP (Cross-Chain Transfer Protocol) went live on Stellar in May 2026, natively connecting Stellar to 23+ chains via burn-and-mint USDC transfers. Despite this, none of the 37 live Stellar anchors (Africa, LATAM, Philippines, Europe) can accept USDC from chains like Ethereum, Solana, Base, or Arbitrum without weeks of bespoke engineering, because each anchor has to independently solve the same five problems:
+Circle's CCTP (Cross-Chain Transfer Protocol) went live on Stellar in May 2026, natively connecting Stellar to 30 source chains (31 CCTP V2 domains in total) via burn-and-mint USDC transfers. ([Supported chains and domains](https://developers.circle.com/cctp/concepts/supported-chains-and-domains)) Despite this, none of the 37 live Stellar anchors (Africa, LATAM, Philippines, Europe) can accept USDC from chains like Ethereum, Solana, Base, or Arbitrum without weeks of bespoke engineering, because each anchor has to independently solve the same five problems:
 
 1. 7-decimal Stellar USDC vs 6-decimal CCTP USDC (remainder "dust")
 2. G... address format vs 32-byte EVM addresses (needs the CCTP forwarder contract)
 3. Circle Attestation API polling for mint proofs
-4. Domain ID mapping (Stellar = domain 27, 22 other chains)
+4. Domain ID mapping (Stellar = domain 27, 30 other chains)
 5. Trustline creation/management for inbound USDC
 
 No existing tool solves this at the anchor-integration layer: Anchor Platform (SDF) is CCTP-unaware, Circle's own SDK is chain-isolated with no Stellar abstraction, and Crossmesh is an end-user UI, not an integration library.
@@ -60,7 +60,7 @@ No existing tool solves this at the anchor-integration layer: Anchor Platform (S
 - Attestation polling (Circle Attestation API, configurable retry/backoff)
 - Decimal conversion (7↔6, dust routed to configurable dust-collector address)
 - Address translation via CCTP forwarder contract (EVM 32-byte → Stellar G...)
-- Domain ID mapping table (all 23+ chains, Stellar = 27)
+- Domain ID mapping table (all 30 source chains, Stellar = 27)
 - Automatic trustline detection/creation
 - Typed events: `onReceiving`, `onSettled`, `onDustCollected`
 - Full TypeScript types, ≥90% unit test coverage, README quickstart

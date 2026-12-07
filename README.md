@@ -8,9 +8,9 @@ AnchorCCTP is a TypeScript SDK, CLI, and Anchor integration suite. It lets Stell
 
 ## Key Capabilities
 
-- **Universal CCTP Routing**: Built-in registry covering all 30 mainnet and testnet CCTP domains (29 source chains plus Stellar).
+- **Universal CCTP Routing**: Built-in registry covering all 31 CCTP V2 domains (30 source chains plus Stellar).
 - **Automated Decimal Alignment**: Lossless 6-to-7 decimal integer scaling ($10^{-6} \to 10^{-7}$) with sub-stroop dust routing.
-- **Cryptographic Attestation & Replay Protection**: Automatic Iris proof polling, cryptographic signature verification, and idempotency store.
+- **Attestation Polling & Replay Protection**: Automatic Iris proof polling, on-chain signature verification by the Soroban `MessageTransmitter`, and an idempotency store.
 - **Deterministic Address Translation**: Automatic translation between EVM 20/32-byte hexadecimal addresses and Stellar Ed25519 public keys (`G...`).
 - **Trustline Management**: Opt-in USDC trustline inspection and creation with strict XLM reserve spending caps.
 - **Machine-Readable CLI**: 4 CLI commands (`init`, `listen`, `verify`, `domains`) emitting clean JSON/NDJSON.
@@ -62,7 +62,13 @@ npm install @anchor-cctp/core-sdk
 ### TypeScript Usage
 
 ```ts
-import { createAnchorCCTP } from '@anchor-cctp/core-sdk';
+import { createAnchorCCTP, createSorobanTransport } from '@anchor-cctp/core-sdk';
+import { Networks, rpc } from '@stellar/stellar-sdk';
+
+// Wire your KMS/wallet here; return the signed envelope XDR. Never a raw private key.
+async function signWithYourKmsOrWallet(xdr: string): Promise<string> {
+  throw new Error(`not wired: sign ${xdr} with your KMS or wallet`);
+}
 
 // 1. Instantiate the SDK client
 const cctp = createAnchorCCTP({
@@ -74,6 +80,18 @@ const cctp = createAnchorCCTP({
     allowCreation: true,
     spendCapXlm: 2,
   },
+  network: 'testnet',
+  // `network` does not select the Iris host — set it explicitly for testnet.
+  attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
+  // Production also needs a trustlineProvider (createHorizonTrustlineProvider);
+  // receive() refuses with TRUSTLINE_CREATION_FAILED when none is wired.
+  forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+  sponsorAccount: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', // funded sponsor
+  signer: async (xdr) => signWithYourKmsOrWallet(xdr), // never a private key here
+  sorobanTransport: createSorobanTransport(
+    new rpc.Server('https://soroban-testnet.stellar.org'),
+    Networks.TESTNET,
+  ),
 });
 
 // 2. Subscribe to real-time deposit events
@@ -92,10 +110,16 @@ const settlement = await cctp.receive({
   // Recipient Stellar account — a real user G..., never a USDC issuer address.
   destinationAddress: 'GAM2LT4MNPTLO6ODP5UEB2OTNJTEDSZRGVQG4354AUSFI27YOO5KHVES',
   amount: 100_000_000n, // 100 USDC (6-decimals)
+  sourceSequence: '123456789', // or let the transport read it via getAccountSequence()
 });
 
 console.log('Stellar Credited Amount:', settlement.amount); // 1_000_000_000n stroops (7-decimals)
 ```
+
+Both `receive()` and a direct `submitMint` call require an explicit `network` /
+`networkPassphrase` (`Networks.TESTNET` / `Networks.PUBLIC`), an explicit
+`forwarderContractId`, and a sequence. The sequence can come from
+`SorobanTransport.getAccountSequence(address)`; the bundled adapter reads it from Soroban RPC.
 
 ---
 
@@ -155,6 +179,7 @@ Flow: chain-pin (testnet allowlist only) → gas/USDC checks → approve-if-need
 - [**API Reference**](docs/api-reference.md): technical specifications for classes, methods, and configuration.
 - [**Migration Guide**](docs/migration-guide.md): steps for anchors moving to AnchorCCTP.
 - [**SEP-CCTP Specification Draft**](docs/SEP-CCTP.md): Stellar Ecosystem Proposal draft for the CCTP deposit standard.
+- [**Protocol Sources**](#protocol-sources): permanent Circle documentation and reference repositories.
 - [**Verification Evidence**](docs/evidence/README.md): numbered index mapping each claim to its proof file.
   - [L01 Test Coverage](docs/evidence/coverage.md)
   - [L02 Cross-Chain Settlement Record](docs/evidence/core-receive-sepolia.log)
@@ -164,6 +189,21 @@ Flow: chain-pin (testnet allowlist only) → gas/USDC checks → approve-if-need
   - [L12 SEP Protocol PR Link](docs/evidence/sep-pr-link.md)
   - [L13 Mainnet E2E Handoff Brief](docs/evidence/mainnet-e2e-handoff.md)
   - [L15 Instaward Completion Summary](docs/evidence/completion-summary.md)
+
+---
+
+## Protocol Sources
+
+- Supported chains and domains: https://developers.circle.com/cctp/concepts/supported-chains-and-domains
+- Finality and block confirmations: https://developers.circle.com/cctp/concepts/finality-and-block-confirmations
+- Fees and maxFee buffer: https://developers.circle.com/cctp/concepts/fees
+- Forwarding Service: https://developers.circle.com/cctp/concepts/forwarding-service
+- Iris technical guide: https://developers.circle.com/cctp/references/technical-guide
+- Stellar reference: https://developers.circle.com/cctp/references/stellar
+- Stellar contracts: https://developers.circle.com/cctp/references/stellar-contracts
+- Wire contracts: https://github.com/circlefin/evm-cctp-contracts
+- Stellar Soroban contracts: https://github.com/circlefin/stellar-cctp
+- Orchestration reference: https://github.com/circlefin/cctp-go
 
 ---
 

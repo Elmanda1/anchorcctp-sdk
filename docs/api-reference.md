@@ -72,7 +72,7 @@ const result: ReceiveResult = await client.receive(params: ReceiveParams);
 
 ## 3. Domain Registry (`CCTP_DOMAINS`)
 
-Official CCTP Domain ID Mapping for 30 mainnet and testnet blockchains.
+Official CCTP V2 Domain ID Mapping for 31 mainnet and testnet blockchains (as of 2026-11-08).
 
 ```ts
 import { CCTP_DOMAINS, getDomainMeta, isSupportedDomain, DomainMeta } from '@anchor-cctp/core';
@@ -105,9 +105,23 @@ Translates EVM hexadecimal addresses into Stellar StrKey Ed25519 addresses and s
 
 ```ts
 import { translateToStellar, submitMint } from '@anchor-cctp/core';
+import { Networks } from '@stellar/stellar-sdk';
 
 const stellarAddr: string = translateToStellar('0x1234567890123456789012345678901234567890');
 // Returns "GB..."
+
+const { txHash } = await submitMint(
+  {
+    message,
+    signature,
+    sourceAccount: sponsor,              // funded G... sponsor
+    sourceSequence: '123456789',         // or provide transport.getAccountSequence()
+    forwarderContractId: 'CA66Q2...',    // required; no implicit network default
+    networkPassphrase: Networks.TESTNET, // required; pass Networks.PUBLIC on mainnet
+  },
+  signer,  // (xdr) => Promise<signedXdr>; secrets stay in your KMS/wallet
+  rpc,
+);
 ```
 
 ---
@@ -143,14 +157,16 @@ const processed: boolean = await store.isProcessed('0xburn_hash...');
 
 ## 8. Circle Iris Attestation Client
 
-Polls Circle Iris Attestation API with exponential backoff and cryptographic signature verification.
+Polls the Circle Iris Attestation API with exponential backoff. Message and signature hex shape
+is validated locally; the Soroban `MessageTransmitter` performs cryptographic verification
+on-chain during `mint_and_forward`.
 
 ```ts
 import { AttestationClient } from '@anchor-cctp/core';
 
 const client = new AttestationClient({ maxRetries: 30, pollIntervalMs: 2000 });
 const result = await client.pollAttestation('0xburn_hash...');
-const verified = client.verifyAttestation(result.message, result.signature);
+const wellFormed = client.isWellFormedAttestation(result.message, result.signature);
 ```
 
 ---
@@ -176,7 +192,7 @@ All errors inherit from `AnchorCCTPError` and include structured `code` and `rem
 |---|---|---|
 | `InvalidDomainError` | `INVALID_DOMAIN` | Provide a supported sourceDomain (e.g. 0 for Ethereum, 6 for Base, 27 for Stellar). |
 | `InvalidAmountError` | `INVALID_AMOUNT` | Ensure the amount is a positive BigInt value (> 0n). |
-| `AttestationTimeoutError` | `ATTESTATION_TIMEOUT` | Increase pollTimeoutMs or retry once the source chain burn transaction has finalized. |
+| `AttestationTimeoutError` | `ATTESTATION_TIMEOUT` | Increase `maxRetries` or retry once the source chain burn transaction has finalized. |
 | `TrustlineMissingError` | `TRUSTLINE_MISSING` | Pass allowTrustlineCreation: true or establish a USDC trustline on the destination account. |
 | `MintFailedError` | `MINT_FAILED` | Verify forwarder contract deployment, destination account status, or retry mint transaction. |
 | `TrustlineCreationError` | `TRUSTLINE_CREATION_FAILED` | Ensure destination account is funded with sufficient XLM to cover base reserves or increase spendCapXlm. |
@@ -188,7 +204,7 @@ All errors inherit from `AnchorCCTPError` and include structured `code` and `rem
 
 | Command | Description | Output |
 |---|---|---|
-| `anchor-cctp domains` | Lists 30 supported CCTP domain IDs and chain names. | JSON array to `stdout` |
+| `anchor-cctp domains` | Lists 31 supported CCTP V2 domain IDs and chain names. | JSON array to `stdout` |
 | `anchor-cctp init` | Generates standard `stellar.toml` CCTP block. | JSON config summary to `stdout` |
 | `anchor-cctp verify <txHash>` | Queries and verifies Circle Iris attestation status. | JSON attestation status to `stdout` |
 | `anchor-cctp listen <address>` | Streams inbound CCTP transfers for a Stellar address. | NDJSON event stream to `stdout` |
