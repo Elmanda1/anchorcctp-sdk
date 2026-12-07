@@ -42,8 +42,8 @@ export interface ReceiveParams {
   rpc?: SorobanTransport;
   /**
    * Network the XDRs are encoded for (mint + change-trust). Defaults to the
-   * client's `config.network`; when neither is set, the forwarder's historical
-   * `Networks.TESTNET` default applies. Mainnet must always resolve to PUBLIC —
+   * client's `config.network`. When neither is set the build is refused: there
+   * is no implicit testnet default. Mainnet must always resolve to PUBLIC —
    * a testnet-encoded XDR is rejected by a mainnet RPC by passphrase mismatch.
    */
   networkPassphrase?: string;
@@ -133,9 +133,9 @@ export async function receive(
   // Verify source domain is supported
   assertSupportedDomain(sourceDomain);
 
-  // Network the XDRs are encoded for: explicit param → client config → undefined
-  // (forwarder's historical TESTNET default). Undefined is passed through untouched
-  // so existing callers keep byte-identical XDRs.
+  // Network the XDRs are encoded for: explicit param → client config → undefined.
+  // Undefined is passed through untouched; the forwarder builder then refuses to
+  // build rather than falling back to a testnet default.
   const networkPassphrase =
     params.networkPassphrase ??
     (ctx.network === 'mainnet'

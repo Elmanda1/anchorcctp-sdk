@@ -36,8 +36,8 @@ describe('Typed Error Classes', () => {
     expect(err.code).toBe('ATTESTATION_TIMEOUT');
     expect(err.burnTxHash).toBe('0x123');
     expect(err.elapsedTimeMs).toBe(5000);
-    expect(err.remediation).toContain('attestationTimeoutMs');
     expect(err.remediation).toContain('maxRetries');
+    expect(err.remediation).not.toContain('attestationTimeoutMs');
   });
 
   it('TrustlineMissingError stores destination address', () => {

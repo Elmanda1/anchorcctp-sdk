@@ -39,6 +39,7 @@ export function createSorobanTransport(
       );
       return { status: sent.status, hash: sent.hash };
     },
+    getAccountSequence: async (address) => (await server.getAccount(address)).sequenceNumber(),
     getTransaction: async (hash) => {
       try {
         const got = await server.getTransaction(hash);

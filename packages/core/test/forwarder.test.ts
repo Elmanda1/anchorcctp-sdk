@@ -6,6 +6,13 @@ import { StrKey, TransactionBuilder, Networks } from '@stellar/stellar-sdk';
 /** Valid G... sponsor used as the mint transaction source (B2: it is the only source). */
 const SOURCE = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x99));
 
+/** Explicit builder arguments required since D3 (no implicit forwarder, network, or sequence). */
+const DEFAULTS = {
+  forwarderContractId: TESTNET_FORWARDER,
+  networkPassphrase: Networks.TESTNET,
+  sourceSequence: '1',
+};
+
 /**
  * Fake Soroban transport for unit tests. By default it reports the *signed XDR*
  * as the network hash and confirms immediately, which keeps the pre-existing
@@ -18,6 +25,7 @@ function makeRpc(over: Partial<SorobanTransport> = {}): SorobanTransport {
     assembleTransaction: (xdr: string) => xdr,
     sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
     getTransaction: async () => ({ status: 'SUCCESS' }),
+    getAccountSequence: async () => '1',
     ...over,
   };
 }
@@ -68,6 +76,7 @@ describe('Forwarder & Address Translation', () => {
     };
     const r = await submitMint(
       {
+        ...DEFAULTS,
         message: '0x' + 'ab'.repeat(40),
         signature: '0x' + 'cd'.repeat(70),
         sourceAccount: SOURCE,
@@ -94,7 +103,7 @@ describe('Forwarder & Address Translation', () => {
       return 'SIGNED_' + xdr;
     };
     const r = await submitMint(
-      { message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: SOURCE },
+      { ...DEFAULTS, message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: SOURCE },
       signer,
       makeRpc()
     );
@@ -107,7 +116,7 @@ describe('Forwarder & Address Translation', () => {
     };
     await expect(
       submitMint(
-        { message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: SOURCE },
+        { ...DEFAULTS, message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: SOURCE },
         failingSigner,
         makeRpc()
       )
@@ -116,6 +125,7 @@ describe('Forwarder & Address Translation', () => {
 
   it('buildMintAndForwardXdr builds parseable Stellar XDR', () => {
     const xdr = buildMintAndForwardXdr({
+      ...DEFAULTS,
       message: '0x' + 'ab'.repeat(40),
       signature: '0x' + 'cd'.repeat(70),
       sourceAccount: SOURCE,
@@ -133,6 +143,7 @@ describe('Forwarder & Address Translation', () => {
     // its sequence never consumed — and was reported as MINT_UNCONFIRMED even though
     // it could never confirm. The validity window must outlive the poll window.
     const xdr = buildMintAndForwardXdr({
+      ...DEFAULTS,
       message: '0x' + 'ab'.repeat(40),
       signature: '0x' + 'cd'.repeat(70),
       sourceAccount: SOURCE,
@@ -152,6 +163,7 @@ describe('Forwarder & Address Translation', () => {
     // sequence unconsumed, which reads as "still pending" to the caller. Real
     // mainnet bids sat at a p50 of 22,592 stroops.
     const xdr = buildMintAndForwardXdr({
+      ...DEFAULTS,
       message: '0x' + 'ab'.repeat(40),
       signature: '0x' + 'cd'.repeat(70),
       sourceAccount: SOURCE,
@@ -166,6 +178,7 @@ describe('Forwarder & Address Translation', () => {
     let captured = '';
     const r = await submitMint(
       {
+        ...DEFAULTS,
         message: '0x' + 'ab'.repeat(40),
         signature: '0x' + 'cd'.repeat(70),
         sourceAccount: SOURCE,
@@ -183,6 +196,7 @@ describe('Forwarder & Address Translation', () => {
   it('buildMintAndForwardXdr throws ForwarderContractError for invalid contract ID', () => {
     expect(() =>
       buildMintAndForwardXdr({
+        ...DEFAULTS,
         message: '0x' + 'ab'.repeat(40),
         signature: '0x' + 'cd'.repeat(70),
         sourceAccount: SOURCE,
@@ -193,12 +207,14 @@ describe('Forwarder & Address Translation', () => {
 });
 
 describe('Forwarder sourceSequence', () => {
-  it('buildMintAndForwardXdr honors sourceSequence', () => {
+  it('buildMintAndForwardXdr honors sourceSequence and refuses to invent one', () => {
     const msg = '0x' + 'ab'.repeat(32);
     const sig = '0x' + 'cd'.repeat(64);
-    const xdrNoSeq = buildMintAndForwardXdr({ message: msg, signature: sig, sourceAccount: SOURCE });
-    const xdrWithSeq = buildMintAndForwardXdr({ message: msg, signature: sig, sourceAccount: SOURCE, sourceSequence: '987654' });
-    expect(xdrNoSeq).not.toBe(xdrWithSeq);
+    const xdrWithSeq = buildMintAndForwardXdr({ ...DEFAULTS, message: msg, signature: sig, sourceAccount: SOURCE, sourceSequence: '987654' });
+    const xdrOtherSeq = buildMintAndForwardXdr({ ...DEFAULTS, message: msg, signature: sig, sourceAccount: SOURCE, sourceSequence: '5' });
+    expect(xdrWithSeq).not.toBe(xdrOtherSeq);
+    expect(() => buildMintAndForwardXdr({ ...DEFAULTS, message: msg, signature: sig, sourceAccount: SOURCE, sourceSequence: undefined }))
+      .toThrow(InvalidConfigError);
     const tx: any = TransactionBuilder.fromXDR(xdrWithSeq, 'Test SDF Network ; September 2015');
     expect(String(tx.sequence)).toBe('987655');
   });
@@ -230,6 +246,7 @@ describe('Forwarder branch coverage', () => {
     await expect(
       submitMint(
         {
+          ...DEFAULTS,
           message: '0x' + 'ab'.repeat(40),
           signature: '0x' + 'cd'.repeat(70),
           sourceAccount: SOURCE,
@@ -247,7 +264,7 @@ describe('Forwarder branch coverage', () => {
     };
     await expect(
       submitMint(
-        { message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: SOURCE },
+        { ...DEFAULTS, message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: SOURCE },
         failingSigner,
         makeRpc(),
       )
@@ -261,6 +278,7 @@ describe('Forwarder branch coverage', () => {
 
   it('buildMintAndForwardXdr throws ForwarderContractError on bad contract', () => {
     expect(() => buildMintAndForwardXdr({
+      ...DEFAULTS,
       message: '0xab', signature: '0xcd', sourceAccount: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x33)),
       forwarderContractId: 'CINVALID',
     })).toThrow(ForwarderContractError);
@@ -271,11 +289,11 @@ describe('M2: hexToBytes strict validation', () => {
   const src = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x33));
 
   it('rejects non-hex charset in message', () => {
-    expect(() => buildMintAndForwardXdr({ message: '0xZZZ', signature: '0x1234', sourceAccount: src })).toThrow(ForwarderContractError);
+    expect(() => buildMintAndForwardXdr({ ...DEFAULTS, message: '0xZZZ', signature: '0x1234', sourceAccount: src })).toThrow(ForwarderContractError);
   });
 
   it('rejects odd-length hex in signature', () => {
-    expect(() => buildMintAndForwardXdr({ message: '0x' + 'ab'.repeat(32), signature: '0xabc', sourceAccount: src })).toThrow(ForwarderContractError);
+    expect(() => buildMintAndForwardXdr({ ...DEFAULTS, message: '0x' + 'ab'.repeat(32), signature: '0xabc', sourceAccount: src })).toThrow(ForwarderContractError);
   });
 });
 
@@ -310,6 +328,7 @@ describe('O15: sourceAccount / sponsor param', () => {
 
   it('buildMintAndForwardXdr uses sourceAccount as tx source when provided', () => {
     const xdr = buildMintAndForwardXdr({
+      ...DEFAULTS,
       message: msg,
       signature: sig,
       sourceAccount: sponsor,
@@ -340,10 +359,10 @@ describe('O15: sourceAccount / sponsor param', () => {
 
 describe('B3+B4: submitMint broadcasts, assembles and confirms', () => {
   const mintParams = {
+    ...DEFAULTS,
     message: '0x' + 'ab'.repeat(64),
     signature: '0x' + 'cd'.repeat(65),
     sourceAccount: SOURCE,
-    sourceSequence: '1',
   };
 
   it('broadcasts and confirms: returns network hash only after SUCCESS', async () => {
@@ -480,9 +499,147 @@ describe('B3+B4: submitMint broadcasts, assembles and confirms', () => {
   });
 });
 
+describe('D1: surface contract error codes from simulation', () => {
+  const params = {
+    message: '0x' + 'ab'.repeat(40),
+    signature: '0x' + 'cd'.repeat(70),
+    sourceAccount: SOURCE,
+    sourceSequence: '1',
+    forwarderContractId: TESTNET_FORWARDER,
+    networkPassphrase: Networks.TESTNET,
+  };
+
+  it('maps a simulation contract error to a named typed failure', async () => {
+    const rpc = makeRpc({
+      simulateTransaction: async () => ({ error: 'HostError: Error(Contract, #7301)' }),
+      assembleTransaction: () => 'assembled',
+    });
+    await expect(submitMint(params, async (x) => x, rpc, { maxAttempts: 1, pollIntervalMs: 0 }))
+      .rejects.toMatchObject({
+        contractCode: 7301,
+        message: expect.stringContaining('InvalidMintRecipient'),
+      });
+  });
+
+  it('an unrecognised contract code still carries the numeric code', async () => {
+    const rpc = makeRpc({
+      simulateTransaction: async () => ({ error: 'HostError: Error(Contract, #9999)' }),
+      assembleTransaction: () => 'assembled',
+    });
+    await expect(submitMint(params, async (x) => x, rpc, { maxAttempts: 1, pollIntervalMs: 0 }))
+      .rejects.toMatchObject({ contractCode: 9999 });
+  });
+});
+
+describe('D2: archived entries and every send status', () => {
+  const params = {
+    message: '0x' + 'ab'.repeat(40),
+    signature: '0x' + 'cd'.repeat(70),
+    sourceAccount: SOURCE,
+    sourceSequence: '1',
+    forwarderContractId: TESTNET_FORWARDER,
+    networkPassphrase: Networks.TESTNET,
+  };
+
+  it('restores an archived entry and re-simulates once', async () => {
+    const calls: string[] = [];
+    const rpc = makeRpc({
+      simulateTransaction: async () => {
+        calls.push('sim');
+        return calls.length === 1 ? { restorePreamble: { transactionData: { readOnly: [] } } } : {};
+      },
+      restoreFootprint: async () => { calls.push('restore'); return 'restored-xdr'; },
+      assembleTransaction: () => 'assembled',
+    });
+    await expect(submitMint(params, async (x) => x, rpc, { maxAttempts: 1, pollIntervalMs: 0 }))
+      .resolves.toMatchObject({ txHash: expect.any(String) });
+    expect(calls).toEqual(['sim', 'restore', 'sim']);
+  });
+
+  it('fails closed when a restore is required but the transport cannot perform it', async () => {
+    const rpc = makeRpc({
+      simulateTransaction: async () => ({ restorePreamble: { transactionData: { readOnly: [] } } }),
+      restoreFootprint: undefined,
+      assembleTransaction: () => 'assembled',
+    });
+    await expect(submitMint(params, async (x) => x, rpc, { maxAttempts: 1, pollIntervalMs: 0 }))
+      .rejects.toThrow(/restoreFootprint/);
+  });
+
+  it('treats DUPLICATE as already sent and polls it', async () => {
+    let polls = 0;
+    const rpc = makeRpc({
+      sendTransaction: async () => ({ status: 'DUPLICATE', hash: 'deadbeef' }),
+      getTransaction: async () => ({ status: ++polls >= 2 ? 'SUCCESS' : 'NOT_FOUND' }),
+      assembleTransaction: () => 'assembled',
+    });
+    await expect(submitMint(params, async (x) => x, rpc, { maxAttempts: 3, pollIntervalMs: 0 }))
+      .resolves.toEqual({ txHash: 'deadbeef' });
+  });
+
+  it('retries TRY_AGAIN_LATER then succeeds', async () => {
+    let sends = 0;
+    const rpc = makeRpc({
+      sendTransaction: async () => (++sends === 1 ? { status: 'TRY_AGAIN_LATER' } : { status: 'PENDING', hash: 'feed' }),
+      assembleTransaction: () => 'assembled',
+    });
+    await expect(submitMint(params, async (x) => x, rpc, { maxAttempts: 2, pollIntervalMs: 0 }))
+      .resolves.toEqual({ txHash: 'feed' });
+  });
+});
+
+describe('D3: refuse guaranteed-invalid transactions', () => {
+  it('refuses an implicit testnet sequence of 0', () => {
+    expect(() => buildMintAndForwardXdr({
+      message: '00', signature: '00', sourceAccount: SOURCE,
+      forwarderContractId: TESTNET_FORWARDER, networkPassphrase: Networks.TESTNET,
+    })).toThrow(InvalidConfigError);
+  });
+
+  it('refuses to build without an explicit forwarder', () => {
+    expect(() => buildMintAndForwardXdr({
+      message: '00', signature: '00', sourceAccount: SOURCE,
+      sourceSequence: '42', networkPassphrase: Networks.TESTNET,
+    })).toThrow(InvalidConfigError);
+  });
+
+  it('refuses to build without an explicit network passphrase', () => {
+    expect(() => buildMintAndForwardXdr({
+      message: '00', signature: '00', sourceAccount: SOURCE,
+      sourceSequence: '42', forwarderContractId: TESTNET_FORWARDER,
+    })).toThrow(InvalidConfigError);
+  });
+
+  it('uses the transport-provided sequence when the caller omits one', async () => {
+    const params = {
+      message: '0x' + 'ab'.repeat(40),
+      signature: '0x' + 'cd'.repeat(70),
+      sourceAccount: SOURCE,
+      forwarderContractId: TESTNET_FORWARDER,
+      networkPassphrase: Networks.TESTNET,
+    };
+    const rpc = makeRpc({ getAccountSequence: async () => '99', assembleTransaction: () => 'assembled' });
+    await expect(submitMint(params, async (x) => x, rpc, { maxAttempts: 1, pollIntervalMs: 0 }))
+      .resolves.toMatchObject({ txHash: expect.any(String) });
+  });
+
+  it('refuses when neither the caller nor the transport supplies a sequence', async () => {
+    const params = {
+      message: '0x' + 'ab'.repeat(40),
+      signature: '0x' + 'cd'.repeat(70),
+      sourceAccount: SOURCE,
+      forwarderContractId: TESTNET_FORWARDER,
+      networkPassphrase: Networks.TESTNET,
+    };
+    await expect(submitMint(params, async (x) => x, makeRpc({ getAccountSequence: undefined }), { maxAttempts: 1, pollIntervalMs: 0 }))
+      .rejects.toThrow(InvalidConfigError);
+  });
+});
+
 describe('B2: mint_and_forward takes exactly [message, attestation]', () => {
   it('calls mint_and_forward with exactly [message, attestation], no destination arg', () => {
     const xdr = buildMintAndForwardXdr({
+      ...DEFAULTS,
       message: '0x' + 'ab'.repeat(64),
       signature: '0x' + 'cd'.repeat(65),
       sourceAccount: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',

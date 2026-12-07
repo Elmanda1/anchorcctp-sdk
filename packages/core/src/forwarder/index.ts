@@ -1,4 +1,4 @@
-import { StrKey, Contract, TransactionBuilder, Networks, Account, nativeToScVal } from '@stellar/stellar-sdk';
+import { StrKey, Contract, TransactionBuilder, Account, nativeToScVal } from '@stellar/stellar-sdk';
 import { AnchorCCTPError, MintFailedError, MintUnconfirmedError, ForwarderContractError, InvalidConfigError, InvalidAddressError } from '../errors/index.js';
 
 export interface MintParams {
@@ -31,6 +31,13 @@ export interface SorobanTransport {
   assembleTransaction(xdr: string, sim: unknown): string;
   sendTransaction(signedXdr: string): Promise<{ status: string; hash?: string }>;
   getTransaction(hash: string): Promise<{ status: string }>;
+  /** Current account sequence for `address`. Lets `submitMint` avoid a bogus `0`. */
+  getAccountSequence?(address: string): Promise<string>;
+  /**
+   * Submit a restore-footprint round trip for an archived entry and return the
+   * **restored envelope XDR** to re-simulate.
+   */
+  restoreFootprint?(xdr: string): Promise<string>;
 }
 
 /** Confirmation polling knobs — injectable so tests never sleep for real. */
@@ -82,7 +89,21 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 export const TESTNET_FORWARDER = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 export const MAINNET_FORWARDER = 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T';
+/** @deprecated Pass `forwarderContractId` explicitly; no implicit network default is used. */
 export const DEFAULT_FORWARDER = TESTNET_FORWARDER;
+
+const CONTRACT_ERROR_NAMES: Record<number, string> = {
+  6905: 'InvalidDestinationDomain', 6906: 'InvalidDestinationCaller', 6908: 'NonceAlreadyUsed',
+  7116: 'UnsupportedFinalityThreshold', 7117: 'MessageExpired', 7119: 'InvalidLocalDecimals', 7120: 'DecimalConversion',
+  7300: 'HookDataTooShort', 7301: 'InvalidMintRecipient', 7302: 'InvalidRecipient',
+  7303: 'InvalidMessageVersion', 7305: 'InvalidBurnMessageFormat', 7313: 'InvalidHookVersion',
+  7314: 'NoTokensMinted',
+};
+
+function contractCodeFrom(simError: string): number | undefined {
+  const m = /Error\(Contract, #(\d+)\)/.exec(simError);
+  return m ? Number(m[1]) : undefined;
+}
 
 export function resolveForwarder(network?: 'testnet' | 'mainnet'): string {
   if (network === 'mainnet') return MAINNET_FORWARDER;
@@ -102,19 +123,28 @@ function hexToBytes(hex: string): Buffer {
  * Builds a real Stellar Soroban XDR transaction that calls mint_and_forward on the forwarder contract.
  */
 export function buildMintAndForwardXdr(params: MintParams): string {
-  const contractId = params.forwarderContractId || DEFAULT_FORWARDER;
-  const passphrase = params.networkPassphrase || Networks.TESTNET;
-
   // O15/B2: sourceAccount is required — no destination fallback exists any more.
   if (!params.sourceAccount || !StrKey.isValidEd25519PublicKey(params.sourceAccount)) {
     throw new InvalidAddressError(params.sourceAccount ?? '', 'sourceAccount is required and must be a valid G... StrKey');
   }
+  if (!params.forwarderContractId) {
+    throw new InvalidConfigError('forwarderContractId is required — there is no implicit network default.');
+  }
+  if (!params.networkPassphrase) {
+    throw new InvalidConfigError('networkPassphrase is required — pass Networks.TESTNET or Networks.PUBLIC.');
+  }
+  if (!params.sourceSequence || !/^\d+$/.test(params.sourceSequence)) {
+    throw new InvalidConfigError('sourceSequence is required when the transport cannot supply one.');
+  }
+  const contractId = params.forwarderContractId;
+  const passphrase = params.networkPassphrase;
 
   try {
-    const source = new Account(params.sourceAccount, params.sourceSequence ?? '0');
+    const source = new Account(params.sourceAccount, params.sourceSequence);
     const contract = new Contract(contractId);
     // B2: Circle's mint_and_forward(message: Bytes, attestation: Bytes) — recipient
-    // lives in the 88-byte hookData carried by `message`, not in a third argument.
+    // lives in the hookData carried by `message`, not in a third argument. hookData is
+    // variable length: 32 + strkey length — 88 bytes for `G...`/`C...`, 101 for `M...`.
     const op = contract.call(
       'mint_and_forward',
       nativeToScVal(hexToBytes(params.message)),
@@ -203,22 +233,65 @@ export async function submitMint(
   const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
   try {
-    const xdr = buildMintAndForwardXdr(params);
+    // D3: refuse a sequence the network is guaranteed to reject with txBAD_SEQ.
+    const sourceSequence = params.sourceSequence
+      ?? (rpc.getAccountSequence ? await rpc.getAccountSequence(params.sourceAccount) : undefined);
+    if (!sourceSequence) {
+      throw new InvalidConfigError(
+        'sourceSequence is required: pass it explicitly or provide SorobanTransport.getAccountSequence(address). ' +
+          'Using "0" builds a transaction the network rejects with txBAD_SEQ.'
+      );
+    }
+    const xdr = buildMintAndForwardXdr({ ...params, sourceSequence });
+
+    const simulate = async (envelope: string): Promise<unknown> => {
+      let result: unknown;
+      try {
+        result = await rpc.simulateTransaction(envelope);
+      } catch (e) {
+        throw new MintFailedError(params.message, `simulate: ${reason(e)}`);
+      }
+      // D1: a contract rejection is a simulation *result*, not an exception; never
+      // hand it to assembleTransaction.
+      const simError = (result as { error?: string } | undefined)?.error;
+      if (simError) {
+        const code = contractCodeFrom(simError);
+        const name = code === undefined ? undefined : CONTRACT_ERROR_NAMES[code];
+        throw new MintFailedError(params.message, `simulate: ${simError}${name ? ` (${name})` : ''}`, code);
+      }
+      return result;
+    };
 
     // B4: never send an un-simulated Soroban tx — footprint + fee come from simulation.
-    let sim: unknown;
-    try {
-      sim = await rpc.simulateTransaction(xdr);
-    } catch (e) {
-      throw new MintFailedError(params.message, `simulate: ${reason(e)}`);
+    let effectiveXdr = xdr;
+    let sim = await simulate(effectiveXdr);
+
+    // D2: an archived entry requires a restore-footprint round trip before simulation succeeds.
+    const preamble = (sim as { restorePreamble?: unknown } | undefined)?.restorePreamble;
+    if (preamble) {
+      if (!rpc.restoreFootprint) {
+        throw new MintFailedError(
+          params.message,
+          'simulation requires a footprint restore, but the transport does not implement restoreFootprint(xdr)'
+        );
+      }
+      effectiveXdr = await rpc.restoreFootprint(effectiveXdr);
+      sim = await simulate(effectiveXdr);
     }
-    const assembled = rpc.assembleTransaction(xdr, sim);
+    const assembled = rpc.assembleTransaction(effectiveXdr, sim);
 
     const signed = await signer(assembled);
 
-    const sent = await rpc.sendTransaction(signed);
-    if (sent.status !== 'PENDING' || !sent.hash) {
+    let sent = await rpc.sendTransaction(signed);
+    if (sent.status === 'TRY_AGAIN_LATER') {
+      await sleep(1000);
+      sent = await rpc.sendTransaction(signed);
+    }
+    if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') {
       throw new MintFailedError(params.message, `send status=${sent.status}`);
+    }
+    if (!sent.hash) {
+      throw new MintFailedError(params.message, `send status=${sent.status} without a hash`);
     }
     const hash = sent.hash;
 

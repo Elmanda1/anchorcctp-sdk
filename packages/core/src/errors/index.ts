@@ -40,7 +40,7 @@ export class InvalidAmountError extends AnchorCCTPError {
  */
 export class AttestationTimeoutError extends AnchorCCTPError {
   readonly code = 'ATTESTATION_TIMEOUT';
-  readonly remediation = 'Increase attestationTimeoutMs (default 25 minutes) or maxRetries, or retry once the source chain burn transaction has finalized.';
+  readonly remediation = 'Increase maxRetries, or retry once the source chain burn transaction has finalized.';
 
   constructor(public readonly burnTxHash: string, public readonly elapsedTimeMs: number) {
     super(`Attestation polling timed out for transaction ${burnTxHash} after ${elapsedTimeMs}ms.`);

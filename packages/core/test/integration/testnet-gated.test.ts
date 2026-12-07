@@ -1,7 +1,7 @@
 import { AttestationClient } from '../../src/attestation/index.js';
 import { buildChangeTrustXdr } from '../../src/trustline/index.js';
 import { buildMintAndForwardXdr } from '../../src/forwarder/index.js';
-import { StrKey } from '@stellar/stellar-sdk';
+import { StrKey, Networks } from '@stellar/stellar-sdk';
 
 const BURN = process.env.CIRCLE_TESTNET_BURN_TX || '';
 const describeGated = BURN ? describe : describe.skip;
@@ -25,6 +25,9 @@ describeGated('Week2 testnet-gated', () => {
         message: '0x' + 'ab'.repeat(40),
         signature: '0x' + 'cd'.repeat(70),
         sourceAccount: dest,
+        sourceSequence: '1',
+        forwarderContractId: process.env.FORWARDER_CONTRACT_ID ?? 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+        networkPassphrase: Networks.TESTNET,
       }),
     ).toBe('string');
     expect(typeof buildChangeTrustXdr(dest)).toBe('string');

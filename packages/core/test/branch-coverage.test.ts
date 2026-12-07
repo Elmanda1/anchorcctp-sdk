@@ -2,7 +2,7 @@ import { AttestationVerificationError, ForwarderContractError } from '../src/err
 import { AttestationClient } from '../src/attestation/index.js';
 import { buildMintAndForwardXdr } from '../src/forwarder/index.js';
 import { buildChangeTrustXdr } from '../src/trustline/index.js';
-import { StrKey } from '@stellar/stellar-sdk';
+import { StrKey, Networks } from '@stellar/stellar-sdk';
 
 describe('Week2 branch coverage fill', () => {
   it('error constructors without reason omit suffix', () => {
@@ -20,7 +20,7 @@ describe('Week2 branch coverage fill', () => {
   });
   it('buildMintAndForwardXdr throws ForwarderContractError on bad contract', () => {
     const source = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
-    expect(() => buildMintAndForwardXdr({ message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: source, forwarderContractId: 'NOT_A_CONTRACT' })).toThrow(ForwarderContractError);
+    expect(() => buildMintAndForwardXdr({ message: '0x' + 'ab'.repeat(40), signature: '0x' + 'cd'.repeat(70), sourceAccount: source, forwarderContractId: 'NOT_A_CONTRACT', sourceSequence: '1', networkPassphrase: Networks.TESTNET })).toThrow(ForwarderContractError);
   });
   it('buildChangeTrustXdr uses default issuer', () => {
     const dest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));

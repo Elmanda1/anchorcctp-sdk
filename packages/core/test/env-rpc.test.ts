@@ -44,6 +44,16 @@ describe('createSorobanTransport', () => {
     expect(server.getTransaction).toHaveBeenCalledWith('abc123');
   });
 
+  it('reads the source account sequence from RPC', async () => {
+    const kp = Keypair.random();
+    const server = fakeServer({
+      getAccount: jest.fn(async () => new Account(kp.publicKey(), '42')),
+    });
+    const transport = createSorobanTransport(server as unknown as rpc.Server, Networks.TESTNET);
+
+    await expect(transport.getAccountSequence?.(kp.publicKey())).resolves.toBe('42');
+  });
+
   it('reads status raw when the SDK cannot decode a successful transaction', async () => {
     // @stellar/stellar-sdk 13.3.0 throws `Bad union switch: 4` decoding the
     // TransactionMeta of a current-network Soroban tx — *even when it succeeded*.
