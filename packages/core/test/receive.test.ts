@@ -1240,6 +1240,7 @@ describe('Task A2: inbound frame trust boundary', () => {
         assembleTransaction: (xdr: string) => xdr,
         sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
         getTransaction: async () => ({ status: 'SUCCESS' }),
+        getAccountSequence: async () => '1',
       },
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -1308,6 +1309,7 @@ describe('Task A2: inbound frame trust boundary', () => {
         assembleTransaction: (xdr: string) => xdr,
         sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
         getTransaction: async () => ({ status: 'SUCCESS' }),
+        getAccountSequence: async () => '1',
       },
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -1335,6 +1337,7 @@ describe('Task A2: inbound frame trust boundary', () => {
         assembleTransaction: (xdr: string) => xdr,
         sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
         getTransaction: async () => ({ status: 'SUCCESS' }),
+        getAccountSequence: async () => '1',
       },
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       trustline: { allowCreation: true, spendCapXlm: 5 },
