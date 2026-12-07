@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AnchorCCTP — Social Post Template Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070C18;
+      --surface: #0B132B;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --blue: #3E6BFF;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #050811;
+      color: var(--text);
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 390px 1fr;
+    }
+    aside {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px;
+      overflow-y: auto;
+      max-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .head h1 { font-size: 15px; font-weight: 800; }
+    .head span { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--muted); }
+    .layouts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn-tab {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .btn-tab.active { border-color: var(--blue); background: rgba(62, 107, 255, 0.16); }
+    .btn-tab small { display: block; font-family: "JetBrains Mono", monospace; font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .slide-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    input, textarea {
+      width: 100%;
+      background: #070C18;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      outline: none;
+    }
+    textarea { resize: vertical; min-height: 54px; }
+    textarea.mono { font-family: "JetBrains Mono", monospace; font-size: 11.5px; min-height: 112px; line-height: 1.5; }
+    input:focus, textarea:focus { border-color: var(--blue); }
+    .panel { display: none; flex-direction: column; gap: 11px; }
+    .panel.active { display: flex; }
+    .group { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+      position: sticky;
+      bottom: 0;
+      background: var(--surface);
+    }
+    .btn-primary {
+      background: var(--blue);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 11px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      background: rgba(255,255,255,0.05);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      gap: 14px;
+    }
+    .preview-shell {
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16 / 9;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .preview-shell svg { width: 100%; height: 100%; display: block; }
+    .hint { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="head">
+      <h1>AnchorCCTP Design Studio</h1>
+      <span>1200 × 675</span>
+    </div>
+
+    <div class="field">
+      <label>Template Layout</label>
+      <div class="layouts">
+        <button class="btn-tab active" id="lay-release" onclick="setLayout('release')">Release Cover<small>3 Slides</small></button>
+        <button class="btn-tab" id="lay-workflow" onclick="setLayout('workflow')">Workflow Split<small>01–04 Timeline</small></button>
+        <button class="btn-tab" id="lay-code" onclick="setLayout('code')">Code + Callouts<small>Annotated Snippet</small></button>
+        <button class="btn-tab" id="lay-io" onclick="setLayout('io')">Input -&gt; Output<small>2-Column Contract</small></button>
+      </div>
+    </div>
+
+    <div class="row-2">
+      <div class="field"><label>Tag / Version</label><input id="tag" value="v1.x" oninput="render()" /></div>
+      <div class="field"><label>Slide Label</label><input id="slideLabel" value="01 / 01" oninput="render()" /></div>
+    </div>
+
+    <!-- RELEASE CONTROLS -->
+    <div id="panel-release" class="panel active">
+      <div class="slide-bar">
+        <button class="btn-tab active" id="rtab-1" onclick="setReleaseSlide(1)">01 Cover</button>
+        <button class="btn-tab" id="rtab-2" onclick="setReleaseSlide(2)">02 List</button>
+        <button class="btn-tab" id="rtab-3" onclick="setReleaseSlide(3)">03 Code</button>
+      </div>
+      <div class="field"><label>Cover Headline</label><input id="rHeadline" value="Short punchy headline here." oninput="render()" /></div>
+      <div class="field"><label>Cover Subtitle</label><textarea id="rSub" oninput="render()">One concise sentence describing what changed or how it works.</textarea></div>
+      <div class="field"><label>Footer Meta Strip</label><input id="rMeta" value="@anchor-cctp/core-sdk  ·  Stellar CCTP" oninput="render()" /></div>
+      <div class="group">
+        <label>Slide 2 Items (Tag / Title / Desc)</label>
+        <input id="r2Title" value="What changed" oninput="render()" />
+        <input id="r2i1" value="Tag 1 | Feature headline 1 | Short description of what this does." oninput="render()" />
+        <input id="r2i2" value="Tag 2 | Feature headline 2 | Short description of what this does." oninput="render()" />
+        <input id="r2i3" value="Tag 3 | Feature headline 3 | Short description of what this does." oninput="render()" />
+        <input id="r2i4" value="Tag 4 | Feature headline 4 | Short description of what this does." oninput="render()" />
+      </div>
+      <div class="group">
+        <label>Slide 3 Code Block</label>
+        <input id="r3Title" value="Start in minutes." oninput="render()" />
+        <input id="r3Cmd" value="npm i @anchor-cctp/core-sdk" oninput="render()" />
+        <textarea id="r3Code" class="mono" oninput="render()">import { createAnchorCCTP } from "@anchor-cctp/core-sdk";
+
+const cctp = createAnchorCCTP({
+  network: "testnet",
+});</textarea>
+      </div>
+    </div>
+
+    <!-- WORKFLOW CONTROLS -->
+    <div id="panel-workflow" class="panel">
+      <div class="field"><label>Left Display Title (Use | for line breaks)</label><input id="wTitle" value="Section|Core|Engine" oninput="render()" /></div>
+      <div class="field"><label>Left Description</label><textarea id="wDesc" oninput="render()">Short explanation of the mechanism or invariant shown on the right.</textarea></div>
+      <div class="field"><label>Highlight Formula Chip</label><input id="wChip" value="Input (6 dec) -> Output (7 dec)" oninput="render()" /></div>
+      <div class="group">
+        <label>Right Timeline Items (Badge | Title | Desc)</label>
+        <input id="w1" value="STEP 01 · MODULE | Step one title | Concise explanation for item one." oninput="render()" />
+        <input id="w2" value="STEP 02 · MODULE | Step two title | Concise explanation for item two." oninput="render()" />
+        <input id="w3" value="STEP 03 · MODULE | Step three title | Concise explanation for item three." oninput="render()" />
+        <input id="w4" value="STEP 04 · MODULE | Step four title | Concise explanation for item four." oninput="render()" />
+      </div>
+    </div>
+
+    <!-- CODE + CALLOUTS CONTROLS -->
+    <div id="panel-code" class="panel">
+      <div class="field"><label>Headline</label><input id="cTitle" value="Key lines in action." oninput="render()" /></div>
+      <div class="field"><label>File Path Label</label><input id="cFile" value="packages/core/src/example.ts" oninput="render()" /></div>
+      <div class="field"><label>Code Snippet (Prefix highlighted line with *)</label>
+        <textarea id="cCode" class="mono" oninput="render()">  const normalized = normalizeInput(raw);
+* assertSupportedDomain(sourceDomain);
+* if (await replayStore.isProcessed(hash)) {
+    throw new ReplayTransferError(hash);
+  }
+* const scaled = convert6to7(netAmount);
+  return { amount: scaled, settled: true };</textarea>
+      </div>
+      <div class="group">
+        <label>Right Callouts (Tag | Title | Desc)</label>
+        <input id="c1" value="GUARD 01 · L10 | First check | What this highlighted line guarantees." oninput="render()" />
+        <input id="c2" value="GUARD 02 · L12 | Second check | What this highlighted line guarantees." oninput="render()" />
+        <input id="c3" value="GUARD 03 · L16 | Third check | What this highlighted line guarantees." oninput="render()" />
+      </div>
+    </div>
+
+    <!-- IO CONTROLS -->
+    <div id="panel-io" class="panel">
+      <div class="field"><label>Kicker</label><input id="ioKicker" value="TYPED RUNTIME CONTRACT" oninput="render()" /></div>
+      <div class="field"><label>Headline</label><input id="ioTitle" value="Input Params -> Output Result." oninput="render()" /></div>
+      <div class="field"><label>Subtitle</label><input id="ioSub" value="Short context explaining the call and returned values." oninput="render()" /></div>
+      <div class="field"><label>Left Input Code</label>
+        <textarea id="ioIn" class="mono" oninput="render()">const res = await cctp.receive({
+  sourceDomain: 6,
+  burnTxHash: "0x...",
+  destinationAddress: "G...",
+  amount: 100_000_000n,
+});</textarea>
+      </div>
+      <div class="field"><label>Right Output Object</label>
+        <textarea id="ioOut" class="mono" oninput="render()">{
+  amount: 1_000_000_000n,
+  dust: 0n,
+  txHash: "4e19...f7a0",
+  settled: true
+}</textarea>
+      </div>
+    </div>
+
+    <div class="row-2">
+      <div class="field"><label>Footer Left</label><input id="fLeft" value="github.com/Elmanda1/anchorcctp-sdk" oninput="render()" /></div>
+      <div class="field"><label>Footer Right</label><input id="fRight" value="anchorcctp.dev  ·  @anchorcctpsdk" oninput="render()" /></div>
+    </div>
+
+    <div class="actions">
+      <button class="btn-primary" onclick="downloadPng(2)">Download PNG (2400 × 1350)</button>
+      <button class="btn-secondary" onclick="downloadSvg()">Download SVG (Untuk Figma / Illustrator)</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="preview-shell" id="preview"></div>
+    <div class="hint" id="status">Ready · Edit any field on the left to update the template live</div>
+  </main>
+
+  <script>
+    let currentLayout = "release";
+    let releaseSlide = 1;
+
+    const SANS = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif";
+    const MONO = "'JetBrains Mono', Consolas, monospace";
+    const ACCENT = "#3E6BFF";
+
+    const ANCHOR_PATHS = `
+      <path fill="#3E6BFF" d="M405.41,598a14.89,14.89,0,0,0-1.61-.24,148.44,148.44,0,0,1-78.37-27.43c-.36-.26-.7-.55-1.19-.93l3.3-1.68c7.8-4,15.61-7.93,23.39-11.95a2.28,2.28,0,0,1,2.45,0,119.17,119.17,0,0,0,37.26,13.13,122.42,122.42,0,0,0,28.55,1.64A118.73,118.73,0,0,0,476,552.66c29.05-18.23,47.61-44.11,55.38-77.58a116.66,116.66,0,0,0,2.59-34.71c-.13-1.89-.3-3.77-.47-5.66-.06-.64-.19-1.27-.32-2.15-7.19,3.59-14.24,7.24-21.31,10.83l-21.27,10.84L469.41,465l-21.28,10.84-21.27,10.84-21.28,10.85-21.27,10.84-21.14,10.77L341.9,530l-21.27,10.85-21.28,10.83-21.14,10.77L256.93,573.3l-21.42,10.92c0-.78-.07-1.26-.07-1.74,0-9.06,0-18.12,0-27.18a2.18,2.18,0,0,1,1.38-2.3q58.46-29.75,116.88-59.55L464.43,437l96.79-49.34,25.93-13.21c.44-.22.9-.39,1.36-.59v30.48c-4,2-8.1,4-12.1,6.14-10.71,5.62-16,14.49-15.39,26.6a182.4,182.4,0,0,1-.23,25.07A141.52,141.52,0,0,1,556,488.39q-15.49,54.27-62.57,85.4a145.29,145.29,0,0,1-73,23.92,9.78,9.78,0,0,0-1.29.25Z"/>
+      <path fill="#3E6BFF" d="M588.51,343.81q-7.32,3.7-14.64,7.41L490.5,393.71l-85.22,43.44L326,477.55l-27.65,14.09q-12,6.11-23.92,12.24-18.67,9.51-37.38,19l-1.48.72a10.68,10.68,0,0,1-.16-1.25c0-9.31,0-18.62,0-27.94a1.77,1.77,0,0,1,1.16-1.82c3.92-2,7.81-4,11.71-5.95a27.28,27.28,0,0,0,14.79-27,137.8,137.8,0,0,1,.08-22.53,149.59,149.59,0,0,1,115.6-133.85,144.76,144.76,0,0,1,39.42-3.6,148.12,148.12,0,0,1,79.62,26.93c.6.42,1.18.86,2,1.46L471.86,342.3c-23.72-13-49-18-75.81-14.47a119.35,119.35,0,0,0-64.77,29.48c-37.65,33.23-44.65,77.87-40.25,107.43.46-.2.91-.36,1.33-.57L387,415.9q46.55-23.72,93.08-47.43L587,314c.49-.25,1-.43,1.51-.64Z"/>
+      <polygon fill="#3E6BFF" points="392.73 213.96 385.47 303.95 437.94 303.95 430.68 213.96 392.73 213.96"/>
+      <path fill="#60A5FA" d="M788.72,598.32c-27.77,92.54-123.5,165-123.5,165,27.5,0,49.23,3.57,66.41,9.21a433.06,433.06,0,0,1-50.25,52.8c-35.4,31.25-84,62.49-135.52,61C496,885,456.51,843.62,456.51,793.73V573h-90V793.9a92.34,92.34,0,0,1-92.12,92.54c-83.9,0-159-86.45-180.78-113.87,17-5.64,38.59-9.21,65.87-9.21,0,0-95-72.5-122.5-165,0,0-77.88,109.71-7.6,246.14,0,0,0-22.53,19.05-43.84C61.52,832,97.11,895.63,182.9,945c112.08,64.42,187.82,91.23,222.72,148.4a6.4,6.4,0,0,0,5.49,3.1L406.9,1032c-2.34-50.61-45-91-97.39-91.12v-.39c52.78-.16,95.77-40.7,98-91.51h0l4-250.55,3.9,251.11h0c2.26,50.81,45.51,91.34,98.53,91.34-52.94,0-96.12,40.39-98.52,91.08l-3.91,64.54a6.47,6.47,0,0,0,5.57-3.1c35.18-57.17,111.54-84,224.52-148.4C728.1,895.63,764,832,777.17,800.62c19.2,21.31,19.2,43.84,19.2,43.84C867.22,708,788.72,598.32,788.72,598.32Z"/>`;
+
+    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const val = (id) => document.getElementById(id).value;
+    const split3 = (s) => s.split("|").map((p) => p.trim());
+
+    function wrapText(text, maxChars, maxLines = 2) {
+      const words = text.trim().split(/\s+/);
+      const lines = [];
+      let cur = "";
+      for (const w of words) {
+        if (!cur) cur = w;
+        else if ((cur + " " + w).length <= maxChars) cur += " " + w;
+        else { lines.push(cur); cur = w; }
+      }
+      if (cur) lines.push(cur);
+      return lines.slice(0, maxLines);
+    }
+
+    function setLayout(l) {
+      currentLayout = l;
+      ["release", "workflow", "code", "io"].forEach((k) => {
+        document.getElementById(`lay-${k}`).classList.toggle("active", k === l);
+        document.getElementById(`panel-${k}`).classList.toggle("active", k === l);
+      });
+      render();
+    }
+
+    function setReleaseSlide(n) {
+      releaseSlide = n;
+      [1, 2, 3].forEach((i) => document.getElementById(`rtab-${i}`).classList.toggle("active", i === n));
+      render();
+    }
+
+    function buildSvg() {
+      const tag = val("tag").trim();
+      const slideLabel = val("slideLabel").trim();
+      const fLeft = val("fLeft").trim();
+      const fRight = val("fRight").trim();
+
+      const header = `
+  <rect width="1200" height="675" fill="#070C18" />
+  <g transform="translate(72, 42) scale(0.034)">${ANCHOR_PATHS}</g>
+  <text x="114" y="69" font-family="${SANS}" font-size="21" font-weight="800" fill="#F8FAFC" letter-spacing="-0.4">AnchorCCTP</text>
+  <text x="1128" y="68" text-anchor="end" font-family="${MONO}" font-size="13" font-weight="500" fill="#94A3B8">${esc(slideLabel)}</text>`;
+
+      const footer = `
+  <line x1="72" y1="612" x2="1128" y2="612" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
+  <text x="72" y="644" font-family="${MONO}" font-size="13" font-weight="500" fill="#94A3B8">${esc(fLeft)}</text>
+  <text x="1128" y="644" text-anchor="end" font-family="${MONO}" font-size="13" font-weight="500" fill="#64748B">${esc(fRight)}</text>`;
+
+      let body = "";
+
+      if (currentLayout === "release") {
+        if (releaseSlide === 1) {
+          const hasV = tag.toLowerCase().startsWith("v");
+          const p1 = hasV ? tag.slice(0, 1) : "";
+          const p2 = hasV ? tag.slice(1) : tag;
+          const subLines = wrapText(val("rSub"), 64, 2);
+          body = `
+  <text x="68" y="344" font-family="${SANS}" font-size="224" font-weight="800" letter-spacing="-10"><tspan fill="${ACCENT}">${esc(p1)}</tspan><tspan fill="#F8FAFC">${esc(p2)}</tspan></text>
+  <text x="72" y="422" font-family="${SANS}" font-size="40" font-weight="800" fill="#F8FAFC" letter-spacing="-1">${esc(val("rHeadline"))}</text>
+  ${subLines.map((l, i) => `<text x="72" y="${466 + i * 30}" font-family="${SANS}" font-size="19" fill="#94A3B8">${esc(l)}</text>`).join("\n  ")}
+  <line x1="72" y1="612" x2="1128" y2="612" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
+  <text x="72" y="644" font-family="${MONO}" font-size="13" fill="#94A3B8">${esc(val("rMeta"))}</text>
+  <text x="1128" y="644" text-anchor="end" font-family="${MONO}" font-size="13" fill="#64748B">${esc(fRight)}</text>`;
+          return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">${header}${body}\n</svg>`;
+        } else if (releaseSlide === 2) {
+          const rows = ["r2i1", "r2i2", "r2i3", "r2i4"].map((id) => split3(val(id)));
+          body = `
+  <text x="72" y="160" font-family="${SANS}" font-size="40" font-weight="800" fill="#F8FAFC" letter-spacing="-1">${esc(val("r2Title"))}</text>
+  <text x="1128" y="158" text-anchor="end" font-family="${MONO}" font-size="15" font-weight="700" fill="${ACCENT}">${esc(tag)}</text>
+  <line x1="72" y1="186" x2="1128" y2="186" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
+  ${rows.map(([t, title, desc], idx) => {
+    const y = 240 + idx * 88;
+    return `
+  <text x="72" y="${y}" font-family="${MONO}" font-size="14" font-weight="700" fill="${ACCENT}">${esc(t || "")}</text>
+  <text x="260" y="${y}" font-family="${SANS}" font-size="21" font-weight="700" fill="#F8FAFC">${esc(title || "")}</text>
+  <text x="260" y="${y + 27}" font-family="${SANS}" font-size="15.5" fill="#94A3B8">${esc(desc || "")}</text>
+  <line x1="72" y1="${y + 52}" x2="1128" y2="${y + 52}" stroke="rgba(255,255,255,0.1)" stroke-width="1" />`;
+  }).join("")}${footer}`;
+          return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">${header}${body}\n</svg>`;
+        } else {
+          const lines = val("r3Code").split("\n").slice(0, 7);
+          body = `
+  <text x="72" y="160" font-family="${SANS}" font-size="40" font-weight="800" fill="#F8FAFC" letter-spacing="-1">${esc(val("r3Title"))}</text>
+  <text x="72" y="198" font-family="${MONO}" font-size="15.5" font-weight="500" fill="${ACCENT}">$ ${esc(val("r3Cmd"))}</text>
+  <rect x="72" y="232" width="1056" height="318" rx="10" fill="#0B132B" stroke="rgba(255,255,255,0.1)" />
+  ${lines.map((l, i) => `<text x="110" y="${284 + i * 35}" xml:space="preserve" font-family="${MONO}" font-size="17" fill="#E2E8F0">${esc(l)}</text>`).join("\n  ")}
+  ${footer}`;
+          return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">${header}${body}\n</svg>`;
+        }
+      }
+
+      if (currentLayout === "workflow") {
+        const titles = val("wTitle").split("|").map((s) => s.trim()).slice(0, 3);
+        const descLines = wrapText(val("wDesc"), 38, 3);
+        const items = ["w1", "w2", "w3", "w4"].map((id) => split3(val(id)));
+        body = `
+  ${titles.map((t, i) => `<text x="72" y="${188 + i * 52}" font-family="${SANS}" font-size="50" font-weight="900" fill="#FFFFFF" letter-spacing="-1.6">${esc(t)}</text>`).join("\n  ")}
+  ${descLines.map((l, i) => `<text x="72" y="${188 + titles.length * 52 + 12 + i * 24}" font-family="${SANS}" font-size="16" fill="#94A3B8">${esc(l)}</text>`).join("\n  ")}
+  <rect x="72" y="424" width="68" height="4" rx="2" fill="${ACCENT}" />
+  <rect x="72" y="452" width="320" height="38" fill="rgba(62,107,255,0.08)" />
+  <line x1="72" y1="452" x2="72" y2="490" stroke="${ACCENT}" stroke-width="2" />
+  <text x="86" y="476" font-family="${MONO}" font-size="13" fill="#E2E8F0">${esc(val("wChip"))}</text>
+  ${items.map(([badge, title, desc], idx) => {
+    const y = 132 + idx * 116;
+    const dl = wrapText(desc || "", 62, 2);
+    return `
+  <text x="1128" y="${y + 42}" text-anchor="end" font-family="${MONO}" font-size="68" font-weight="800" fill="rgba(30,41,59,0.45)">0${idx + 1}</text>
+  <line x1="510" y1="${y}" x2="510" y2="${y + 88}" stroke="${idx === 0 ? ACCENT : "rgba(62,107,255,0.35)"}" stroke-width="2" />
+  <circle cx="510" cy="${y + 12}" r="5" fill="${ACCENT}" />
+  <rect x="534" y="${y}" width="210" height="22" rx="2" fill="rgba(62,107,255,0.12)" />
+  <text x="542" y="${y + 15}" font-family="${MONO}" font-size="10.5" font-weight="700" fill="#6B93FF" letter-spacing="1">${esc(badge || "")}</text>
+  <text x="534" y="${y + 42}" font-family="${SANS}" font-size="19" font-weight="800" fill="#FFFFFF">${esc(title || "")}</text>
+  ${dl.map((line, li) => `<text x="534" y="${y + 65 + li * 19}" font-family="${SANS}" font-size="13.5" fill="#94A3B8">${esc(line)}</text>`).join("\n  ")}`;
+  }).join("")}`;
+      }
+
+      if (currentLayout === "code") {
+        const lines = val("cCode").split("\n").slice(0, 11);
+        const callouts = ["c1", "c2", "c3"].map((id) => split3(val(id)));
+        body = `
+  <text x="72" y="138" font-family="${SANS}" font-size="34" font-weight="900" fill="#FFFFFF" letter-spacing="-0.9">${esc(val("cTitle"))}</text>
+  <text x="1128" y="138" text-anchor="end" font-family="${MONO}" font-size="13" fill="#6B93FF">${esc(val("cFile"))}</text>
+  <rect x="72" y="176" width="676" height="390" rx="10" fill="#0B132B" stroke="rgba(255,255,255,0.1)" />
+  ${lines.map((raw, i) => {
+    const isHl = raw.startsWith("*");
+    const text = isHl ? " " + raw.slice(1) : raw;
+    const y = 216 + i * 31;
+    const bg = isHl ? `<rect x="73" y="${y - 19}" width="674" height="27" fill="rgba(62,107,255,0.14)" /><line x1="73" y1="${y - 19}" x2="73" y2="${y + 8}" stroke="${ACCENT}" stroke-width="2" />` : "";
+    return `${bg}<text x="96" y="${y}" xml:space="preserve" font-family="${MONO}" font-size="13" fill="${isHl ? "#F8FAFC" : "#94A3B8"}">${esc(text)}</text>`;
+  }).join("\n  ")}
+  ${callouts.map(([badge, title, desc], idx) => {
+    const y = 194 + idx * 124;
+    const dl = wrapText(desc || "", 36, 2);
+    return `
+  <line x1="782" y1="${y}" x2="782" y2="${y + 92}" stroke="${idx === 0 ? ACCENT : "rgba(62,107,255,0.35)"}" stroke-width="2" />
+  <circle cx="782" cy="${y + 10}" r="4.5" fill="${ACCENT}" />
+  <rect x="802" y="${y}" width="175" height="21" rx="2" fill="rgba(62,107,255,0.12)" />
+  <text x="810" y="${y + 14}" font-family="${MONO}" font-size="10.5" font-weight="700" fill="#6B93FF">${esc(badge || "")}</text>
+  <text x="802" y="${y + 40}" font-family="${SANS}" font-size="16" font-weight="800" fill="#FFFFFF">${esc(title || "")}</text>
+  ${dl.map((line, li) => `<text x="802" y="${y + 62 + li * 18}" font-family="${SANS}" font-size="13" fill="#94A3B8">${esc(line)}</text>`).join("\n  ")}`;
+  }).join("")}`;
+      }
+
+      if (currentLayout === "io") {
+        const inLines = val("ioIn").split("\n").slice(0, 8);
+        const outLines = val("ioOut").split("\n").slice(0, 8);
+        body = `
+  <text x="72" y="136" font-family="${MONO}" font-size="12.5" font-weight="700" fill="${ACCENT}" letter-spacing="1.6">${esc(val("ioKicker"))}</text>
+  <text x="72" y="180" font-family="${SANS}" font-size="38" font-weight="800" fill="#F8FAFC" letter-spacing="-1">${esc(val("ioTitle"))}</text>
+  <text x="72" y="212" font-family="${SANS}" font-size="16" fill="#94A3B8">${esc(val("ioSub"))}</text>
+  <rect x="72" y="246" width="496" height="316" rx="10" fill="#0B132B" stroke="rgba(255,255,255,0.1)" />
+  <text x="100" y="282" font-family="${MONO}" font-size="12" font-weight="700" fill="#6B93FF" letter-spacing="1.2">INPUT</text>
+  <line x1="100" y1="296" x2="540" y2="296" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+  ${inLines.map((l, i) => `<text x="100" y="${332 + i * 28}" xml:space="preserve" font-family="${MONO}" font-size="14.5" fill="#E2E8F0">${esc(l)}</text>`).join("\n  ")}
+  <text x="600" y="408" text-anchor="middle" font-family="${MONO}" font-size="20" font-weight="700" fill="${ACCENT}">-&gt;</text>
+  <rect x="632" y="246" width="496" height="316" rx="10" fill="#0B132B" stroke="rgba(255,255,255,0.1)" />
+  <text x="660" y="282" font-family="${MONO}" font-size="12" font-weight="700" fill="#6B93FF" letter-spacing="1.2">OUTPUT</text>
+  <line x1="660" y1="296" x2="1100" y2="296" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+  ${outLines.map((l, i) => `<text x="660" y="${332 + i * 28}" xml:space="preserve" font-family="${MONO}" font-size="14.5" fill="#E2E8F0">${esc(l)}</text>`).join("\n  ")}`;
+      }
+
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">${header}${body}${footer}\n</svg>`;
+    }
+
+    function render() {
+      document.getElementById("preview").innerHTML = buildSvg();
+    }
+
+    function downloadSvg() {
+      const svg = buildSvg();
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.download = `anchorcctp-${currentLayout}-template.svg`;
+      a.href = url;
+      a.click();
+      URL.revokeObjectURL(url);
+      document.getElementById("status").textContent = `Exported anchorcctp-${currentLayout}-template.svg (ready for Figma/Illustrator)`;
+    }
+
+    function downloadPng(scale) {
+      const svg = buildSvg();
+      const canvas = document.createElement("canvas");
+      canvas.width = 1200 * scale;
+      canvas.height = 675 * scale;
+      const ctx = canvas.getContext("2d");
+      const img = new Image();
+      const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        const a = document.createElement("a");
+        a.download = `anchorcctp-${currentLayout}-template.png`;
+        a.href = canvas.toDataURL("image/png");
+        a.click();
+        document.getElementById("status").textContent = `Exported anchorcctp-${currentLayout}-template.png (${canvas.width}x${canvas.height})`;
+      };
+      img.src = url;
+    }
+
+    render();
+  </script>
+</body>
+</html>
