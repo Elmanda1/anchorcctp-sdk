@@ -5,6 +5,14 @@
   "outputDirectory": "apps/demo/dist",
   "framework": "vite",
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "anchorcctp.dev" }],
+      "destination": "https://www.anchorcctp.dev/:path*",
+      "permanent": true
+    }
+  ],
   "functions": {
     "api/receive/status.ts": { "maxDuration": 30 },
     "api/receive/settle.ts": { "maxDuration": 300 }
@@ -32,7 +40,7 @@
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://www.google-analytics.com; connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com https://horizon.stellar.org https://horizon-testnet.stellar.org https://mainnet.sorobanrpc.com https://soroban-testnet.stellar.org https://iris-api.circle.com https://iris-api-sandbox.circle.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+          "value": "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://www.google-analytics.com; connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com https://horizon.stellar.org https://horizon-testnet.stellar.org https://mainnet.sorobanrpc.com https://soroban-testnet.stellar.org https://iris-api.circle.com https://iris-api-sandbox.circle.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
         }
       ]
     },

@@ -23,16 +23,19 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
   useEffect(() => {
     if (!GA_ID) return;
 
+    // Queue events immediately. The gtag script loads after interaction or a
+    // five second fallback, so an event sent before load would otherwise drop.
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function gtag(...args: unknown[]) {
+      window.dataLayer?.push(args);
+    };
+    window.gtag('js', new Date());
+    window.gtag('config', GA_ID, { anonymize_ip: true });
+
     const loadGtag = () => {
       if (document.querySelector(`script[src*="googletagmanager.com/gtag/js?id=${GA_ID}"]`)) {
         return;
       }
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function gtag(...args: unknown[]) {
-        window.dataLayer?.push(args);
-      };
-      window.gtag('js', new Date());
-      window.gtag('config', GA_ID, { anonymize_ip: true });
 
       const script = document.createElement('script');
       script.async = true;

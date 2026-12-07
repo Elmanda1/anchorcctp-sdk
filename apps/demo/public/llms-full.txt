@@ -1,0 +1,89 @@
+# AnchorCCTP — full reference
+
+> AnchorCCTP is an open-source TypeScript SDK and CLI that lets Stellar anchors accept 1:1 cross-chain USDC deposits from 26+ Circle CCTP domains. It verifies Circle Iris attestations, converts 6-decimal USDC to 7-decimal Stellar Stroops with integer math, mints through a Soroban forwarder, and blocks replay with burn-hash idempotency.
+
+- Demo: https://www.anchorcctp.dev/
+- Docs: https://www.anchorcctp.dev/docs/
+- Source: https://github.com/Elmanda1/anchorcctp-sdk
+- License: MIT
+
+## Packages
+
+| Package | Version | Purpose |
+| --- | --- | --- |
+| `@anchor-cctp/core-sdk` | 1.0.1 | Attestation polling, decimal scaling, forwarder calls, replay store |
+| `@anchor-cctp/cli` | 1.0.2 | `anchor-cctp` terminal commands for init, verify, listen, domains |
+
+```bash
+npm install @anchor-cctp/core-sdk
+npm install -g @anchor-cctp/cli
+```
+
+## Core SDK usage
+
+```ts
+import { createAnchorCCTP } from '@anchor-cctp/core-sdk';
+
+const cctp = createAnchorCCTP({
+  attestationBaseUrl: 'https://iris-api.circle.com',
+  pollIntervalMs: 2000,
+  maxRetries: 60,
+  dustCollectorAddress: process.env.ANCHOR_DUST_COLLECTOR!,
+  trustline: { allowCreation: true, spendCapXlm: 2 },
+  signer: async (xdr: string) => signWithKms(xdr),
+  replayStore: myPersistentStore,
+});
+```
+
+- `attestationBaseUrl`: Circle Iris base URL. Use the sandbox URL on testnet and the production URL on mainnet.
+- `pollIntervalMs` and `maxRetries`: start of backoff and the hard stop for Iris polling.
+- `dustCollectorAddress`: `G...` account that receives the sub-Stroop remainder.
+- `trustline`: `allowCreation: false` is the safe default. Enable it only with an explicit `spendCapXlm`.
+- `signer`: caller-supplied callback that receives XDR and returns signed XDR. Keys never enter the SDK.
+- `replayStore`: persistent adapter in production; the in-memory store is for tests.
+
+Errors are typed. `TrustlineMissingError` means fund or create the trustline first. `AttestationTimeoutError` means the burn has not finalized or the hash is wrong.
+
+## CLI
+
+```bash
+npx @anchor-cctp/cli <subcommand> [options]
+# or, after a global install
+anchor-cctp <subcommand> [options]
+```
+
+| Command | Purpose |
+| --- | --- |
+| `init` | Generate or update the anchor `stellar.toml` with forwarder and CCTP fields |
+| `verify` | Check attestation state for a burn transaction |
+| `listen` | Stream incoming CCTP transfers as newline-delimited JSON |
+| `domains` | Print the supported Circle CCTP domain table |
+
+Output contract:
+
+- stdout is valid JSON; `listen` emits newline-delimited JSON.
+- stderr carries human diagnostics and progress.
+- Failures exit non-zero with `{ error, code, remediation }`.
+
+## Settlement flow
+
+1. The sender calls `depositForBurn` on the source chain with destination domain **27** (Stellar).
+2. AnchorCCTP polls the Circle Iris API for the attestation and verifies the ECDSA signature.
+3. The Soroban forwarder submits the proof and mints native Stellar USDC.
+4. The burn hash is recorded in the replay store before any credit, so a repeated transfer is a no-op.
+5. Decimal scaling is exact: 6-decimal USDC amounts become 7-decimal Stroops with integer math.
+
+Trustline creation is opt-in and capped at 2 XLM. The demo catalog and SDK verification both run against the same domain registry.
+
+## Supported domains
+
+Production Circle CCTP domains, including Ethereum (0), Avalanche (1), OP Mainnet (2), Arbitrum (3), Solana (5), Base (6), Polygon (7), and Stellar (27). The full ID table lives at https://www.anchorcctp.dev/docs/domains/table.
+
+## Reading order for agents
+
+- https://www.anchorcctp.dev/docs/overview/what
+- https://www.anchorcctp.dev/docs/install/packages
+- https://www.anchorcctp.dev/docs/core/install-usage
+- https://www.anchorcctp.dev/docs/cli/overview
+- https://www.anchorcctp.dev/docs/domains/table
+- https://www.anchorcctp.dev/docs/security/overview

@@ -3,29 +3,56 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/assets/img/final.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preload" as="image" href="/assets/img/final.svg" fetchpriority="high" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/plus-jakarta-sans-latin.woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/jetbrains-mono-latin.woff2"
+      crossorigin
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070C18" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <title>AnchorCCTP: Cross-Chain USDC Settlement for Stellar</title>
     <link rel="canonical" href="https://www.anchorcctp.dev/" />
     <meta
       name="description"
-      content="AnchorCCTP is an open-source TypeScript SDK for Stellar anchors to settle 1:1 USDC deposits from 26+ Circle CCTP domains on Soroban with lossless Stroop math."
+      content="AnchorCCTP is an open-source TypeScript SDK for Stellar anchors to settle 1:1 USDC deposits from 26+ Circle CCTP domains on Soroban. Iris-verified."
     />
     <meta property="og:site_name" content="AnchorCCTP" />
     <meta property="og:url" content="https://www.anchorcctp.dev/" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:title" content="AnchorCCTP: Cross-Chain USDC Settlement for Stellar" />
     <meta
       property="og:description"
       content="Accept 1:1 USDC deposits from 26+ Circle CCTP domains on Stellar via Circle Iris attestation and Soroban forwarder contracts."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://www.anchorcctp.dev/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="AnchorCCTP — cross-chain USDC settlement for Stellar anchors"
+    />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="AnchorCCTP: Cross-Chain USDC Settlement for Stellar" />
     <meta
       name="twitter:description"
       content="Accept 1:1 USDC deposits from 26+ Circle CCTP domains on Stellar via Circle Iris attestation and Soroban forwarder contracts."
+    />
+    <meta name="twitter:image" content="https://www.anchorcctp.dev/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="AnchorCCTP — cross-chain USDC settlement for Stellar anchors"
     />
     <script type="application/ld+json">
       {
@@ -36,10 +63,47 @@
             "@id": "https://www.anchorcctp.dev/#organization",
             "name": "AnchorCCTP",
             "url": "https://www.anchorcctp.dev/",
+            "description": "Open-source TypeScript SDK and CLI that let Stellar anchors accept cross-chain USDC deposits through Circle CCTP.",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://www.anchorcctp.dev/assets/img/final.svg",
+              "width": 826,
+              "height": 1096
+            },
             "email": "support@anchorcctp.dev",
             "sameAs": [
               "https://github.com/Elmanda1/anchorcctp-sdk"
             ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://www.anchorcctp.dev/#website",
+            "url": "https://www.anchorcctp.dev/",
+            "name": "AnchorCCTP",
+            "inLanguage": "en",
+            "description": "Cross-chain USDC settlement for Stellar anchors, powered by Circle CCTP and Soroban.",
+            "publisher": {
+              "@id": "https://www.anchorcctp.dev/#organization"
+            }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://www.anchorcctp.dev/#webpage",
+            "url": "https://www.anchorcctp.dev/",
+            "name": "AnchorCCTP: Cross-Chain USDC Settlement for Stellar",
+            "isPartOf": {
+              "@id": "https://www.anchorcctp.dev/#website"
+            },
+            "about": {
+              "@id": "https://www.anchorcctp.dev/#software"
+            },
+            "primaryImageOfPage": {
+              "@type": "ImageObject",
+              "url": "https://www.anchorcctp.dev/og-image.png",
+              "width": 1200,
+              "height": 630
+            },
+            "inLanguage": "en"
           },
           {
             "@type": "SoftwareApplication",
@@ -48,6 +112,16 @@
             "url": "https://www.anchorcctp.dev/",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Cross-platform",
+            "softwareVersion": "1.0.1",
+            "programmingLanguage": "TypeScript",
+            "codeRepository": "https://github.com/Elmanda1/anchorcctp-sdk",
+            "license": "https://opensource.org/licenses/MIT",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
             "publisher": {
               "@id": "https://www.anchorcctp.dev/#organization"
             },
@@ -55,6 +129,8 @@
           },
           {
             "@type": "FAQPage",
+            "@id": "https://www.anchorcctp.dev/#faq",
+            "inLanguage": "en",
             "mainEntity": [
               {
                 "@type": "Question",
@@ -102,7 +178,7 @@
       }
     </script>
   </head>
-  <body>
+  <body style="background-color:#070C18;color:#f8fafc;margin:0;">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

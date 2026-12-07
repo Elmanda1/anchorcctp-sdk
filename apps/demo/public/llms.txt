@@ -19,4 +19,6 @@ AnchorCCTP verifies Circle Iris attestations, scales 6-decimal EVM/SVM USDC amou
 
 ## Optional
 
+- [Full SDK reference](https://www.anchorcctp.dev/llms-full.txt): Install, `receive()` config, CLI commands, and the safety rules in one Markdown file.
+- [Documentation sitemap](https://www.anchorcctp.dev/docs/sitemap.xml): Every docs page URL.
 - [GitHub Repository](https://github.com/Elmanda1/anchorcctp-sdk): MIT-licensed source code, CLI, and security documentation.

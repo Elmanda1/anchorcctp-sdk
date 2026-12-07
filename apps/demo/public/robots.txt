@@ -14,5 +14,15 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
+User-agent: GPTBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: CCBot
+Allow: /
+
 Sitemap: https://www.anchorcctp.dev/sitemap.xml
+Sitemap: https://www.anchorcctp.dev/docs/sitemap.xml
 Host: https://www.anchorcctp.dev
