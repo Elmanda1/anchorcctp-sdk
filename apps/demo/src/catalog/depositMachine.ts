@@ -351,8 +351,13 @@ export async function postReceiveIntent(
     body: JSON.stringify(params),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    const msg = (body as any)?.error?.remediation ?? `Server returned ${res.status}`;
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: { remediation?: unknown };
+    };
+    const msg =
+      typeof body.error?.remediation === 'string'
+        ? body.error.remediation
+        : `Server returned ${res.status}`;
     throw new Error(msg);
   }
 }

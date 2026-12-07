@@ -16,12 +16,14 @@
     "build:core": "npm run build --workspace=@anchor-cctp/core-sdk",
     "build:cli": "npm run build --workspace=@anchor-cctp/cli",
     "build": "npm run build --workspaces",
-    "test": "jest --coverage",
-    "typecheck": "tsc --build && tsc -p tsconfig.scripts.json --noEmit",
+    "clean:buildinfo": "node -e \"const fs=require('fs');for(const f of ['packages/core/tsconfig.tsbuildinfo','packages/cli/tsconfig.tsbuildinfo'])fs.rmSync(f,{force:true})\"",
+    "pretest": "npm run clean:buildinfo && npm run build:core && npm run build:cli",
+    "test": "npm run test --workspace=@anchor-cctp/core-sdk && npm run test --workspace=@anchor-cctp/cli",
+    "typecheck": "tsc --build && tsc -p tsconfig.scripts.json --noEmit && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json",
     "testnet:receive": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-receive.ts",
     "testnet:auto": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-auto.ts",
     "testnet:deploy": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-deploy.ts",
-    "lint": "eslint packages/core/src packages/cli/src"
+    "lint": "eslint packages/core/src packages/cli/src packages/core/test packages/cli/test && npm run lint --workspace=@anchor-cctp/demo"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
@@ -31,6 +33,13 @@
     "ts-jest": "^29.2.5",
     "typescript": "^5.7.3",
     "typescript-eslint": "8.70.0"
+  },
+  "overrides": {
+    "axios": "1.22.0",
+    "follow-redirects": "1.16.3",
+    "toml": "5.0.1",
+    "ws": "8.23.1",
+    "zod": "4.6.7"
   },
   "keywords": [
     "stellar",

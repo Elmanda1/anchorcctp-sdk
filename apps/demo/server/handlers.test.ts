@@ -1193,7 +1193,7 @@ describe('MemoryIntentStore', () => {
   });
 
   it('round-trips put/get/find and the legacy record/has binding', async () => {
-    let t = BASE;
+    const t = BASE;
     const store = new MemoryIntentStore({ now: () => t });
     await store.put(draft());
     expect(await store.get('int_1', HASH)).toMatchObject({ intentId: 'int_1' });

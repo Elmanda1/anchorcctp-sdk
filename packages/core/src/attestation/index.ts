@@ -135,14 +135,12 @@ export class AttestationClient {
     return this.isWellFormedAttestation(m, s);
   }
 
-
   /** 4xx retrying cannot fix, except 404 (not indexed yet). */
   private classify(res: Response): 'retry' | 'terminal' {
     if (res.status === 404 || res.status === 408 || res.status === 425) return 'retry';
     if (res.status >= 500) return 'retry'; // deliberate divergence: cctp-go is stricter
     return 'terminal';
   }
-
   /**
    * Polls Circle Iris Attestation API until status is complete or retries expire.
    */

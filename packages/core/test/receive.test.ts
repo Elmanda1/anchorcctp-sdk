@@ -3,18 +3,14 @@ import * as forwarderMod from '../src/forwarder/index.js';
 import type { SorobanTransport } from '../src/forwarder/index.js';
 import { resolveDustCollector, normalizeBurnTxHash } from '../src/receive.js';
 import {
-  ReplayTransferError,
-  InvalidDomainError,
   InvalidAmountError,
-  AnchorCCTPError,
   AttestationVerificationError,
   MintFailedError,
-  TrustlineCreationError,
   InvalidBurnHashError,
   InvalidConfigError,
   InvalidAddressError,
 } from '../src/errors/index.js';
-import { SettlementRecord } from '../src/replay/index.js';
+import { ReplayStore, SettlementRecord } from '../src/replay/index.js';
 import { Networks, StrKey } from '@stellar/stellar-sdk';
 
 /**
@@ -91,8 +87,9 @@ describe('receive() Orchestration Engine', () => {
   }
 
   function makeSdk(over: any = {}) {
-    return createAnchorCCTP({ network: 'testnet', 
-      signer: async (x) => 'SIGNED_TX_123',
+    return createAnchorCCTP({
+      network: 'testnet',
+      signer: async () => 'SIGNED_TX_123',
       dustCollectorAddress: validDestination,
       sponsorAccount: validSponsor,
       sorobanTransport: fakeTransport(),
@@ -217,11 +214,11 @@ describe('receive() Orchestration Engine', () => {
     await expect(
       sdk.receive({
         sourceDomain: 0,
-        burnTxHash: H('unverified'),
+        burnTxHash: H('cafe0015'),
         destinationAddress: validDestination,
         amount: 1000000n,
       })
-    ).rejects.toThrow(AnchorCCTPError);
+    ).rejects.toThrow(AttestationVerificationError);
   });
 
   it('rejects invalid attestation shape with AttestationVerificationError', async () => {
@@ -264,8 +261,8 @@ describe('receive() Orchestration Engine', () => {
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
       fetchImpl: okFetch as any,
       pollIntervalMs: 1,
-      logger: (msg) => logs.push(msg),
-      signer: async (xdr) => 'SIGNED_REAL',
+      logger: (msg: string) => logs.push(msg),
+      signer: async () => 'SIGNED_REAL',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -431,7 +428,7 @@ describe('receive() Orchestration Engine', () => {
     const spy = jest.spyOn(forwarderMod, 'submitMint');
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      signer: async (x) => 'SIGNED_SEQ_TX',
+      signer: async () => 'SIGNED_SEQ_TX',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -462,7 +459,7 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      signer: async (x) => 'SIGNED_TX',
+      signer: async () => 'SIGNED_TX',
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
         attestation: async () => ({
@@ -489,8 +486,9 @@ describe('receive() Orchestration Engine', () => {
 
   it('B5: uses config trustlineProvider instead of _test when present', async () => {
     const seen: string[] = [];
-    const sdk = createAnchorCCTP({ network: 'testnet', 
-      signer: async (x) => 'SIGNED_TX_123',
+    const sdk = createAnchorCCTP({
+      network: 'testnet',
+      signer: async () => 'SIGNED_TX_123',
       dustCollectorAddress: validDestination,
       sponsorAccount: validSponsor,
       sorobanTransport: fakeTransport(),
@@ -531,8 +529,9 @@ describe('receive() Orchestration Engine', () => {
   it('B5: createTrustline resolves from config provider, not the signer', async () => {
     const created: string[] = [];
     const signedBySigner: string[] = [];
-    const sdk = createAnchorCCTP({ network: 'testnet', 
-      signer: async (xdr) => {
+    const sdk = createAnchorCCTP({
+      network: 'testnet',
+      signer: async (xdr: string) => {
         signedBySigner.push(xdr);
         return 'SIGNED_TX_123';
       },
@@ -583,7 +582,7 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      signer: async (x) => 'SIGNED_NORM',
+      signer: async () => 'SIGNED_NORM',
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
@@ -623,7 +622,7 @@ describe('receive() Orchestration Engine', () => {
     const amount = 1000000n;
     const sdk = createAnchorCCTP({ network: 'testnet', 
       sorobanTransport: fakeTransport(),
-      signer: async (x) => 'SIGNED_SEQ',
+      signer: async () => 'SIGNED_SEQ',
       _test: {
         attestation: async () => ({
           status: 'complete',
@@ -673,7 +672,6 @@ describe('receive() Orchestration Engine', () => {
   });
 
   it('C4: onSettled never fires when submitMint fails + replay not marked', async () => {
-    const { ReplayStore } = require('../src/replay/index.js');
     const replayStore = new ReplayStore();
     const amount = 1000000n;
     const settled: unknown[] = [];
@@ -711,7 +709,6 @@ describe('receive() Orchestration Engine', () => {
   it('C5: pre-marked submitted record → ReplayTransferError, submitMint never called', async () => {
     const burnHash = H('c5cafe01');
     const amount = 1000000n;
-    const { ReplayStore } = require('../src/replay/index.js');
     const replayStore = new ReplayStore();
     const submittedRecord: SettlementRecord = {
       burnTxHash: burnHash,
@@ -755,7 +752,6 @@ describe('receive() Orchestration Engine', () => {
   it('C5: markProcessed writes status submitted then settled', async () => {
     const burnHash = H('c5cafe02');
     const amount = 1000000n;
-    const { ReplayStore } = require('../src/replay/index.js');
     const replayStore = new ReplayStore();
     const marks: string[] = [];
     const origMark = replayStore.markProcessed.bind(replayStore);

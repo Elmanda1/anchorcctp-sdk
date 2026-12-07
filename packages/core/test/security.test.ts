@@ -1,10 +1,5 @@
 import { createAnchorCCTP } from '../src/config.js';
-import {
-  ReplayTransferError,
-  InvalidDomainError,
-  InvalidAmountError,
-  AnchorCCTPError,
-} from '../src/errors/index.js';
+import { AttestationVerificationError } from '../src/errors/index.js';
 import { createLogger } from '../src/logger/index.js';
 import type { SorobanTransport } from '../src/forwarder/index.js';
 import { StrKey } from '@stellar/stellar-sdk';
@@ -150,8 +145,9 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
         sourceDomain: 0,
         burnTxHash: H('cafe0014'),
         destinationAddress: sampleStellarAddress,
+        amount: 1000000n,
       })
-    ).rejects.toThrow(AnchorCCTPError);
+    ).rejects.toThrow(AttestationVerificationError);
 
     expect(settledEvents.length).toBe(0);
   });

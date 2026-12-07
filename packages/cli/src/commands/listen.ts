@@ -113,7 +113,7 @@ export async function runListenCommand(args: string[]): Promise<number> {
 
   if (options.simulate) {
     // Emit simulated NDJSON stream
-    const sourceDomainMeta = CCTP_DOMAINS[0] || { domainId: 0, chain: 'ethereum', name: 'Ethereum' };
+    const sourceDomainMeta = CCTP_DOMAINS[0];
     const now = new Date().toISOString();
 
     const event1 = {
@@ -161,7 +161,7 @@ export async function runListenCommand(args: string[]): Promise<number> {
     }
   }
 
-  // Live Horizon poll stub (full streaming deferred to week3)
+  // Live mode: one Horizon poll, capped by --limit.
   const horizon = (options.horizonUrl || process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org').replace(/\/+$/, '');
   try {
     const res = await fetch(`${horizon}/accounts/${stellarAddress}/effects?order=desc&limit=${Math.min(maxEvents - count, 10)}`);

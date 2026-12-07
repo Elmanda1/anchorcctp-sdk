@@ -5,7 +5,6 @@ import {
   EVM_TESTNET_MESSENGER,
   BASE_SEPOLIA_USDC,
   STELLAR_DOMAIN,
-  TESTNET_CHAIN_IDS,
   BurnError,
 } from '../src/evm/burn.js';
 import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../src/evm/hook.js';
@@ -131,19 +130,19 @@ describe('planBurn', () => {
 
   test('rejects zero burnToken address with BurnError INVALID_BURN_AMOUNT', () => {
     expect(() =>
-      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: '0x' + '00'.repeat(20) }),
+      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: ('0x' + '00'.repeat(20)) as `0x${string}` }),
     ).toThrow(BurnError);
     expect(() =>
-      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: '0x' + '00'.repeat(20) }),
+      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: ('0x' + '00'.repeat(20)) as `0x${string}` }),
     ).toThrow(expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' }));
   });
 
   test('rejects zero messenger address with BurnError INVALID_BURN_AMOUNT', () => {
     expect(() =>
-      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, messenger: '0x' + '00'.repeat(20) }),
+      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, messenger: ('0x' + '00'.repeat(20)) as `0x${string}` }),
     ).toThrow(BurnError);
     expect(() =>
-      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, messenger: '0x' + '00'.repeat(20) }),
+      planBurn({ amount: 1000n, stellarDestination: DEST, forwarderContractId: FWD, messenger: ('0x' + '00'.repeat(20)) as `0x${string}` }),
     ).toThrow(expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' }));
   });
 });

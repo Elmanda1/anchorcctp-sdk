@@ -52,7 +52,6 @@ export interface AnchorCCTPConfig {
   _test?: Record<string, unknown>;
 }
 
-
 export interface AnchorCCTP {
   receive(params: ReceiveParams): Promise<ReceiveResult>;
   on<K extends EventKey>(event: K, handler: EventHandler<K>): this;
@@ -102,7 +101,6 @@ export function createAnchorCCTP(config: AnchorCCTPConfig): AnchorCCTP {
     timeoutMs: config.attestationTimeoutMs,
     logger,
   });
-
 
   const replayStore = config.replayStore || new ReplayStore();
   const emitter: AnchorCCTPEventEmitter = createEventEmitter(logger.warn.bind(logger));

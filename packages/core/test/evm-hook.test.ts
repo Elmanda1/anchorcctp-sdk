@@ -58,7 +58,6 @@ describe('buildCctpForwarderHookData', () => {
     const fakeMint = '0x' + '01'.repeat(32) as `0x${string}`;
     const fakeCaller = '0x' + '01'.repeat(32) as `0x${string}`;
     const burnToken = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as `0x${string}`;
-    const messenger = '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA' as `0x${string}`;
 
     const calldata = encodeFunctionData({
       abi: MESSENGER_ABI,

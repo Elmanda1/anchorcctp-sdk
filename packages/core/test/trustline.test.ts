@@ -1,6 +1,6 @@
 import { ensureTrustline, buildChangeTrustXdr, TESTNET_USDC_ISSUER, isClassicAccount } from '../src/trustline/index.js';
 import { TrustlineMissingError, TrustlineCreationError } from '../src/errors/index.js';
-import { TransactionBuilder, StrKey } from '@stellar/stellar-sdk';
+import { Networks, TransactionBuilder, StrKey } from '@stellar/stellar-sdk';
 
 describe('Trustline Inspection & Management', () => {
   const sampleDestination = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -147,6 +147,8 @@ describe('Trustline Inspection & Management', () => {
       createTrustline: async (x) => { capturedXdr = x; return '0xt'; },
     });
     expect(r.created).toBe(true);
+    const parsedXdr = TransactionBuilder.fromXDR(capturedXdr, Networks.TESTNET);
+    expect(parsedXdr.networkPassphrase).toBe(Networks.TESTNET);
     // clampedReserve=0.5, spendCap=1 → 0.5 <= 1 → passes
   });
 

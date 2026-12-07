@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, readFileSync, unlinkSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, unlinkSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
@@ -448,7 +448,6 @@ describe('N9: single-process lock file guard', () => {
     writeFileSync(lockPath, '12345');
     // Simulate stale: backdate mtime by 6 minutes
     const staleTime = Date.now() - 6 * 60 * 1000;
-    const { utimesSync } = require('node:fs');
     utimesSync(lockPath, new Date(staleTime), new Date(staleTime));
     // Verify stale detection
     const st = statSync(lockPath);

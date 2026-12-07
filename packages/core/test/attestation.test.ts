@@ -261,7 +261,7 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
 
   it('pollAttestationByTx hits /v2/messages/{domain}?transactionHash= on sandbox and returns message+attestation', async () => {
     let capturedUrl = '';
-    const okFetch = async (url: any) =>
+    const okFetch = async () =>
       ({
         ok: true,
         status: 200,
@@ -275,9 +275,9 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
           ],
         }),
       } as unknown as Response);
-    const wrappedFetch = async (url: any, init?: any) => {
+    const wrappedFetch = async (url: any) => {
       capturedUrl = String(url);
-      return okFetch(url);
+      return okFetch();
     };
     const client = new AttestationClient({
       baseUrl: 'https://iris-api-sandbox.circle.com',

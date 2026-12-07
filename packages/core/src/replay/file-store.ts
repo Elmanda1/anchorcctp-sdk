@@ -1,8 +1,13 @@
 import type { IReplayStoreAdapter, SettlementRecord } from './index.js';
+import { ReplayStoreError } from '../errors/index.js';
 import { settlementRecordReplacer, settlementRecordReviver } from './settlement-json.js';
 
 function normalizeKey(h: string): string {
   return '0x' + h.trim().slice(2).toLowerCase();
+}
+
+function describe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /**
@@ -13,17 +18,51 @@ export class FileReplayStore implements IReplayStoreAdapter {
   constructor(private readonly path: string) {}
 
   private read(): Record<string, SettlementRecord> {
+    // ponytail: lazy Node fs via getBuiltinModule — no import-time Node dependency
+    const proc = (globalThis as { process?: unknown }).process as
+      | {
+          getBuiltinModule?: (m: string) => unknown;
+        }
+      | undefined;
+    const fs = proc?.getBuiltinModule?.('node:fs') as
+      | { readFileSync(p: string, e: string): string; existsSync?(p: string): boolean }
+      | undefined;
+    if (!fs) {
+      throw new ReplayStoreError(this.path, 'Node.js filesystem unavailable');
+    }
+
+    let raw: string;
     try {
-      // ponytail: lazy Node fs via getBuiltinModule — browser safe
-      const proc = (globalThis as { process?: unknown }).process as
-        | { getBuiltinModule?: (m: string) => { readFileSync(p: string, e: string): string } }
-        | undefined;
-      const fs = proc?.getBuiltinModule?.('node:fs');
-      if (!fs) return {};
+      raw = fs.readFileSync(this.path, 'utf8');
+    } catch (err: unknown) {
+      if ((err as { code?: unknown }).code === 'ENOENT') {
+        // A missing file in an existing directory is a fresh store. A missing
+        // parent means writes will fail after a mint, so fail closed before it.
+        const pathMod = proc?.getBuiltinModule?.('node:path') as
+          | { dirname(p: string): string }
+          | undefined;
+        const parent = pathMod?.dirname(this.path);
+        if (parent !== undefined && typeof fs.existsSync === 'function' && fs.existsSync(parent)) {
+          return {};
+        }
+        throw new ReplayStoreError(
+          this.path,
+          parent === undefined ? 'cannot resolve parent directory' : 'parent directory does not exist'
+        );
+      }
+      throw new ReplayStoreError(this.path, describe(err));
+    }
+
+    try {
       // Bigint-safe read (F1): `amount`/`dust` come back as bigints, not strings.
-      return JSON.parse(fs.readFileSync(this.path, 'utf8'), settlementRecordReviver);
-    } catch {
-      return {};
+      const parsed: unknown = JSON.parse(raw, settlementRecordReviver);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new ReplayStoreError(this.path, 'expected a JSON object');
+      }
+      return parsed as Record<string, SettlementRecord>;
+    } catch (err: unknown) {
+      if (err instanceof ReplayStoreError) throw err;
+      throw new ReplayStoreError(this.path, `corrupt JSON (${describe(err)})`);
     }
   }
 

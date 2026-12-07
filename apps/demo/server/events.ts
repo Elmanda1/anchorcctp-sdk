@@ -440,7 +440,7 @@ export async function collectSseReal(
   params: ValidatedParams,
   deps: CollectRealDeps,
 ): Promise<SseEvent[]> {
-  const { store, clientFactory } = deps;
+  const { store } = deps;
 
   // Replay check first — short-circuit, no receive call
   if (await store.isProcessed(params.burnTxHash)) {

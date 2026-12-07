@@ -18,11 +18,6 @@ describe('AnchorCCTP Configuration & Factory', () => {
       signer: async (x) => x,
     });
 
-    let receivedCount = 0;
-    sdk.on('onReceiving', () => {
-      receivedCount++;
-    });
-
     // Test that on/once/off return sdk instance for chaining
     expect(sdk.on('onError', () => {})).toBe(sdk);
     expect(sdk.once('onError', () => {})).toBe(sdk);

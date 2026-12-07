@@ -67,4 +67,3 @@ export function assertSupportedDomain(domainId: number): DomainMeta {
 export function getDomainMeta(domainId: number): DomainMeta {
   return assertSupportedDomain(domainId);
 }
-

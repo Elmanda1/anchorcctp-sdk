@@ -113,7 +113,8 @@ describe('createSorobanTransport', () => {
 
     // Parsed under PUBLIC → a testnet-encoded XDR would be re-encoded as PUBLIC and
     // rejected by the network instead of silently riding the testnet default.
-    const parsed = server.sendTransaction.mock.calls[0][0] as { networkPassphrase: string };
+    const calls = server.sendTransaction.mock.calls as unknown as unknown[][];
+    const parsed = calls[0][0] as { networkPassphrase: string };
     expect(parsed.networkPassphrase).toBe(Networks.PUBLIC);
   });
 });
