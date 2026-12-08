@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
-import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk';
+import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk/domains';
 import {
   ArrowRight,
   CheckCircle,

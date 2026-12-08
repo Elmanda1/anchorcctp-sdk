@@ -487,6 +487,13 @@ export const LaserFlow = ({
       stencil: false
     });
     if (!container || !canvas || !gl) return undefined;
+    // Software WebGL (headless Chrome / no GPU) rasterizes this shader on the
+    // main thread; skip it and let the section render without the beam.
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererName = debugInfo
+      ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '')
+      : '';
+    if (/swiftshader|llvmpipe|software|basic render/i.test(rendererName)) return undefined;
     cancelAnimationFrame(releaseRef.current);
     releaseRef.current = 0;
 

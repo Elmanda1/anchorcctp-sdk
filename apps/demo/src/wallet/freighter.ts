@@ -1,5 +1,5 @@
 import * as freighter from '@stellar/freighter-api';
-import { StrKey } from '@stellar/stellar-sdk';
+import { isValidEd25519PublicKey } from '../lib/strkey.js';
 import { loadNetworkConfig } from '../config/network.js';
 
 export interface WalletState {
@@ -229,7 +229,7 @@ export async function checkNetworkMatch(expectedPassphrase: string): Promise<voi
 
 /** Fetch account balances from Horizon using configured URL. Validates address first. */
 export async function fetchBalances(address: string): Promise<Array<{ asset_type: string; balance: string }>> {
-  if (!StrKey.isValidEd25519PublicKey(address.trim())) throw new Error('Invalid address');
+  if (!isValidEd25519PublicKey(address.trim())) throw new Error('Invalid address');
   const { horizonUrl } = loadNetworkConfig();
   return getAccountBalances(address.trim(), horizonUrl);
 }

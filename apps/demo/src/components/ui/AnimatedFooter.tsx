@@ -63,6 +63,8 @@ export function AnimatedFooter({ onNavigate }: AnimatedFooterProps) {
                 src="/assets/img/final.svg"
                 alt=""
                 aria-hidden="true"
+                width={30}
+                height={40}
                 className="h-10 w-auto drop-shadow-[0_0_18px_rgba(62,107,255,0.45)]"
               />
               <span className="text-lg font-black tracking-tight text-white">AnchorCCTP</span>

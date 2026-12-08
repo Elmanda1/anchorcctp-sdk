@@ -1,4 +1,4 @@
-import { StrKey } from '@stellar/stellar-sdk';
+import { isValidContract, isValidEd25519PublicKey } from '../lib/strkey.js';
 
 export interface NetworkConfig {
   network: 'testnet' | 'mainnet';
@@ -11,7 +11,7 @@ const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const MAINNET_PASSPHRASE = 'Public Global Stellar Network ; September 2015';
 
 function isContractId(v: string): boolean {
-  return StrKey.isValidContract(v);
+  return isValidContract(v);
 }
 
 function fail(why: string): never { throw new Error(`NETWORK_CONFIG ${why}`); }
@@ -42,7 +42,7 @@ export function loadNetworkConfig(env: Record<string, string | undefined> = reso
   if (!sorobanRpcUrl) fail('sorobanRpcUrl missing');
   if (!/^https:\/\//.test(sorobanRpcUrl)) fail('sorobanRpcUrl must be https');
   const usdcIssuer = env.VITE_USDC_ISSUER ?? '';
-  if (!StrKey.isValidEd25519PublicKey(usdcIssuer)) fail(`usdcIssuer must be G..., got "${usdcIssuer}"`);
+  if (!isValidEd25519PublicKey(usdcIssuer)) fail(`usdcIssuer must be G..., got "${usdcIssuer}"`);
   const forwarderContractId = env.VITE_FORWARDER_CONTRACT_ID ?? '';
   if (!isContractId(forwarderContractId)) fail(`forwarderContractId must be C..., got "${forwarderContractId}"`);
   const attestationUrl = env.VITE_ATTESTATION_URL ?? '';

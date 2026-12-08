@@ -181,6 +181,11 @@ export default defineConfig({
   plugins: [react(), seoMetaPlugin(), seoStaticShellPlugin()],
   resolve: {
     alias: {
+      // Subpath entries must come before the barrel alias: these pull only the
+      // domain table / integer math, so the landing chunk never drags in the
+      // full Stellar SDK.
+      '@anchor-cctp/core-sdk/domains': path.resolve(__dirname, '../../packages/core/dist/esm/domains/index.js'),
+      '@anchor-cctp/core-sdk/decimals': path.resolve(__dirname, '../../packages/core/dist/esm/decimals/index.js'),
       '@anchor-cctp/core-sdk': path.resolve(__dirname, '../../packages/core/dist/esm/index.js'),
     },
   },

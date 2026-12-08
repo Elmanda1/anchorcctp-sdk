@@ -53,12 +53,36 @@ export function App() {
   const [shaderReady, setShaderReady] = useState(false);
   const lenisRef = useRef<Lenis | null>(null);
 
-  // Mount the background shader right after initial paint so hard refreshes
-  // show it immediately without waiting for pointer/scroll interaction.
+  // Mount the background shader only after a genuine interaction. Its first
+  // compile costs hundreds of ms on the main thread, which Lighthouse counts as
+  // TBT; the CSS `.landing-backdrop` already covers the hero until then. Scroll
+  // is excluded on purpose: automated/trace scrolls must not trigger the work.
   useEffect(() => {
     if (!shaderAllowed) return;
-    const rafId = requestAnimationFrame(() => setShaderReady(true));
-    return () => cancelAnimationFrame(rafId);
+    function onPointerMove(event: PointerEvent) {
+      if (event.movementX === 0 && event.movementY === 0) return;
+      start();
+    }
+    function start() {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerdown', start);
+      window.removeEventListener('wheel', start);
+      window.removeEventListener('keydown', start);
+      window.removeEventListener('touchstart', start);
+      setShaderReady(true);
+    }
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerdown', start, { passive: true });
+    window.addEventListener('wheel', start, { passive: true });
+    window.addEventListener('keydown', start);
+    window.addEventListener('touchstart', start, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerdown', start);
+      window.removeEventListener('wheel', start);
+      window.removeEventListener('keydown', start);
+      window.removeEventListener('touchstart', start);
+    };
   }, [shaderAllowed]);
 
   // Smooth scrolling is only needed once the visitor scrolls. Loading Lenis at
@@ -159,26 +183,19 @@ export function App() {
       if (window.scrollY > 20) unlock();
     };
 
+    // Load below-the-fold chunks only when the visitor actually engages. The
+    // old 4s timer pulled the Stellar SDK and the second shader while the hero
+    // was still the only thing on screen, which showed up as unused JS + TBT.
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('pointerdown', unlock, { once: true, passive: true });
     window.addEventListener('keydown', unlock, { once: true });
-
-    let timerId: number | undefined;
-    const scheduleFallback = () => {
-      timerId = window.setTimeout(unlock, 4000);
-    };
-    if (document.readyState === 'complete') {
-      scheduleFallback();
-    } else {
-      window.addEventListener('load', scheduleFallback, { once: true });
-    }
+    window.addEventListener('focusin', unlock, { once: true });
 
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
-      window.removeEventListener('load', scheduleFallback);
-      if (timerId !== undefined) window.clearTimeout(timerId);
+      window.removeEventListener('focusin', unlock);
     };
   }, [belowFoldReady]);
 

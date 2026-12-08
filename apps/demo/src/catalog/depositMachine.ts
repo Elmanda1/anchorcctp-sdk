@@ -1,4 +1,4 @@
-import { MAX_CCTP_AMOUNT } from '@anchor-cctp/core-sdk';
+import { MAX_CCTP_AMOUNT } from '@anchor-cctp/core-sdk/decimals';
 
 /** CCTP transfer mode. Fast = `minFinalityThreshold` 1000, Standard = 2000. */
 export type TransferMode = 'fast' | 'standard';

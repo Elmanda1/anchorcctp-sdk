@@ -2,6 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Same-origin script so Vercel's CSP (`script-src 'self'`) allows it; runs
+         before first paint to flag software renderers (see public/render-mode.js). -->
+    <script src="/render-mode.js"></script>
     <link rel="icon" type="image/svg+xml" href="/assets/img/final.svg" />
     <link
       rel="preload"

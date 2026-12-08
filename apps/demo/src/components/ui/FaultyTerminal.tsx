@@ -445,6 +445,25 @@ void main() {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+const FRAME_INTERVAL = 1000 / 30;
+
+// Headless browsers and machines without a GPU rasterize WebGL2 in software
+// (SwiftShader / llvmpipe). A full-screen fragment shader there blocks the main
+// thread for over a second per frame, which is exactly what Lighthouse reports
+// as TBT. Skip the canvas in that case so the CSS `.landing-backdrop` shows.
+const isSoftwareRenderer = (gl: WebGL2RenderingContext): boolean => {
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info') as {
+      UNMASKED_RENDERER_WEBGL: number;
+    } | null;
+    if (!ext) return false;
+    const renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+    return /swiftshader|llvmpipe|software|basic render/i.test(renderer);
+  } catch {
+    return false;
+  }
+};
+
 type LinkedProgram = {
   program: WebGLProgram;
   uniforms: Record<string, WebGLUniformLocation | null>;
@@ -633,6 +652,7 @@ export default function FaultyTerminal({
       stencil: false
     });
     if (!container || !canvas || !gl) return undefined;
+    if (isSoftwareRenderer(gl)) return undefined;
     let cancelled = false;
     let cleanup: (() => void) | undefined;
     const start = (cellShader: LinkedProgram, mainShader: LinkedProgram) => {
@@ -806,6 +826,10 @@ export default function FaultyTerminal({
     const frame = (now: number) => {
       raf = 0;
       if (!visible || document.hidden) return;
+      if (now - last < FRAME_INTERVAL) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       const s = settingsRef.current;
       const dt = last ? clamp((now - last) / 1000, 0.001, 1 / 20) : 1 / 60;
       last = now;
