@@ -8,7 +8,6 @@ import { AnalyticsTracker } from './components/AnalyticsTracker';
 import { DOCS_URL } from './config/links';
 
 const FaultyTerminal = lazy(() => import('./components/ui/FaultyTerminal'));
-const GhostFibers = lazy(() => import('./components/GhostFibers/GhostFibers'));
 
 const CatalogSection = lazy(() =>
   import('./components/CatalogSection').then((m) => ({ default: m.CatalogSection })),
@@ -46,35 +45,21 @@ export function App() {
     if (typeof window === 'undefined') return false;
     return Boolean(window.location.hash && window.location.hash !== '#hero');
   });
-  const [compact] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches,
-  );
-  const [engaged, setEngaged] = useState(false);
-  // Phones get the lighter fiber layer; wide screens get both. Reduced-motion
-  // clients keep the CSS gradient only.
-  const [backdrop] = useState<'static' | 'light' | 'full'>(() => {
-    if (typeof window === 'undefined') return 'static';
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'static';
-    return window.matchMedia('(min-width: 768px)').matches ? 'full' : 'light';
+  const [shaderAllowed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    return window.matchMedia('(min-width: 768px)').matches;
   });
+  const [shaderReady, setShaderReady] = useState(false);
   const lenisRef = useRef<Lenis | null>(null);
 
-  // The shader backdrop is decorative and expensive to initialize. Mount it on
-  // the first real pointer/scroll/key intent, so the landing paint stays cheap
-  // and the CSS gradient carries the first view.
+  // Mount the background shader right after initial paint so hard refreshes
+  // show it immediately without waiting for pointer/scroll interaction.
   useEffect(() => {
-    const engage = () => setEngaged(true);
-    window.addEventListener('pointermove', engage, { once: true, passive: true });
-    window.addEventListener('scroll', engage, { once: true, passive: true });
-    window.addEventListener('keydown', engage, { once: true });
-    window.addEventListener('touchstart', engage, { once: true, passive: true });
-    return () => {
-      window.removeEventListener('pointermove', engage);
-      window.removeEventListener('scroll', engage);
-      window.removeEventListener('keydown', engage);
-      window.removeEventListener('touchstart', engage);
-    };
-  }, []);
+    if (!shaderAllowed) return;
+    const rafId = requestAnimationFrame(() => setShaderReady(true));
+    return () => cancelAnimationFrame(rafId);
+  }, [shaderAllowed]);
 
   // Smooth scrolling is only needed once the visitor scrolls. Loading Lenis at
   // mount costs a request plus ~280 ms of scripting before the page is idle.
@@ -98,10 +83,10 @@ export function App() {
       import('lenis').then(({ default: LenisCtor }) => {
         if (cancelled) return;
         const lenis = new LenisCtor({
-          lerp: 0.045,
+          lerp: 0.12,
           smoothWheel: true,
-          wheelMultiplier: 0.9,
-          touchMultiplier: 1.4,
+          wheelMultiplier: 1.0,
+          touchMultiplier: 1.3,
         });
         lenisRef.current = lenis;
 
@@ -240,65 +225,26 @@ export function App() {
       className="relative min-h-screen flex flex-col bg-[#070C18] text-slate-100 selection:bg-[#3E6BFF] selection:text-white font-sans"
     >
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <div className="studio-bg-fallback absolute inset-0" />
-        {engaged && backdrop !== 'static' && (
+        <div className="landing-backdrop absolute inset-0" />
+        {shaderAllowed && shaderReady && (
           <Suspense fallback={null}>
-            {backdrop === 'full' && (
-              <FaultyTerminal
-                dpr={1.25}
-                tint="#3E6BFF"
-                glyphs="blocks"
-                scale={1.5}
-                digitSize={1.25}
-                timeScale={0.3}
-                brightness={0.22}
-                glow={0.35}
-                persistence={0.45}
-                mouseStrength={0.25}
-                mouseGlow={0.45}
-                curvature={0.08}
-                vignette={0.45}
-                clickEffect="degauss"
-                className="h-full w-full opacity-65"
-              />
-            )}
-            <GhostFibers
-              dpr={compact ? 1 : 1.25}
-              className="absolute inset-0 h-full w-full opacity-75"
-              glowColor="#3E6BFF"
-              lineColor="#DCE8FF"
-              secondaryColor="#06B6D4"
-              gradient="depth"
-              layers={compact ? 2 : 3}
-              waves={1}
-              twist={1.15}
-              volume={0.65}
-              spread={1}
-              scale={1}
-              rotation={16}
-              perspective={0.6}
-              threads={compact ? 40 : 60}
-              density={1}
-              thickness={1}
-              fiberStyle="dots"
-              tips={0.25}
-              foldGlow={1}
-              speed={0.42}
-              flow={0.35}
-              rollSpeed={0.12}
-              depthOfField={0.8}
-              focusDepth={0}
-              particles={compact ? 0.15 : 0.35}
-              sparkle={0.4}
-              glow={0.5}
-              brightness={0.75}
+            <FaultyTerminal
+              dpr={1}
+              pageLoadAnimation={false}
+              tint="#3E6BFF"
+              glyphs="blocks"
+              scale={1.4}
+              digitSize={1.25}
+              timeScale={0.3}
+              brightness={0.22}
+              glow={0.35}
+              persistence={0.45}
+              mouseStrength={0.25}
+              mouseGlow={0.45}
+              curvature={0.08}
               vignette={0.45}
-              grain={0.03}
-              mouseInteraction
-              hoverEffect="focus"
-              mouseStrength={0.85}
-              pulseOnClick
-              intro
+              clickEffect="degauss"
+              className="h-full w-full opacity-65"
             />
           </Suspense>
         )}

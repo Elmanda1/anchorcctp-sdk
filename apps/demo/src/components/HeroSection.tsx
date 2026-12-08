@@ -1,13 +1,18 @@
 import React from 'react';
 import { ArrowRight, BookOpen } from '@phosphor-icons/react';
-import { LogoLoop, type LogoItem } from './ui/LogoLoop';
 
 interface HeroSectionProps {
   onExploreDemo: () => void;
   onExploreDocs: () => void;
 }
 
-const CHAIN_LOGOS: LogoItem[] = [
+interface ChainLogo {
+  src: string;
+  alt: string;
+  title: string;
+}
+
+const CHAIN_LOGOS: ChainLogo[] = [
   { src: '/logos/ethereum.svg', alt: 'Ethereum', title: 'Ethereum (Domain 0)' },
   { src: '/logos/avalanche.svg', alt: 'Avalanche', title: 'Avalanche (Domain 1)' },
   { src: '/logos/optimism.svg', alt: 'OP Mainnet', title: 'OP Mainnet (Domain 2)' },
@@ -54,7 +59,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               on Stellar. Iris-attested, Soroban-executed, with exact 6-to-7 decimal
               conversion.
             </p>
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-6 flex flex-col gap-3">
               <button
                 type="button"
                 onClick={onExploreDemo}
@@ -79,21 +84,40 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       {/* Full-bleed chain loop: runs edge to edge under the hero. */}
       <div className="w-full pt-10 lg:pt-14">
         <div className="border-t border-slate-800/60 pt-6">
-          <LogoLoop
-            logos={CHAIN_LOGOS}
-            speed={120}
-            direction="left"
-            logoHeight={26}
-            gap={48}
-            hoverSpeed={0}
-            scaleOnHover
-            muted={0.25}
-            labels="inline"
-            fadeOut
-            fadeOutWidth={0.05}
-            ariaLabel="Supported CCTP source and destination networks"
-            className="text-slate-300"
-          />
+          <div
+            className="chain-marquee w-full"
+            aria-label="Supported CCTP source and destination networks"
+          >
+            <div className="chain-marquee-track">
+              {[0, 1].map((group) => (
+                <div
+                  key={group}
+                  aria-hidden={group === 1}
+                  className="flex items-center gap-8 pr-8 sm:gap-12 sm:pr-12"
+                >
+                  {CHAIN_LOGOS.map((logo) => (
+                    <div
+                      key={`${group}-${logo.title}`}
+                      className="flex shrink-0 items-center gap-2.5 opacity-70"
+                    >
+                      <img
+                        src={logo.src}
+                        alt={logo.alt}
+                        width={24}
+                        height={24}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-6 w-6 object-contain"
+                      />
+                      <span className="whitespace-nowrap text-xs font-semibold text-slate-300">
+                        {logo.title}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </section>

@@ -19,11 +19,10 @@ const revealParent: Variants = {
 };
 
 const revealItem: Variants = {
-  hidden: { opacity: 0, y: 26, filter: 'blur(8px)' },
+  hidden: { opacity: 0, y: 26 },
   show: {
     opacity: 1,
     y: 0,
-    filter: 'blur(0px)',
     transition: { duration: 0.65, ease: 'easeOut' },
   },
 };
@@ -32,9 +31,13 @@ export const WorkflowSection: React.FC = () => {
   const mapRef = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({
     target: mapRef,
-    offset: ["start center", "end center"],
+    offset: ['start center', 'end center'],
   });
-  const pathLength = useSpring(scrollYProgress, { stiffness: 100, damping: 30, restDelta: 0.001 });
+  const pathLength = useSpring(scrollYProgress, {
+    stiffness: 100,
+    damping: 30,
+    restDelta: 0.001,
+  });
 
   const steps = [
     {
@@ -111,7 +114,7 @@ export const WorkflowSection: React.FC = () => {
   ];
 
   return (
-    <section id="features" className="py-16 relative w-full [content-visibility:auto] [contain-intrinsic-size:auto_1800px]">
+    <section id="features" className="py-16 relative w-full">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16 space-y-16">
         <div className="space-y-8">
           <motion.div
@@ -163,8 +166,8 @@ export const WorkflowSection: React.FC = () => {
                 return (
                   <motion.div
                     key={idx}
-                    initial={{ opacity: 0, y: 40, filter: 'blur(8px)' }}
-                    whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                    initial={{ opacity: 0, y: 40 }}
+                    whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, margin: "-100px" }}
                     transition={{ type: "spring", stiffness: 80, damping: 20, delay: 0.1 }}
                     className={`flex flex-col w-full relative ${flexAlign}`}
@@ -203,8 +206,8 @@ export const WorkflowSection: React.FC = () => {
             <div className="lg:w-5/12 relative">
               <div className="sticky top-40 space-y-6 text-on-bg">
                 <motion.h2
-                  initial={{ opacity: 0, y: 28, filter: 'blur(10px)' }}
-                  whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  initial={{ opacity: 0, y: 28 }}
+                  whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, margin: '-80px' }}
                   transition={{ duration: 0.75, ease: 'easeOut' }}
                   className="text-4xl md:text-6xl lg:text-7xl font-black text-white tracking-tighter leading-[1.1]"
@@ -212,8 +215,8 @@ export const WorkflowSection: React.FC = () => {
                   Cross-Chain <br className="hidden lg:block"/> Core <br className="hidden lg:block"/> Engine
                 </motion.h2>
                 <motion.p
-                  initial={{ opacity: 0, y: 22, filter: 'blur(8px)' }}
-                  whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  initial={{ opacity: 0, y: 22 }}
+                  whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, margin: '-80px' }}
                   transition={{ duration: 0.7, ease: 'easeOut', delay: 0.12 }}
                   className="text-slate-400 text-base md:text-lg font-medium leading-relaxed max-w-sm"
@@ -248,9 +251,9 @@ export const WorkflowSection: React.FC = () => {
                     }}
                     className="relative shrink-0 mt-1 transition-colors duration-500"
                   >
-                    <motion.div 
-                      variants={{ inactive: { opacity: 0 }, active: { opacity: 0.4 } }}
-                      className="absolute inset-0 bg-[#3E6BFF] blur-2xl transition-opacity duration-500" 
+                    <motion.div
+                      variants={{ inactive: { opacity: 0 }, active: { opacity: 0.65 } }}
+                      className="pointer-events-none absolute -inset-3 rounded-full bg-[radial-gradient(circle,rgba(62,107,255,0.45)_0%,transparent_70%)] transition-opacity duration-500"
                     />
                     {React.cloneElement(feat.icon as React.ReactElement, { className: "w-10 h-10 md:w-12 md:h-12 relative z-10" })}
                   </motion.div>

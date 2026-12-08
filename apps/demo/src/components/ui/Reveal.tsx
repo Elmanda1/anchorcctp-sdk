@@ -17,10 +17,13 @@ export const Reveal: React.FC<RevealProps> = ({ children, className }) => {
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setDir(entry.boundingClientRect.top < 0 ? 'up' : 'down');
-        setShown(entry.isIntersecting);
+        if (entry.isIntersecting) {
+          setDir(entry.boundingClientRect.top < 0 ? 'up' : 'down');
+          setShown(true);
+          observer.disconnect();
+        }
       },
-      { threshold: 0, rootMargin: '-6% 0px -6% 0px' },
+      { threshold: 0, rootMargin: '-4% 0px -4% 0px' },
     );
     observer.observe(el);
     return () => observer.disconnect();

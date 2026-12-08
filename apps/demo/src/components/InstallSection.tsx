@@ -17,11 +17,10 @@ const revealParent: Variants = {
 };
 
 const revealItem: Variants = {
-  hidden: { opacity: 0, y: 26, filter: 'blur(8px)' },
+  hidden: { opacity: 0, y: 26 },
   show: {
     opacity: 1,
     y: 0,
-    filter: 'blur(0px)',
     transition: { duration: 0.65, ease: 'easeOut' },
   },
 };
@@ -60,6 +59,7 @@ export const InstallSection: React.FC = () => {
       >
         <LaserFlow
           surfaceRef={terminalRef as React.RefObject<HTMLElement | null>}
+          dpr={1}
           beamPosition={0.5}
           color="#3847ff"
           intensity={1.8}
@@ -116,7 +116,7 @@ export const InstallSection: React.FC = () => {
               href={href}
               target={href.startsWith('http') ? '_blank' : undefined}
               rel={href.startsWith('http') ? 'noreferrer' : undefined}
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#070C18]/70 px-4 py-2.5 text-xs font-bold text-slate-300 backdrop-blur-md transition-colors hover:border-[#3E6BFF]/40 hover:text-white"
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#070C18]/92 px-4 py-2.5 text-xs font-bold text-slate-300 transition-colors hover:border-[#3E6BFF]/40 hover:text-white"
             >
               <Icon className="h-3.5 w-3.5 text-[#60A5FA]" weight="bold" />
               {label}

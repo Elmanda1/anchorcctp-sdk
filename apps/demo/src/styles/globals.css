@@ -65,18 +65,14 @@
     color: #FFFFFF;
   }
 
-  ::-webkit-scrollbar {
-    width: 6px;
+  html {
+    scrollbar-width: none;
   }
-  ::-webkit-scrollbar-track {
-    background: #070C18;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 9999px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: #3E6BFF;
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
   }
 }
 
@@ -225,17 +221,13 @@
 
 /* Dark Card Utility Classes */
 .arch-card {
-  background: rgba(11, 19, 43, 0.8);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(11, 19, 43, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.37);
 }
 
 .arch-card-interactive {
-  background: rgba(11, 19, 43, 0.8);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(11, 19, 43, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.37);
   transition: all 250ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -247,9 +239,9 @@
 }
 
 .arch-nav {
-  background: rgba(7, 12, 24, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(7, 12, 24, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -380,3 +372,94 @@
   animation: splash-curtain-exit 0.5s cubic-bezier(0.16, 1, 0.3, 1) 1.15s forwards;
 }
 
+
+/* Static native backdrop: layered gradients and a masked grid. No canvas and
+   no filter animation, so paint stays cheap. The ribbon shader adds motion on
+   top for clients that can afford it. */
+.landing-backdrop {
+  overflow: hidden;
+  background:
+    radial-gradient(58% 52% at 78% 10%, rgba(62, 107, 255, 0.2) 0%, transparent 70%),
+    radial-gradient(46% 44% at 10% 90%, rgba(6, 182, 212, 0.11) 0%, transparent 72%),
+    radial-gradient(40% 36% at 52% 58%, rgba(124, 58, 237, 0.07) 0%, transparent 76%),
+    #070c18;
+}
+
+.landing-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 100% at 50% 40%, transparent 38%, rgba(7, 12, 24, 0.72) 100%);
+}
+
+
+/* Mobile menu: opaque panel, compact rows, blue active state instead of white. */
+.site-pill-nav .pill-nav__panel {
+  background: #080d17;
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, 0.95);
+}
+
+.site-pill-nav .pill-nav__row {
+  height: 48px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.site-pill-nav .pill-nav__row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.site-pill-nav .pill-nav__row[aria-current] {
+  background: rgba(62, 107, 255, 0.18);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.35);
+}
+
+@media (max-width: 767px) {
+  .site-pill-nav .pill-nav__row {
+    height: 44px;
+    font-size: 14px;
+  }
+}
+
+/* Mobile menu as a compact dropdown under the toggle, not a full-width sheet. */
+@media (max-width: 767px) {
+  .site-pill-nav .pill-nav__panel {
+    top: calc(var(--pn-h) + 10px);
+    right: 0;
+    left: auto;
+    width: min(300px, calc(100vw - 40px));
+    padding: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+  }
+}
+
+/* CSS-only chain marquee. Transform animation runs on the compositor, so it
+   keeps moving without competing with scroll work on the main thread. */
+.chain-marquee {
+  overflow: hidden;
+}
+
+.chain-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: chain-marquee 42s linear infinite;
+  will-change: transform;
+}
+
+.chain-marquee:hover .chain-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes chain-marquee {
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chain-marquee-track {
+    animation: none;
+  }
+}

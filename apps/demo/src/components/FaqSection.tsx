@@ -8,11 +8,10 @@ const revealParent: Variants = {
 };
 
 const revealItem: Variants = {
-  hidden: { opacity: 0, y: 26, filter: 'blur(8px)' },
+  hidden: { opacity: 0, y: 26 },
   show: {
     opacity: 1,
     y: 0,
-    filter: 'blur(0px)',
     transition: { duration: 0.65, ease: 'easeOut' },
   },
 };
@@ -48,7 +47,7 @@ export const FaqSection: React.FC = () => {
   };
 
   return (
-    <section id="faq" className="py-24 relative w-full font-sans overflow-hidden [content-visibility:auto] [contain-intrinsic-size:auto_900px]">
+    <section id="faq" className="py-24 relative w-full font-sans overflow-hidden">
       <div className="w-full max-w-[1500px] mx-auto px-4 sm:px-6 lg:px-16 space-y-16">
 
         <motion.div
@@ -77,13 +76,13 @@ export const FaqSection: React.FC = () => {
 
         {/* Accordion layout from the Naleka reference */}
         <motion.div
-          initial={{ opacity: 0, y: 30, filter: 'blur(10px)' }}
-          whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          initial={{ opacity: 0, y: 30 }}
+          whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           data-ribbon-anchor
           className="mt-10 lg:mt-16"
         >
-          <div className="flex flex-col lg:flex-row w-full h-auto lg:h-[600px] border border-white/10 rounded-[2rem] overflow-hidden bg-[#070C18]/85 backdrop-blur-xl">
+          <div className="flex flex-col lg:flex-row w-full h-auto lg:h-[600px] border border-white/10 rounded-[2rem] overflow-hidden bg-[#070C18]/94">
             {faqs.map((faq, idx) => {
               const isOpen = openIndex === idx;
               return (
@@ -130,7 +129,7 @@ export const FaqSection: React.FC = () => {
                     </div>
 
                     <div className="self-center lg:self-end mt-12 lg:mt-auto relative w-full lg:w-auto flex justify-center lg:justify-end">
-                      <div className="absolute inset-0 bg-[#3E6BFF]/20 blur-[100px] rounded-full pointer-events-none" />
+                      <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(62,107,255,0.22)_0%,transparent_70%)] rounded-full pointer-events-none" />
                       <div className="relative flex items-center justify-center w-72 h-72 lg:w-[30rem] lg:h-[30rem]">
                         <img
                           src="/assets/img/final.svg"

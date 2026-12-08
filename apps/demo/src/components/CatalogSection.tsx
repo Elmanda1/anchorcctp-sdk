@@ -120,11 +120,10 @@ const revealParent: Variants = {
 };
 
 const revealItem: Variants = {
-  hidden: { opacity: 0, y: 26, filter: 'blur(8px)' },
+  hidden: { opacity: 0, y: 26 },
   show: {
     opacity: 1,
     y: 0,
-    filter: 'blur(0px)',
     transition: { duration: 0.65, ease: 'easeOut' },
   },
 };
@@ -646,12 +645,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
               {/* Card 1: pick a domain */}
               <motion.div
-                initial={{ opacity: 0, y: 24, filter: 'blur(8px)' }}
-                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ duration: 0.55, ease: 'easeOut' }}
                 data-ribbon-anchor
-                className="rounded-3xl bg-[#0B1120]/85 backdrop-blur-md border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-5 md:-rotate-2 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
+                className="rounded-3xl bg-[#0B1120]/94 border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-5 md:-rotate-2 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
               >
                 <div>
                   <h3 className="text-2xl font-extrabold text-white tracking-tight">Pick a domain</h3>
@@ -739,12 +738,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
               {/* Card 2: burn form */}
               <motion.div
-                initial={{ opacity: 0, y: 24, filter: 'blur(8px)' }}
-                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ duration: 0.55, ease: 'easeOut', delay: 0.1 }}
                 data-ribbon-anchor
-                className="rounded-3xl bg-[#0B1120]/85 backdrop-blur-md border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-1 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
+                className="rounded-3xl bg-[#0B1120]/94 border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-1 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
               >
                 <div>
                   <h3 className="text-2xl font-extrabold text-white tracking-tight">Burn & send</h3>
@@ -978,12 +977,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
               {/* Card 3: receive and tracking */}
               <motion.div
-                initial={{ opacity: 0, y: 24, filter: 'blur(8px)' }}
-                whileInView={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ duration: 0.55, ease: 'easeOut', delay: 0.2 }}
                 data-ribbon-anchor
-                className="rounded-3xl bg-[#0B1120]/85 backdrop-blur-md border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-2 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
+                className="rounded-3xl bg-[#0B1120]/94 border border-white/10 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)] p-6 flex flex-col gap-4 md:rotate-2 hover:rotate-0 hover:border-[#3E6BFF]/40 hover:shadow-[0_30px_80px_-30px_rgba(62,107,255,0.55)] transition-all duration-500"
               >
                 <div>
                   <h3 className="text-2xl font-extrabold text-white tracking-tight">Receive USDC</h3>
