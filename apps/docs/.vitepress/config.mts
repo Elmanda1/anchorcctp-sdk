@@ -3,19 +3,26 @@ import { defineConfig } from 'vitepress';
 const SITE_DESCRIPTION =
   'Accept USDC from any CCTP-connected chain on Stellar with a single function call.';
 const SITE_URL = 'https://www.anchorcctp.dev';
+const DEMO_URL =
+  process.env.NODE_ENV === 'development'
+    ? 'http://localhost:5173/'
+    : (process.env.VITE_DEMO_URL ?? 'https://www.anchorcctp.dev/');
 
 export default defineConfig({
   title: 'AnchorCCTP Docs',
   titleTemplate: ':title | AnchorCCTP Docs',
   description: SITE_DESCRIPTION,
   base: '/docs/',
-  appearance: 'dark',
+  appearance: 'force-dark',
   cleanUrls: true,
   vite: {
     // Keep page paths as Vite emits them. Realpath lowercases/uppercases the
     // drive differently than rolldown's chunk ids on Windows, so the SSG
     // page-chunk lookup misses and rendering fails.
     resolve: { preserveSymlinks: true },
+    // The demo hardcodes 5174 for docs links. Fail if it is busy instead of
+    // silently moving to 5177 and breaking every Docs link.
+    server: { port: 5174, strictPort: true },
   },
   sitemap: {
     hostname: SITE_URL,
@@ -64,6 +71,26 @@ export default defineConfig({
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/assets/img/final.svg' }],
+    [
+      'link',
+      {
+        rel: 'preload',
+        as: 'font',
+        type: 'font/woff2',
+        href: '/docs/fonts/plus-jakarta-sans-latin.woff2',
+        crossorigin: '',
+      },
+    ],
+    [
+      'link',
+      {
+        rel: 'preload',
+        as: 'font',
+        type: 'font/woff2',
+        href: '/docs/fonts/jetbrains-mono-latin.woff2',
+        crossorigin: '',
+      },
+    ],
     ['meta', { name: 'theme-color', content: '#070C18' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'AnchorCCTP Docs' }],
@@ -78,7 +105,7 @@ export default defineConfig({
       { text: 'CLI', link: '/cli/overview' },
       { text: 'Core', link: '/core/overview' },
       { text: 'SEP-CCTP', link: '/sep/overview' },
-      { text: 'Demo', link: process.env.VITE_DEMO_URL ?? 'https://www.anchorcctp.dev/' },
+      { text: 'Demo', link: DEMO_URL },
     ],
     sidebar: [
       {
@@ -185,7 +212,7 @@ export default defineConfig({
       },
     ],
     footer: {
-      message: 'MIT © Mother\u2019s Grace (Juen). Not audited — see Security.',
+      message: 'No independent security audit yet. <a href="/docs/security/overview">Security policy</a> &middot; <a href="https://github.com/Elmanda1/anchorcctp-sdk" rel="noopener noreferrer">GitHub</a> &middot; <a href="https://www.anchorcctp.dev/">Demo</a>',
       copyright: 'AnchorCCTP SDK',
     },
   },
