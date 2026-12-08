@@ -36,9 +36,16 @@ export function AnimatedNavbar({
   onNavigate,
 }: AnimatedNavProps) {
   const [hidden, setHidden] = React.useState(false);
-  const [wideNav] = React.useState(
+  const [wideNav, setWideNav] = React.useState(
     () => typeof window !== "undefined" && window.matchMedia("(min-width: 1240px)").matches,
   );
+
+  React.useEffect(() => {
+    const query = window.matchMedia("(min-width: 1240px)");
+    const onChange = () => setWideNav(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
 
   React.useEffect(() => {
     const hiddenRef = { current: false };
@@ -131,6 +138,7 @@ export function AnimatedNavbar({
           items={items}
           activeHref={`#${activeSection}`}
           size="lg"
+          surface="solid"
           itemStyle="pill"
           hoverEffect="none"
           indicator="dot"
@@ -151,7 +159,7 @@ export function AnimatedNavbar({
           }}
         />
         {wideNav && (
-          <div className="rounded-full border border-white/10 bg-[rgba(8,13,23,0.88)] p-1 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.9)] backdrop-blur-md">
+          <div className="rounded-full border border-white/10 bg-[rgba(8,13,23,0.92)] p-1 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.9)] backdrop-blur-sm">
             <button
               type="button"
               onClick={onConnect}
