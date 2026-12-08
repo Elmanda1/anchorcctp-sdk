@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "AnchorCCTP SDK — accept USDC from any CCTP-connected chain on Stellar with a single function call.",
+  "engines": {
+    "node": ">=20.19"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"

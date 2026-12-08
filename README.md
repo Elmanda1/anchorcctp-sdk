@@ -175,7 +175,7 @@ Flow: chain-pin (testnet allowlist only) → gas/USDC checks → approve-if-need
 
 ## Documentation & Standards
 
-- [**Documentation site**](apps/docs/): VitePress guides covering the overview, quickstart, CLI and Core references, SEP-CCTP, and security. Run locally with `npm run dev:docs`, then open http://localhost:5174/docs/overview/what. The docs `base` is `/docs/`, the same subpath used in production.
+- [**Documentation site**](apps/docs/): VitePress guides covering the overview, quickstart, CLI and Core references, SEP-CCTP, and security. Requires Node 20.19 or later. Run locally with `npm run dev:docs`, then open http://localhost:5174/docs/. The docs `base` is `/docs/`, the same subpath used in production.
 - [**API Reference**](docs/api-reference.md): technical specifications for classes, methods, and configuration.
 - [**Migration Guide**](docs/migration-guide.md): steps for anchors moving to AnchorCCTP.
 - [**SEP-CCTP Specification Draft**](docs/SEP-CCTP.md): Stellar Ecosystem Proposal draft for the CCTP deposit standard.

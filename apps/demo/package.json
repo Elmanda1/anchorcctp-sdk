@@ -4,6 +4,9 @@
   "private": true,
   "description": "AnchorCCTP SDK Demo Anchor & Web UI",
   "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
     "dev": "node scripts/dev-all.mjs",
     "predev": "npm run build --workspace=@anchor-cctp/core-sdk && npm run demo:server:build",

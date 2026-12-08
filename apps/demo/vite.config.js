@@ -209,6 +209,9 @@ export default defineConfig({
     },
   },
   server: {
+    port: 5173,
+    // Fail instead of drifting to 5174, which is the docs dev server.
+    strictPort: true,
     // Media dropped into the app folder must not be watched. On Windows a
     // locked .mp4 makes the watcher throw EBUSY and kills the dev server.
     watch: {

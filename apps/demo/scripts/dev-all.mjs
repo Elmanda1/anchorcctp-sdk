@@ -3,7 +3,7 @@
 // Maps repo root .env.testnet (STELLAR_TESTNET_*) when STELLAR_SECRET is unset.
 import { spawn } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Minimal KEY=VALUE reader — the repo has no dotenv dependency. */
@@ -20,6 +20,30 @@ function readEnvFile(path) {
 }
 
 const demoDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// Vite 8 needs Node 20.19+. Laragon and other toolchains often put an older Node
+// first on PATH, so prefer a modern system install for the child processes.
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+if (nodeMajor < 20 || (nodeMajor === 20 && nodeMinor < 19)) {
+  const candidates = [
+    process.env.ANCHORCCTP_NODE_DIR,
+    'C:\\Program Files\\nodejs',
+    'C:\\Program Files (x86)\\nodejs',
+  ].filter(Boolean);
+  const modernNodeDir = candidates.find((candidate) => existsSync(join(candidate, 'node.exe')));
+  if (!modernNodeDir) {
+    console.error(
+      `[dev-all] Node ${process.versions.node} is below Vite's minimum (20.19+ or 22.12+).`,
+    );
+    console.error('[dev-all] Install Node 20.19 or newer and put it first on PATH.');
+    process.exit(1);
+  }
+  process.env.PATH = `${modernNodeDir}${delimiter}${process.env.PATH ?? ''}`;
+  console.log(
+    `[dev-all] Node ${process.versions.node} is too old for Vite; using ${modernNodeDir}`,
+  );
+}
+
 const serverEnv = { ...process.env };
 
 if ((serverEnv.SIM_MODE ?? 'false').toLowerCase() !== 'true' && !serverEnv.STELLAR_SECRET) {

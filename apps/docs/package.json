@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "AnchorCCTP documentation site (VitePress, dark-first brand theme)",
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
     "dev": "vitepress dev --port 5174",
     "build": "vitepress build",

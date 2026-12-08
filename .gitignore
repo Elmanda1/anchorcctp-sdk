@@ -25,3 +25,5 @@ apps/docs/.vitepress/cache/
 apps/docs/.vitepress/dist/
 .vercel
 graphify-out/
+
+apps/demo/*.mp4
