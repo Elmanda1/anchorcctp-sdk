@@ -1,6 +1,6 @@
 {
   "name": "@anchor-cctp/core-sdk",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "AnchorCCTP SDK Core Engine — accept USDC from any CCTP-connected chain on Stellar with a single function call.",
   "main": "./dist/index.js",
   "module": "./dist/esm/index.js",

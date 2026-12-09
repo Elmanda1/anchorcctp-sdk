@@ -1,6 +1,6 @@
 {
   "name": "@anchor-cctp/cli",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "AnchorCCTP CLI — terminal command suite for Stellar anchor CCTP integration",
   "main": "./dist/index.js",
   "bin": {
@@ -34,7 +34,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@anchor-cctp/core-sdk": "^1.0.1"
+    "@anchor-cctp/core-sdk": "^1.1.0"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
