@@ -1,0 +1,275 @@
+# Spec: AnchorCCTP Phase 2 (Instaward 2)
+
+Status: proposed, 2026-12-12 · Source: *AnchorCCTP SDK 2 — Instawards SOW* (30 days, $5,000, 2 devs × 20 dev-days)
+Plan: `tasks/plan.md` · Tasks: `tasks/todo.md` · Checks: `tasks/plan_verify.sh`
+
+## 1. Goals
+
+Each goal is stated as something a user or reviewer can observe. All three match SOW §6.1.
+
+| ID | Goal | Observable when |
+|---|---|---|
+| G1 | CCTP v2 parity | An anchor can receive from a Solana or Sui source. `receive()` reports the finality and fee that actually executed. hookData can carry anchor metadata. `core-sdk@1.1.0` and `cli@1.1.0` are on npm with core coverage ≥90%. |
+| G2 | Outbound `send()` | `cctp.send()` and `anchor-cctp send` move USDC from Stellar to an EVM chain. A saved receipt holds a real burn hash and a real mint hash. `1.2.0` is on npm. |
+| G3 | Hook Relay and E2E | A transfer carrying hookData produces a signed webhook and a SEP-6/24 callback. The persistent delivery log records each attempt. anchorcctp.dev shows inbound, outbound and relay state. `relay@1.0.0` is on npm, and a runbook and a video exist. |
+
+## 2. Scope
+
+**PRD gate.** `docs/PRD.md` §4.2 lists outbound CCTP, the SEP-6/24 Hook Relay and CCTP Hooks as out of scope, and requires a new Instaward to add them. This SOW is that Instaward. Plan task Z1 amends the PRD before any code lands, as AGENTS.md §0 requires.
+
+**Out of scope (from the SOW):**
+- a Java/Kotlin Anchor Platform plugin (the relay *calls* Anchor Platform's API; it is not a plugin)
+- a custom Soroban routing contract
+- an APM or analytics dashboard
+- multi-sig or custody integrations
+- KYC/AML or fiat rails
+- native mobile apps
+- a formal audit, an SLA or paid support
+
+## 3. Baseline (tree at `10a7323`)
+
+**Already shipped:**
+- the full 376-byte `MessageV2`/`BurnMessageV2` decode (`cctp-message.ts`)
+- Iris fee quotes per tier (`attestation/fees.ts`)
+- Fast and Standard threshold constants and `depositForBurnWithHook` (`evm/burn.ts`)
+- the forwarder hookData encoder (`evm/hook.ts`)
+- inbound frame validation (`receive.ts`)
+
+**Gaps this spec closes:**
+1. `normalizeBurnTxHash` accepts only EVM hashes.
+2. hookData can only carry the forwarder recipient.
+3. `receive()` hides the finality executed, the fee executed and Fast→Standard degradation.
+4. There is no outbound path.
+5. There is no relay.
+6. The v1.1 work is merged but unpublished (`core-sdk@1.0.1`, `cli@1.0.2`).
+
+## 4. Contracts (interface first)
+
+All `core` additions are exported only from `packages/core/src/index.ts`. Every change is an addition: existing signatures and outputs stay byte-identical.
+
+### 4.1 Source transaction hashes
+
+```ts
+/** Canonicalises a burn tx hash for its source domain's network type. Throws InvalidSourceTxHashError. */
+export function normalizeSourceTxHash(sourceDomain: number, hash: string): string;
+/** @deprecated EVM-only. Use normalizeSourceTxHash. Kept until 2.0. */
+export function normalizeBurnTxHash(hash: string): string;
+```
+
+| networkType | Domains | Accepts | Canonical |
+|---|---|---|---|
+| EVM | 0,1,2,3,6,… | `0x` + 64 hex | lowercase (v1 behaviour) |
+| SVM | 5 | base58 → 64 bytes | base58, case kept |
+| Move | 8 (Sui) | base58 → 32 bytes | base58, case kept |
+| Move | 9 (Aptos) | `0x` + 1–64 hex | lowercase, left-padded to 64 |
+| Cairo | 25 | `0x` + ≤64 hex | lowercase, left-padded to 64 |
+
+**Replay key:** EVM keys stay exactly as in v1, so existing `FileReplayStore` files keep working. Non-EVM keys are `${sourceDomain}:${canonical}`. Base58 is decoded by an internal decoder with no new dependency.
+
+### 4.2 hookData
+
+Circle's forwarder (`stellar-cctp` `contracts/cctp-forwarder/src/message.rs`, `validate_hook_data`) checks only `len >= 32 + L`. **It ignores bytes after the recipient strkey**, so AnchorCCTP appends an optional envelope there.
+
+```
+inbound : [24×0x00 | u32be 0 | u32be L | L-byte strkey] ["ACTP" | u8 1 | TLV…]
+outbound:                                               ["ACTP" | u8 1 | TLV…]
+TLV     : u8 type | u16be len | bytes
+```
+
+| Type | Field | Limit |
+|---|---|---|
+| 0x01 | `memo` (`u8` kind: 0 text / 1 id / 2 hash, then the value) | text ≤28 B, id u64, hash 32 B |
+| 0x02 | `anchorTransactionId` | UTF-8, ≤64 B |
+| 0x03 | `routeId` | `[a-z0-9-]`, ≤32 B |
+| 0x04 | `opaque` | ≤256 B |
+
+```ts
+export interface HookMetadata { memo?: Memo; anchorTransactionId?: string; routeId?: string; opaque?: Uint8Array }
+/** Builds hookData; throws HookDataError on any limit or duplicate violation. */
+export function encodeHookData(input: { forwardRecipient?: string; metadata?: HookMetadata }): `0x${string}`;
+/** Parses hookData; never throws on a foreign or malformed envelope (metadata: undefined). */
+export function decodeHookData(hex: string): {
+  forwardRecipient?: string; metadata?: HookMetadata;
+  unknownEntries: { type: number; bytes: Uint8Array }[]; raw: `0x${string}`;
+};
+```
+
+- The envelope is capped at 1 KiB.
+- `buildCctpForwarderHookData` delegates to `encodeHookData`, and its output is unchanged.
+- **Trust rule:** the burner chose the hookData. It is a routing hint, never an authority for an amount or a recipient.
+
+### 4.3 `receive()` additions
+
+```ts
+interface ReceiveResult {           // existing fields unchanged
+  finality: { requested: number; executed: number; mode: 'fast' | 'standard' };
+  fee: { max: bigint; executed: bigint };
+  hook: ReturnType<typeof decodeHookData>;
+}
+```
+
+- New event: `transfer.degraded` fires when Iris reports `delayReason: 'insufficient_fee'`. Polling continues within the existing deadline.
+- `DomainMeta` gains `fastSource: boolean`. It is false for domain 27, because Circle lists Fast as N/A with Stellar as the source.
+- New pure helper: `resolveMaxFee(amount: bigint, minimumFeeBps: number, bufferBps?: number): bigint`. It rounds up, and it scales bps to an integer before the multiply so no float touches an amount.
+- New Iris read: `fetchFastBurnAllowance()` calls `GET /v2/fastBurn/USDC/allowance`. A Fast burn above the allowance throws `FastTransferUnavailableError`. It never quietly downgrades to Standard.
+
+### 4.4 `send()`
+
+```ts
+export interface SendParams {
+  amountStroops: bigint; destinationDomain: number; mintRecipient: string;
+  destinationCaller?: string; mode?: 'standard' | 'fast'; maxFee?: bigint; feeBufferBps?: number;
+  metadata?: HookMetadata; idempotencyKey: string; sourceAccount: string;
+  signer: SignerCallback; destinationMinter?: DestinationMinter;
+}
+export interface SendResult {
+  idempotencyKey: string; status: 'burned' | 'attested' | 'minted';
+  burnTxHash: string; cctpAmount: bigint; dustStroops: bigint; maxFee: bigint;
+  message?: string; attestation?: string; mintTxHash?: string; destinationDomain: number;
+}
+export interface DestinationMinter { mint(message: string, attestation: string): Promise<{ txHash: string }> }
+/** Burns USDC on Stellar, waits for attestation, optionally mints on the destination. Idempotent per key. */
+export function send(params: SendParams, ctx: SendContext): Promise<SendResult>;
+/** EVM DestinationMinter calling MessageTransmitterV2.receiveMessage via a caller-supplied viem WalletClient. */
+export function createEvmMinter(opts: { walletClient: WalletClient; chainId: number }): DestinationMinter;
+```
+
+- The burn call is Circle's `TokenMessengerMinterV2.deposit_for_burn(caller, amount, destination_domain, mint_recipient, burn_token, destination_caller, max_fee, min_finality_threshold, hook_data)`, read from `contracts/token-messenger-minter-v2/src/deposit.rs`.
+- Solana minting is an interface only, with a documented example. Core gets no Solana dependency.
+
+### 4.5 Errors
+
+Each new error extends `AnchorCCTPError` and has a stable `code` and a `remediation`. Callers branch on `code`; the messages are not part of the contract.
+
+`InvalidSourceTxHashError`, `HookDataError`, `FastTransferUnavailableError`, `FastTransferUnsupportedError`, `DestinationNotSupportedError`, `BurnFailedError` (carries the Soroban error name), `IdempotencyConflictError`, `DestinationMintError`.
+
+### 4.6 CLI (stdout JSON, stderr errors, non-zero exit on error)
+
+| Command | New |
+|---|---|
+| `verify`, `listen` | `--source-domain` and non-EVM hashes. Output adds `finality`, `fee` and `hook`. |
+| `domains` | Output adds `fastSource` and `networkType`. |
+| `hook encode\|decode` | New command for building and inspecting hookData. |
+| `send` | `--amount --to-domain --recipient --idempotency-key [--network] [--max-fee] [--fee-buffer-bps] [--memo] [--anchor-tx-id] [--route-id] [--mint --rpc-url] [--dry-run]` |
+
+- Success: `{ "ok": true, "command", "result" }`, with bigints written as decimal strings.
+- Error: `{ "ok": false, "code", "message", "remediation" }`.
+- `send` reads the signing key from `ANCHOR_CCTP_SENDER_SECRET` and the minting key from `ANCHOR_CCTP_EVM_MINTER_KEY`. A key passed as a flag is refused. Neither key is ever logged.
+
+### 4.7 Relay (`@anchor-cctp/relay`, depends on `core` only)
+
+```ts
+export function createRelay(config: RelayConfig): {
+  start(): Promise<void>; stop(): Promise<void>;
+  ingest(t: SettledTransfer): Promise<void>; deliveries: DeliveryLog;
+};
+/** Verifies a Standard Webhooks HMAC signature in constant time. */
+export function verifyWebhookSignature(headers: Headers, body: string, secret: string, toleranceSec?: number): boolean;
+
+export interface SettledTransfer {
+  transferId: string; direction: 'inbound' | 'outbound';
+  sourceDomain: number; destinationDomain: number; sourceTxHash: string; settlementTxHash: string;
+  amount: string; recipient: string; hook: { metadata?: HookMetadata; raw: string }; settledAt: string;
+}
+```
+
+- **Webhook body:** `{ "type": "cctp.transfer.settled", "version": 1, "id": deliveryId, "data": SettledTransfer }`. The schema lives at `packages/relay/schemas/settled-transfer.v1.json`.
+- **Headers:** `webhook-id`, `webhook-timestamp`, and `webhook-signature: v1,<base64 HMAC-SHA256(id.timestamp.body)>`.
+- **SEP-6/24 adapters:**
+  - `anchor-platform`: a JSON-RPC call to `notify_onchain_funds_received` for deposits or `notify_onchain_funds_sent` for withdrawals. Plan task R1 confirms the names.
+  - `callback`: a signed POST to the anchor's own handler.
+- **HTTP endpoints** (bearer-authenticated): `GET /health`, `GET /deliveries`, `GET /deliveries/stream` (SSE), `POST /deliveries/:id/redeliver`, `POST /ingest`.
+- **Binary:** `anchor-cctp-relay start|deliveries|redeliver`.
+
+## 5. Boundaries
+
+Validation, narrowing and error mapping happen only at these edges. Code inside an edge trusts the domain types and stays pure.
+
+| Boundary | Untrusted input | Parsed into / guarded by |
+|---|---|---|
+| CLI args and env | flags, keys | `SendParams`; secrets read once and wrapped in a `SignerCallback` |
+| Iris API | messages, fees, allowance | decoded frame checked against the caller's request; fee tier parsed; fail closed |
+| Soroban RPC and Horizon | simulate/submit results, events | typed result or `BurnFailedError`/`MintFailedError`; event cursor validated |
+| hookData from chain | burner-chosen bytes | `decodeHookData` never throws, and the result is used only as a routing hint |
+| Relay config | URLs, secrets env names | https plus an allowlist; `http://localhost` only with an explicit flag; secrets resolved from env |
+| Relay HTTP | `/ingest`, `/redeliver` | bearer token, then `SettledTransfer` schema |
+| Webhook receivers | responses | status class only; redirects not followed |
+
+**Pure functions inside these edges** (no I/O, so they are cheap to test):
+- `normalizeSourceTxHash`
+- `encodeHookData` / `decodeHookData`
+- `resolveMaxFee`
+- `planSend`: params plus fee quote → burn plan
+- `buildDepositForBurnXdr`
+- the relay `route(transfer, rules)`
+- `nextAttempt(attempt, response)`
+- `sign` / `verifyWebhookSignature`
+
+`send()`, the relay sources and the dispatchers are thin shells around them.
+
+## 6. Behaviour Rules
+
+**`send()`:**
+1. **Inputs.** The destination must be allow-listed and must not be 27. The amount must be greater than 0 and within `MAX_CCTP_AMOUNT × 10` stroops. The recipient must decode to a non-zero 32 bytes.
+2. **Dust.** Only `cctpAmount × 10` stroops are burned. The remainder `amountStroops % 10` stays in the sender's account and is returned as `dustStroops`.
+3. **Fee.** Use `maxFee` if given. Otherwise take the Iris Standard quote plus `feeBufferBps`. `maxFee >= cctpAmount` is refused.
+4. **Idempotency.** The record is written *before* the burn.
+   - Same key, same params: resume from the recorded state, never burning a second time.
+   - Same key, different params: `IdempotencyConflictError`.
+   - Unreadable store: fail closed with no burn.
+5. **Fast mode.** Refused while `CCTP_DOMAINS[27].fastSource` is false.
+6. **EVM mint.** A nonce-already-used revert counts as already minted.
+
+**Relay:**
+1. **Notify only.** The relay holds no keys and moves no funds.
+2. **Delivery id.** It is `hash(transferId:routeId)`, so restarts and duplicate sources produce no second logical delivery.
+3. **Retries.** Backoff with full jitter: base 2s, ×2, cap 1h, at most 8 attempts, then `dead`. `Retry-After` is honoured.
+   - Retried: 5xx, 408, 429 and network errors.
+   - Dead at once: any other 4xx.
+4. **SEP trigger.** Fires only when `anchorTransactionId` is present. Otherwise the route's webhook is used.
+5. **Delivery log.** It stores status, timing and HTTP code, and never stores headers, secrets or raw attestation.
+6. **Receivers.** The runbook tells receivers to dedupe on `webhook-id` and to check the amount and transaction id against their own pending transaction before crediting.
+
+## 7. Test Seams (need your confirmation before tests are written)
+
+Tests sit only at these public seams. Boundary fakes return data recorded from the real service (Iris sandbox responses, Soroban simulate results, Anchor Platform docs examples). They never return hand-invented shapes, which avoids mock drift.
+
+| # | Seam | Catches | Misses |
+|---|---|---|---|
+| S1 | `normalizeSourceTxHash`, `encodeHookData`/`decodeHookData`, `resolveMaxFee` (pure) | format, limit and rounding errors; byte compatibility with v1 hookData | how Iris and the forwarder treat the bytes on-chain |
+| S2 | `receive()` with recorded Iris and Soroban fakes | non-EVM receive, replay, finality and fee reporting, the degraded event | live network drift |
+| S3 | `send()` with recorded Iris and Soroban fakes and a fake `DestinationMinter` | state machine, resume without re-burn, dust, fee, refusals | real contract rejections (covered by S6) |
+| S4 | CLI process: argv in, stdout/stderr/exit code out | the JSON contract, secret handling, actionable errors | SDK internals |
+| S5 | `createRelay` with a local HTTP receiver | signing, retries, dead-letter, routing, the SEP body, URL safety, log persistence | the real Anchor Platform |
+| S6 | Testnet scripts (`testnet:send`, `e2e-phase2`) | real contract, Iris and EVM behaviour; this is the SOW evidence | regressions between runs (not run in CI) |
+
+## 8. Definition of Done (project-wide, reused unchanged)
+
+A task is done when its acceptance criteria are met **and** all of the following hold:
+
+- Its check in `tasks/plan_verify.sh` prints PASS. The test was seen failing before the code was written (AGENTS.md §1).
+- `npm run lint && npm run typecheck && npm run test -- --coverage` is green, with `core` ≥90% lines and `relay` ≥90% lines.
+- Money math is bigint only. No secret is accepted, stored or logged in `core` or `relay`. New deps are pinned and `npm audit` is clean or waived in `docs/AUDIT-WAIVERS.md`.
+- The AGENTS.md §2 security checklist is completed in the PR for changes under `attestation/`, `decimals/`, `forwarder/`, `trustline/`, `send/`, `hooks/` or `relay/src/dispatch/`.
+- Each new public symbol has a one-line JSDoc and a runnable README example.
+- No `console.log` in `core`, `cli` or `relay` src.
+- Behaviour is confirmed against the real artifact (the CLI run, the npm listing, the tx on an explorer, the HTTP probe), not by "it compiles".
+
+## 9. Risks and Open Questions
+
+| # | Item | Plan |
+|---|---|---|
+| R1 | The Iris `transactionHash` format for domains 5, 8 and 27 is unconfirmed | Spikes P1 and S1 run before the dependent code |
+| R2 | Anchor Platform RPC names change between versions | Version-pinned adapter, with `callback` as the fallback |
+| R3 | A Solana destination mint needs Solana deps | Interface only. The SOW needs one EVM *or* Solana receipt; the target is EVM (Base Sepolia) |
+| Q1 | **Where does the live relay run?** Vercel cannot hold a poller | Recommend a small always-on Node host. Decide by D10 (task R0) |
+| Q2 | Testnet or mainnet for the outbound receipt | Recommend testnet as the W2 gate, then one small mainnet send for the demo |
+| Q3 | Sprint start date (blank in the SOW) | The plan uses D1–D20 |
+| Q4 | The uncommitted `.gitignore` ignores `docs/`, but SOW evidence and doc updates live there | Narrow the rule or `git add -f` the evidence. Decide before Z2 |
+
+## 10. Sources
+
+- The SOW PDF in the repo root (untracked)
+- `circlefin/stellar-cctp`: `contracts/cctp-forwarder/src/message.rs` and `contracts/token-messenger-minter-v2/src/deposit.rs`, read 2026-12-12
+- Circle docs on fees, finality, contract addresses, `/v2/messages`, `/v2/burn/USDC/fees` and `/v2/fastBurn/USDC/allowance` (URLs in `docs/superpowers/specs/2026-11-05-circle-cctp-parity-design.md` §8)
+- Standard Webhooks: https://www.standardwebhooks.com
