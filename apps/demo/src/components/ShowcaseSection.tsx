@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  ArrowRight,
-  ArrowSquareOut,
-  CheckCircle,
-  Compass,
+  ArrowRightIcon,
+  ArrowSquareOutIcon,
+  CheckCircleIcon,
+  CompassIcon,
 } from '@phosphor-icons/react';
 
 interface StandardCardProps {
@@ -142,15 +142,15 @@ export const ShowcaseSection: React.FC = () => {
             </p>
             <div className="space-y-3 pt-2">
               <div className="flex items-center space-x-3 text-sm font-bold text-slate-200">
-                <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0" />
+                <CheckCircleIcon className="w-5 h-5 text-emerald-400 shrink-0" />
                 <span>Automatic Soroban trustline creation for new recipient accounts</span>
               </div>
               <div className="flex items-center space-x-3 text-sm font-bold text-slate-200">
-                <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0" />
+                <CheckCircleIcon className="w-5 h-5 text-emerald-400 shrink-0" />
                 <span>Sponsor reserve pool protection capped at ≤ 2 XLM</span>
               </div>
               <div className="flex items-center space-x-3 text-sm font-bold text-slate-200">
-                <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0" />
+                <CheckCircleIcon className="w-5 h-5 text-emerald-400 shrink-0" />
                 <span>SEP-CCTP metadata standard compliance via stellar.toml</span>
               </div>
             </div>
@@ -251,7 +251,7 @@ export const ShowcaseSection: React.FC = () => {
             </div>
 
             <div className="flex items-center space-x-2 text-xs font-extrabold text-slate-400">
-              <Compass className="w-4 h-4 text-[#3E6BFF]" />
+              <CompassIcon className="w-4 h-4 text-[#3E6BFF]" />
               <span>Click card to inspect details</span>
             </div>
           </div>
@@ -263,7 +263,7 @@ export const ShowcaseSection: React.FC = () => {
               return (
                 <div
                   key={std.id}
-                  onClick={() => toggleFlip(std.id)}
+                  onClick={() => { toggleFlip(std.id); }}
                   className="perspective-1000 h-[340px] cursor-pointer group"
                 >
                   <motion.div
@@ -291,7 +291,7 @@ export const ShowcaseSection: React.FC = () => {
 
                       <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs font-bold text-[#3E6BFF]">
                         <span>Flip Card</span>
-                        <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                        <ArrowRightIcon className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                       </div>
                     </div>
 
@@ -318,7 +318,7 @@ export const ShowcaseSection: React.FC = () => {
 
                       <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs font-bold text-white bg-[#3E6BFF] hover:bg-[#345CE0] px-4 py-2.5 rounded-xl text-center">
                         <span>{std.ctaLabel}</span>
-                        <ArrowSquareOut className="w-3.5 h-3.5" />
+                        <ArrowSquareOutIcon className="w-3.5 h-3.5" />
                       </div>
                     </div>
                   </motion.div>

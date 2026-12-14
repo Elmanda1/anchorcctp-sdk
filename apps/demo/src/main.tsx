@@ -4,7 +4,10 @@ import { IconContext } from '@phosphor-icons/react';
 import App from './App';
 import './styles/globals.css';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
+const rootElement = document.getElementById('root');
+if (!rootElement) throw new Error('Missing #root element');
+
+ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
     {/* Bold weight across every Phosphor glyph — matches the technical, thicker-stroke
         aesthetic in .agents/skills/minimalist-ui. Individual icons can still override. */}

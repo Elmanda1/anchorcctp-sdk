@@ -191,9 +191,17 @@ function ok(status: number, body: unknown): HandlerResult {
   return { status, body, headers: SECURITY_HEADERS };
 }
 
+/** `String(value)` semantics for untrusted input, without invoking arbitrary `toString` on objects. */
+function looseString(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.join(',');
+  if (typeof value === 'object' && value !== null) return Object.prototype.toString.call(value);
+  return String(value);
+}
+
 function fail(status: number, code: string, remediation: string, cause?: unknown): HandlerResult {
   const detail =
-    cause === undefined ? undefined : redact(cause instanceof Error ? cause.message : String(cause));
+    cause === undefined ? undefined : redact(cause instanceof Error ? cause.message : looseString(cause));
   return {
     status,
     body: { error: { code, remediation, ...(detail ? { detail } : {}) } },
@@ -204,7 +212,7 @@ function fail(status: number, code: string, remediation: string, cause?: unknown
 /** Maps a validator throw (`'400 <remediation>'`) to a 400 INVALID_PARAMS. */
 function invalidParams(err: unknown): HandlerResult {
   if (err instanceof InvalidDomainError) {
-    return fail(400, 'INVALID_PARAMS', `sourceDomain ${err.domainId} is not supported.`);
+    return fail(400, 'INVALID_PARAMS', `sourceDomain ${String(err.domainId)} is not supported.`);
   }
   const raw = err instanceof Error ? err.message : 'bad request';
   return fail(400, 'INVALID_PARAMS', redact(raw.replace(/^400\s*/, '')));
@@ -269,7 +277,7 @@ async function probeAttestation(
   const doFetch = deps.fetch ?? (typeof fetch !== 'undefined' ? fetch : undefined);
   if (!base || !doFetch) return { attempt: 0, attestationReady: false };
 
-  const url = `${base}/v2/messages/${sourceDomain}?transactionHash=${encodeURIComponent(burnTxHash)}`;
+  const url = `${base}/v2/messages/${String(sourceDomain)}?transactionHash=${encodeURIComponent(burnTxHash)}`;
   try {
     const res = await doFetch(url, {
       headers: { Accept: 'application/json' },
@@ -277,15 +285,15 @@ async function probeAttestation(
     });
     if (!res.ok) return { attempt: 1, attestationReady: false };
     const data = (await res.json()) as {
-      messages?: Array<{
+      messages?: {
         status?: string;
         attestation?: string;
         decodedMessage?: {
           finalityThresholdExecuted?: number | string | null;
           delayReason?: string | null;
         };
-      }>;
-    };
+      }[];
+    } | null;
     const message = data?.messages?.[0];
     if (!message) return { attempt: 1, attestationReady: false };
     const executed = message.decodedMessage?.finalityThresholdExecuted;
@@ -336,7 +344,7 @@ export async function handleInitiate(input: ApiInput, deps: HandlerDeps): Promis
   }
 
   if (params.sourceDomain !== EVM_SOURCE_DOMAIN) {
-    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${EVM_SOURCE_DOMAIN} (Base).`);
+    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${String(EVM_SOURCE_DOMAIN)} (Base).`);
   }
 
   const mode = input.transferMode;
@@ -348,7 +356,7 @@ export async function handleInitiate(input: ApiInput, deps: HandlerDeps): Promis
   if (input.maxFee !== undefined && input.maxFee !== null && input.maxFee !== '') {
     let fee: bigint;
     try {
-      fee = parseAmountBase6(String(input.maxFee));
+      fee = parseAmountBase6(looseString(input.maxFee));
     } catch (e) {
       return invalidParams(e);
     }
@@ -458,7 +466,7 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
   }
 
   if (params.sourceDomain !== EVM_SOURCE_DOMAIN) {
-    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${EVM_SOURCE_DOMAIN} (Base).`);
+    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${String(EVM_SOURCE_DOMAIN)} (Base).`);
   }
   const mode = input.transferMode;
   if (mode !== 'fast' && mode !== 'standard') {
@@ -519,7 +527,7 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
     return invalidParams(e);
   }
   if (intent.sourceDomain !== EVM_SOURCE_DOMAIN) {
-    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${EVM_SOURCE_DOMAIN} (Base).`);
+    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${String(EVM_SOURCE_DOMAIN)} (Base).`);
   }
   if (deps.maxMintBase6 !== undefined && BigInt(intent.amount) > deps.maxMintBase6) {
     return fail(400, 'AMOUNT_TOO_LARGE', 'Amount exceeds MAX_MINT_AMOUNT_USDC.');
@@ -562,7 +570,7 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
                 : { networkPassphrase: transport.networkPassphrase }),
             }
           : {}),
-      } as ReceiveParams);
+      });
     } catch (e) {
       return await settleFailure(e, params.burnTxHash, deps, intent);
     }
@@ -712,7 +720,7 @@ async function settleFailure(
 
 function toDomain(value: unknown): number | null {
   if (value === undefined || value === null || value === '') return null;
-  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  const n = typeof value === 'number' ? value : Number(looseString(value).trim());
   return Number.isInteger(n) ? n : null;
 }
 
@@ -758,7 +766,7 @@ export async function handleFees(input: ApiInput, deps: HandlerDeps): Promise<Ha
     assertSupportedDomain(destDomain);
   } catch (e) {
     if (e instanceof InvalidDomainError) {
-      return fail(400, 'INVALID_DOMAIN', `Domain ${e.domainId} is not a supported CCTP domain.`);
+      return fail(400, 'INVALID_DOMAIN', `Domain ${String(e.domainId)} is not a supported CCTP domain.`);
     }
     return invalidParams(e);
   }
@@ -768,7 +776,7 @@ export async function handleFees(input: ApiInput, deps: HandlerDeps): Promise<Ha
     return fail(503, 'FEE_UNAVAILABLE', 'Fee quotes are unavailable. Retry later or use Standard.');
   }
 
-  const key = `fees:${sourceDomain}:${destDomain}`;
+  const key = `fees:${String(sourceDomain)}:${String(destDomain)}`;
   const now = nowMs(deps);
   let entry: FeeCacheEntry | null = await deps.feeCache.get(key);
   if (!entry || now - entry.cachedAtMs > FEE_CACHE_TTL_MS) {
@@ -785,7 +793,7 @@ export async function handleFees(input: ApiInput, deps: HandlerDeps): Promise<Ha
     return fail(
       503,
       'FEE_UNAVAILABLE',
-      `No ${mode} tier available for ${sourceDomain}→${destDomain}.`,
+      `No ${mode} tier available for ${String(sourceDomain)}→${String(destDomain)}.`,
     );
   }
 

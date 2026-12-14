@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-function parseExample(path: string): Record<string, string> {
+function parseExample(path: string | URL): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of readFileSync(path, 'utf8').split('\n')) {
-    const m = line.match(/^(VITE_\w+)=(.*)$/);
-    if (m) out[m[1]] = m[2].trim();
+    const m = /^(VITE_\w+)=(.*)$/.exec(line);
+    const key = m?.[1];
+    const value = m?.[2];
+    if (key !== undefined && value !== undefined) out[key] = value.trim();
   }
   return out;
 }

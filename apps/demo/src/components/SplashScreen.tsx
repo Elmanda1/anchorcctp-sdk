@@ -15,7 +15,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onDone }) => {
   }, [onDone]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => onDoneRef.current(), 1700);
+    const timer = window.setTimeout(() => { onDoneRef.current(); }, 1700);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onDoneRef.current();
     };

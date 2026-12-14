@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { DOCS_URL } from "../../config/links";
 import "./AnimatedFooter.css";
 
@@ -56,7 +55,7 @@ export function AnimatedFooter({ onNavigate }: AnimatedFooterProps) {
           <div className="lg:col-span-5">
             <button
               type="button"
-              onClick={() => go('home')}
+              onClick={() => { go('home'); }}
               className="flex cursor-pointer items-center gap-3 text-left"
             >
               <img
@@ -165,7 +164,7 @@ export function AnimatedFooter({ onNavigate }: AnimatedFooterProps) {
                 <li>
                   <button
                     type="button"
-                    onClick={() => go('privacy')}
+                    onClick={() => { go('privacy'); }}
                     className="cursor-pointer transition-colors hover:text-white"
                   >
                     Privacy
@@ -174,7 +173,7 @@ export function AnimatedFooter({ onNavigate }: AnimatedFooterProps) {
                 <li>
                   <button
                     type="button"
-                    onClick={() => go('terms')}
+                    onClick={() => { go('terms'); }}
                     className="cursor-pointer transition-colors hover:text-white"
                   >
                     Terms
@@ -183,7 +182,7 @@ export function AnimatedFooter({ onNavigate }: AnimatedFooterProps) {
                 <li>
                   <button
                     type="button"
-                    onClick={() => go('support')}
+                    onClick={() => { go('support'); }}
                     className="cursor-pointer transition-colors hover:text-white"
                   >
                     Support

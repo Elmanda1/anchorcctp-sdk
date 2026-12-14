@@ -50,7 +50,7 @@ const realGate = createRealGate({ maxConcurrentReceives: 5, active: () => active
 
 let cctpClient: ReturnType<typeof createAnchorCCTPFromEnv> | null = null;
 if (!SIM_MODE) {
-  cctpClient = createAnchorCCTPFromEnv(process.env as Record<string, string | undefined>, {
+  cctpClient = createAnchorCCTPFromEnv(process.env, {
     maxRetries: SETTLE_MAX_RETRIES,
   });
 }
@@ -67,7 +67,9 @@ const ALLOWED_ORIGINS = [
 
 const NETWORK_PASSPHRASE =
   (env.STELLAR_NETWORK ?? 'testnet') === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
-const horizonServer = cctpClient ? new Horizon.Server(env.HORIZON_URL as string) : null;
+const horizonUrl = env.HORIZON_URL;
+if (cctpClient && !horizonUrl) throw new Error('HORIZON_URL is required when SIM_MODE is off.');
+const horizonServer = cctpClient && horizonUrl ? new Horizon.Server(horizonUrl) : null;
 
 /** The sponsor's real sequence — `'0'` would be account sequence 1 and get rejected. */
 async function readSponsorSequence(): Promise<string | undefined> {
@@ -78,8 +80,8 @@ async function readSponsorSequence(): Promise<string | undefined> {
 
 /** SIM_MODE has no signer — settle must fail as a mint error, never silently pass. */
 const simCctp = {
-  async receive(): Promise<ReceiveResult> {
-    throw new Error('receive() is unavailable: the server is running in SIM_MODE.');
+  receive(): Promise<ReceiveResult> {
+    return Promise.reject(new Error('receive() is unavailable: the server is running in SIM_MODE.'));
   },
 };
 
@@ -99,7 +101,11 @@ const handlerDeps: HandlerDeps = {
         settleTransport: {
           sponsorAccount: cctpClient.destinationAddress,
           rpc: cctpClient.sorobanTransport,
-          readSequence: async () => (await readSponsorSequence()) as string,
+          readSequence: async () => {
+            const sequence = await readSponsorSequence();
+            if (sequence === undefined) throw new Error('Sponsor account sequence is unavailable.');
+            return sequence;
+          },
           networkPassphrase: NETWORK_PASSPHRASE,
         },
       }
@@ -122,7 +128,7 @@ function withLiveSequence(client: AnchorCCTP): AnchorCCTP {
         networkPassphrase: params.networkPassphrase ?? NETWORK_PASSPHRASE,
       });
     },
-  } as AnchorCCTP;
+  };
 }
 
 // ─── Headers ─────────────────────────────────────────────────────────────────
@@ -188,7 +194,7 @@ function sendHandlerResult(res: ServerResponse, result: HandlerResult): void {
  * Reads a capped JSON body. Returns `undefined` only when a response was already written
  * (413 from the cap, 400 INVALID_JSON on a parse failure); `JSON.parse` never yields `undefined`.
  */
-async function readJsonBody(req: IncomingMessage, res: ServerResponse): Promise<unknown | undefined> {
+async function readJsonBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   // Headers first: a 413 from the cap is a response too (F5).
   setApiHeaders(res);
   const bodyResult = await readBodyCapped(req, res);
@@ -210,7 +216,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   // ─── GET /api/config ─────────────────────────────────────────────
   if (method === 'GET' && url.startsWith('/api/config')) {
     setApiHeaders(res);
-    return jsonRes(res, 200, publicConfigBundle(env));
+    jsonRes(res, 200, publicConfigBundle(env));
+    return;
   }
 
   // ─── GET /api/fees ───────────────────────────────────────────────
@@ -218,13 +225,15 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   // wrappers (Task 9) call the same functions with the same deps shape.
   if (method === 'GET' && url.startsWith('/api/fees')) {
     const q = parseQuery(url);
-    return sendHandlerResult(res, await handleFees({ ...q, ip: getIp(req) }, handlerDeps));
+    sendHandlerResult(res, await handleFees({ ...q, ip: getIp(req) }, handlerDeps));
+    return;
   }
 
   // ─── GET /api/receive/status ─────────────────────────────────────
   if (method === 'GET' && url.startsWith('/api/receive/status')) {
     const q = parseQuery(url);
-    return sendHandlerResult(res, await handleStatus({ ...q, ip: getIp(req) }, handlerDeps));
+    sendHandlerResult(res, await handleStatus({ ...q, ip: getIp(req) }, handlerDeps));
+    return;
   }
 
   // ─── POST /api/receive/initiate ──────────────────────────────────
@@ -232,23 +241,25 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     const parsed = await readJsonBody(req, res);
     if (parsed === undefined) return;
     const origin = req.headers.origin;
-    return sendHandlerResult(
+    sendHandlerResult(
       res,
       await handleInitiate(
         { ...(parsed as Record<string, unknown>), origin, ip: getIp(req) },
         handlerDeps,
       ),
     );
+    return;
   }
 
   // ─── POST /api/receive/settle ────────────────────────────────────
   if (method === 'POST' && url.startsWith('/api/receive/settle')) {
     const parsed = await readJsonBody(req, res);
     if (parsed === undefined) return;
-    return sendHandlerResult(
+    sendHandlerResult(
       res,
       await handleSettle({ ...(parsed as Record<string, unknown>), ip: getIp(req) }, handlerDeps),
     );
+    return;
   }
 
   // ─── POST /api/receive:initiate (legacy local route) ─────────────
@@ -263,7 +274,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       buckets,
       intentStore,
     });
-    return jsonRes(res, postResult.status, postResult.body);
+    jsonRes(res, postResult.status, postResult.body);
+    return;
   }
 
   // ─── GET /api/events (SSE stream) ───────────────────────────────
@@ -279,11 +291,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'bad request';
       const code = e instanceof ParamError ? 'INVALID_PARAMS' : 'UNKNOWN';
-      return sseError(res, 400, code, msg.replace(/^400\s*/, ''));
+      sseError(res, 400, code, msg.replace(/^400\s*/, ''));
+      return;
     }
 
     // replay check
-    if (await replayStore.isProcessed(validated.burnTxHash)) {
+    if (replayStore.isProcessed(validated.burnTxHash)) {
       res.write(`data: ${JSON.stringify({ type: 'settled' })}\n\n`);
       res.end();
       return;
@@ -302,10 +315,17 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     // real mode: gated SSE via core receive
     const gateRes = await gateRealStream(validated, { intents: intentStore, maxMintBase6: MAX_MINT_AMOUNT_USDC });
     if (gateRes.status !== 200) {
-      return sseError(res, gateRes.status, (gateRes.body as { error?: { code?: string } })?.error?.code ?? 'UNKNOWN', (gateRes.body as { error?: { remediation?: string } })?.error?.remediation ?? 'Request rejected.');
+      sseError(res, gateRes.status, (gateRes.body as { error?: { code?: string } }).error?.code ?? 'UNKNOWN', (gateRes.body as { error?: { remediation?: string } }).error?.remediation ?? 'Request rejected.');
+      return;
     }
     if (!realGate.tryAcquire()) {
-      return sseError(res, 429, 'RATE_LIMITED', 'Too many concurrent receives. Try again later.');
+      sseError(res, 429, 'RATE_LIMITED', 'Too many concurrent receives. Try again later.');
+      return;
+    }
+    const realClient = cctpClient;
+    if (!realClient) {
+      sseError(res, 500, 'INTERNAL', 'An unexpected error occurred.');
+      return;
     }
     activeReceives.count++;
     const keepalive = setInterval(() => { try { res.write(': keepalive\n\n'); } catch { /* client gone */ } }, 25_000);
@@ -315,7 +335,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     try {
       const events = await collectSseReal(validated, {
         store: replayStore,
-        clientFactory: () => withLiveSequence(cctpClient!.client),
+        clientFactory: () => withLiveSequence(realClient.client),
       });
       for (const event of events) {
         res.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -344,15 +364,13 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
 
 // ─── Server ──────────────────────────────────────────────────────────────────
 
-const server = createServer(async (req, res) => {
-  try {
-    await handleRequest(req, res);
-  } catch (e) {
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch((e: unknown) => {
     console.error('[events] unhandled:', e);
     if (!res.headersSent) {
       sseError(res, 500, 'INTERNAL', 'An unexpected error occurred.');
     }
-  }
+  });
 });
 
 server.on('close', () => {
@@ -360,5 +378,5 @@ server.on('close', () => {
 });
 
 server.listen(PORT, () => {
-  console.log(`[events] listening on http://localhost:${PORT} (sim=${SIM_MODE})`);
+  console.log(`[events] listening on http://localhost:${String(PORT)} (sim=${String(SIM_MODE)})`);
 });

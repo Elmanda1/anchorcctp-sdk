@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check } from '@phosphor-icons/react';
+import { CheckIcon } from '@phosphor-icons/react';
 
-export type TerminalLine = { kind: 'command' | 'check' | 'result'; text: string };
+export interface TerminalLine { kind: 'command' | 'check' | 'result'; text: string }
 
 const INSTALL_LINES: TerminalLine[] = [
   { kind: 'command', text: 'npm i @anchor-cctp/core-sdk @anchor-cctp/cli' },
@@ -25,7 +25,8 @@ export const AnimatedTerminal = React.forwardRef<HTMLDivElement, AnimatedTermina
     const [reduced] = useState(
       () =>
         typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     );
     const [index, setIndex] = useState(0);
     const [chars, setChars] = useState(0);
@@ -35,6 +36,7 @@ export const AnimatedTerminal = React.forwardRef<HTMLDivElement, AnimatedTermina
       if (!el || typeof IntersectionObserver === 'undefined') return;
       const observer = new IntersectionObserver(
         ([entry]) => {
+          if (!entry) return;
           setActive(entry.isIntersecting);
           if (!entry.isIntersecting) {
             setIndex(0);
@@ -44,7 +46,7 @@ export const AnimatedTerminal = React.forwardRef<HTMLDivElement, AnimatedTermina
         { threshold: 0.35 },
       );
       observer.observe(el);
-      return () => observer.disconnect();
+      return () => { observer.disconnect(); };
     }, []);
 
     useEffect(() => {
@@ -53,8 +55,8 @@ export const AnimatedTerminal = React.forwardRef<HTMLDivElement, AnimatedTermina
       if (!line) return;
 
       if (line.kind === 'command' && chars < line.text.length) {
-        const timer = window.setTimeout(() => setChars((value) => value + 1), 22);
-        return () => window.clearTimeout(timer);
+        const timer = window.setTimeout(() => { setChars((value) => value + 1); }, 22);
+        return () => { window.clearTimeout(timer); };
       }
 
       if (index < lines.length - 1) {
@@ -65,20 +67,20 @@ export const AnimatedTerminal = React.forwardRef<HTMLDivElement, AnimatedTermina
           },
           line.kind === 'command' ? 420 : 360,
         );
-        return () => window.clearTimeout(timer);
+        return () => { window.clearTimeout(timer); };
       }
 
       const timer = window.setTimeout(() => {
         setIndex(0);
         setChars(0);
       }, 2600);
-      return () => window.clearTimeout(timer);
+      return () => { window.clearTimeout(timer); };
     }, [active, reduced, index, chars, lines]);
 
+    const lastLine = lines[lines.length - 1];
     const done =
       index >= lines.length - 1 &&
-      (lines[lines.length - 1].kind !== 'command' ||
-        chars >= lines[lines.length - 1].text.length);
+      (lastLine?.kind !== 'command' || chars >= lastLine.text.length);
 
     const setRootRef = (node: HTMLDivElement | null) => {
       containerRef.current = node;
@@ -122,7 +124,7 @@ export const AnimatedTerminal = React.forwardRef<HTMLDivElement, AnimatedTermina
                   key={i}
                   className="terminal-line-in flex items-center gap-2 text-slate-300"
                 >
-                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" weight="bold" />
+                  <CheckIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" weight="bold" />
                   <span>{line.text}</span>
                 </div>
               );

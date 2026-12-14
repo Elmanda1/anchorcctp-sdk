@@ -12,11 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { ctor } = vi.hoisted(() => ({ ctor: vi.fn() }));
 
 vi.mock('@upstash/redis', () => ({
-  Redis: class {
-    constructor(opts: unknown) {
-      ctor(opts);
-    }
-  },
+  Redis: ctor,
 }));
 
 import { createKvClient } from './kv.js';

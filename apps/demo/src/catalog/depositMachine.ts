@@ -92,7 +92,7 @@ export function parseUsdcBase6(raw: string): bigint {
   const trimmed = raw.trim();
   if (!trimmed) throw new Error('Amount must be positive USDC with ≤6 decimals');
   if (!/^\d+(\.\d{1,6})?$/.test(trimmed)) throw new Error('Amount must be positive USDC with ≤6 decimals precision');
-  const [whole, frac = ''] = trimmed.split('.');
+  const [whole = '0', frac = ''] = trimmed.split('.');
   const padded = frac.padEnd(6, '0');
   const val = BigInt(whole) * 1_000_000n + BigInt(padded);
   if (val <= 0n) throw new Error('Amount must be positive USDC with ≤6 decimals');
@@ -264,7 +264,7 @@ export function reduceDeposit(state: DepositState, event: DepositEvent): Deposit
  * younger than 5 minutes.
  */
 export function isQuoteFresh(quote: FeeQuote | undefined, mode: TransferMode, nowMs: number): boolean {
-  if (!quote || quote.mode !== mode) return false;
+  if (quote?.mode !== mode) return false;
   const age = nowMs - quote.fetchedAt;
   return age >= 0 && age <= QUOTE_MAX_AGE_MS;
 }
@@ -273,7 +273,7 @@ export function isQuoteFresh(quote: FeeQuote | undefined, mode: TransferMode, no
 function scale6(raw: string): bigint | null {
   const trimmed = raw.trim();
   if (!/^\d+(\.\d{1,6})?$/.test(trimmed)) return null;
-  const [whole, frac = ''] = trimmed.split('.');
+  const [whole = '0', frac = ''] = trimmed.split('.');
   return BigInt(whole) * 1_000_000n + BigInt(frac.padEnd(6, '0'));
 }
 
@@ -357,7 +357,7 @@ export async function postReceiveIntent(
     const msg =
       typeof body.error?.remediation === 'string'
         ? body.error.remediation
-        : `Server returned ${res.status}`;
+        : `Server returned ${String(res.status)}`;
     throw new Error(msg);
   }
 }

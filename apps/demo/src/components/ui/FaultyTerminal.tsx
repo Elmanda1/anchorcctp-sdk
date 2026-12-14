@@ -152,8 +152,8 @@ void main() {
   outExtra = vec4(max(on1, fade1.xy), max(level, fade1.z), max(heat, fade1.w));
 }`;
 
-const fontArray = `const uint FONT[${FONT_BITS.length}] = uint[${FONT_BITS.length}](${FONT_BITS.map(
-  bits => `${bits}u`
+const fontArray = `const uint FONT[${String(FONT_BITS.length)}] = uint[${String(FONT_BITS.length)}](${FONT_BITS.map(
+  bits => `${String(bits)}u`
 ).join(', ')});`;
 
 const MAIN_FRAGMENT = `#version 300 es
@@ -183,7 +183,7 @@ uniform float uGlow;
 uniform float uScramble;
 uniform float uMouseGlow;
 uniform float uVignette;
-uniform vec4 uClicks[${MAX_CLICKS}];
+uniform vec4 uClicks[${String(MAX_CLICKS)}];
 uniform int uClickMode;
 uniform float uClickSeconds;
 uniform float uClock;
@@ -343,7 +343,7 @@ void main() {
   clickTear = 0.0;
   clickSplit = 0.0;
   if (uClickMode > 0) {
-    for (int k = 0; k < ${MAX_CLICKS}; k++) {
+    for (int k = 0; k < ${String(MAX_CLICKS)}; k++) {
       vec4 click = uClicks[k];
       if (click.w <= 0.0) continue;
       float age = uClock - click.z;
@@ -445,10 +445,10 @@ void main() {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-type LinkedProgram = {
+interface LinkedProgram {
   program: WebGLProgram;
   uniforms: Record<string, WebGLUniformLocation | null>;
-};
+}
 
 const compile = (gl: WebGL2RenderingContext, type: number, source: string) => {
   const shader = gl.createShader(type);
@@ -470,7 +470,7 @@ const link = (
   } | null;
   const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
   const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  const program = gl.createProgram();
+  const program = gl.createProgram() as WebGLProgram | null;
   if (!vertex || !fragment || !program) {
     if (vertex) gl.deleteShader(vertex);
     if (fragment) gl.deleteShader(fragment);
@@ -494,7 +494,7 @@ const link = (
       return;
     }
     const uniforms: Record<string, WebGLUniformLocation | null> = {};
-    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
     for (let i = 0; i < count; i++) {
       const info = gl.getActiveUniform(program, i);
       if (!info) continue;
@@ -509,7 +509,7 @@ const link = (
 };
 
 const hexToRgb = (hex: string): [number, number, number] => {
-  let h = String(hex || '#3E6BFF')
+  let h = (hex || '#3E6BFF')
     .replace('#', '')
     .trim();
   if (h.length === 3 || h.length === 4) {
@@ -526,7 +526,7 @@ const hexToRgb = (hex: string): [number, number, number] => {
 
 export interface FaultyTerminalProps extends React.HTMLAttributes<HTMLDivElement> {
   scale?: number;
-  gridMul?: [number, number];
+  gridMul?: [number, number] | null;
   digitSize?: number;
   timeScale?: number;
   pause?: boolean;
@@ -641,6 +641,7 @@ export default function FaultyTerminal({
       gl.deleteProgram(mainShader.program);
       return;
     }
+    const uloc = (uniforms: LinkedProgram['uniforms'], name: string) => uniforms[name] ?? null;
     const cu = cellShader.uniforms;
     const mu = mainShader.uniforms;
     const vao = gl.createVertexArray();
@@ -665,8 +666,13 @@ export default function FaultyTerminal({
       return { rings, extra, framebuffer };
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const targetAt = (index: number) => {
+      const target = targets[index];
+      if (!target) throw new Error(`FaultyTerminal: missing render target ${String(index)}`);
+      return target;
+    };
 
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const view = { width: 1, height: 1, ratio: 1, columns: 1 };
     const cells = { x: 0, y: 0, w: 1, h: 1, key: '' };
     const pointer = { x: 0.5, y: 0.5, inside: false };
@@ -696,7 +702,7 @@ export default function FaultyTerminal({
       const x1 = Math.floor((uvMax * s.scale + margin) * gridX) + 2;
       const y0 = Math.floor((uvMin * s.scale - margin) * s.gridY) - 2;
       const y1 = Math.floor((uvMax * s.scale + margin) * s.gridY) + 2;
-      const key = `${x0}:${x1}:${y0}:${y1}`;
+      const key = `${String(x0)}:${String(x1)}:${String(y0)}:${String(y1)}`;
       if (key === cells.key) return;
       cells.key = key;
       cells.x = x0;
@@ -713,8 +719,8 @@ export default function FaultyTerminal({
     };
 
     const stepCells = (s: typeof settings, decay: number) => {
-      const source = targets[current];
-      const target = targets[1 - current];
+      const source = targetAt(current);
+      const target = targetAt(1 - current);
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       gl.viewport(0, 0, cells.w, cells.h);
@@ -724,21 +730,21 @@ export default function FaultyTerminal({
       gl.bindTexture(gl.TEXTURE_2D, source.rings);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, source.extra);
-      gl.uniform1i(cu.uPrev0, 0);
-      gl.uniform1i(cu.uPrev1, 1);
-      gl.uniform1f(cu.iTime, iTime);
-      gl.uniform2f(cu.uGridMul, (s.gridX * view.columns) / 15, s.gridY / 15);
-      gl.uniform1f(cu.uNoiseAmp, s.noiseAmp);
-      gl.uniform1f(cu.uScale, s.scale);
-      gl.uniform2f(cu.uMouse, mouse.x, mouse.y);
-      gl.uniform1f(cu.uMouseStrength, s.mouseStrength);
-      gl.uniform1f(cu.uUseMouse, s.mouseReact ? 1 : 0);
-      gl.uniform1f(cu.uPageLoadProgress, introClock);
-      gl.uniform1f(cu.uUsePageLoadAnimation, s.pageLoadAnimation ? 1 : 0);
-      gl.uniform2i(cu.uOrigin, cells.x, cells.y);
-      gl.uniform1f(cu.uDecay, decay);
-      gl.uniform1f(cu.uFresh, fresh ? 1 : 0);
-      gl.uniform1f(cu.uHover, hover);
+      gl.uniform1i(uloc(cu, 'uPrev0'), 0);
+      gl.uniform1i(uloc(cu, 'uPrev1'), 1);
+      gl.uniform1f(uloc(cu, 'iTime'), iTime);
+      gl.uniform2f(uloc(cu, 'uGridMul'), (s.gridX * view.columns) / 15, s.gridY / 15);
+      gl.uniform1f(uloc(cu, 'uNoiseAmp'), s.noiseAmp);
+      gl.uniform1f(uloc(cu, 'uScale'), s.scale);
+      gl.uniform2f(uloc(cu, 'uMouse'), mouse.x, mouse.y);
+      gl.uniform1f(uloc(cu, 'uMouseStrength'), s.mouseStrength);
+      gl.uniform1f(uloc(cu, 'uUseMouse'), s.mouseReact ? 1 : 0);
+      gl.uniform1f(uloc(cu, 'uPageLoadProgress'), introClock);
+      gl.uniform1f(uloc(cu, 'uUsePageLoadAnimation'), s.pageLoadAnimation ? 1 : 0);
+      gl.uniform2i(uloc(cu, 'uOrigin'), cells.x, cells.y);
+      gl.uniform1f(uloc(cu, 'uDecay'), decay);
+      gl.uniform1f(uloc(cu, 'uFresh'), fresh ? 1 : 0);
+      gl.uniform1f(uloc(cu, 'uHover'), hover);
       gl.bindVertexArray(vao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -748,7 +754,7 @@ export default function FaultyTerminal({
 
     const draw = () => {
       const s = settingsRef.current;
-      const source = targets[current];
+      const source = targetAt(current);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -757,33 +763,33 @@ export default function FaultyTerminal({
       gl.bindTexture(gl.TEXTURE_2D, source.rings);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, source.extra);
-      gl.uniform1i(mu.uRings0, 0);
-      gl.uniform1i(mu.uRings1, 1);
-      gl.uniform1f(mu.iTime, iTime);
-      gl.uniform3f(mu.iResolution, canvas.width, canvas.height, canvas.width / canvas.height);
-      gl.uniform1f(mu.uScale, s.scale);
-      gl.uniform2f(mu.uGridMul, (s.gridX * view.columns) / 15, s.gridY / 15);
-      gl.uniform1f(mu.uDigitSize, s.digitSize);
-      gl.uniform1f(mu.uScanlineIntensity, s.scanlineIntensity);
-      gl.uniform1f(mu.uGlitchAmount, reduce ? 0 : s.glitchAmount);
-      gl.uniform1f(mu.uFlickerAmount, reduce ? 0 : s.flickerAmount);
-      gl.uniform1f(mu.uChromaticAberration, s.chromaticAberration);
-      gl.uniform1f(mu.uDither, s.dither);
-      gl.uniform1f(mu.uCurvature, s.curvature);
-      gl.uniform3fv(mu.uTint, hexToRgb(s.tint));
-      gl.uniform1f(mu.uBrightness, s.brightness);
-      gl.uniform1f(mu.uLightMode, s.lightMode ? 1 : 0);
-      gl.uniform2i(mu.uOrigin, cells.x, cells.y);
-      gl.uniform2i(mu.uCellCount, cells.w, cells.h);
-      gl.uniform1i(mu.uGlyphs, s.glyphs);
-      gl.uniform1f(mu.uGlow, s.glow);
-      gl.uniform1f(mu.uScramble, s.scramble);
-      gl.uniform1f(mu.uMouseGlow, s.mouseGlow);
-      gl.uniform1f(mu.uVignette, s.vignette);
-      gl.uniform4fv(mu.uClicks, clicks);
-      gl.uniform1i(mu.uClickMode, s.clickEffect);
-      gl.uniform1f(mu.uClickSeconds, s.clickSeconds);
-      gl.uniform1f(mu.uClock, clock);
+      gl.uniform1i(uloc(mu, 'uRings0'), 0);
+      gl.uniform1i(uloc(mu, 'uRings1'), 1);
+      gl.uniform1f(uloc(mu, 'iTime'), iTime);
+      gl.uniform3f(uloc(mu, 'iResolution'), canvas.width, canvas.height, canvas.width / canvas.height);
+      gl.uniform1f(uloc(mu, 'uScale'), s.scale);
+      gl.uniform2f(uloc(mu, 'uGridMul'), (s.gridX * view.columns) / 15, s.gridY / 15);
+      gl.uniform1f(uloc(mu, 'uDigitSize'), s.digitSize);
+      gl.uniform1f(uloc(mu, 'uScanlineIntensity'), s.scanlineIntensity);
+      gl.uniform1f(uloc(mu, 'uGlitchAmount'), reduce ? 0 : s.glitchAmount);
+      gl.uniform1f(uloc(mu, 'uFlickerAmount'), reduce ? 0 : s.flickerAmount);
+      gl.uniform1f(uloc(mu, 'uChromaticAberration'), s.chromaticAberration);
+      gl.uniform1f(uloc(mu, 'uDither'), s.dither);
+      gl.uniform1f(uloc(mu, 'uCurvature'), s.curvature);
+      gl.uniform3fv(uloc(mu, 'uTint'), hexToRgb(s.tint));
+      gl.uniform1f(uloc(mu, 'uBrightness'), s.brightness);
+      gl.uniform1f(uloc(mu, 'uLightMode'), s.lightMode ? 1 : 0);
+      gl.uniform2i(uloc(mu, 'uOrigin'), cells.x, cells.y);
+      gl.uniform2i(uloc(mu, 'uCellCount'), cells.w, cells.h);
+      gl.uniform1i(uloc(mu, 'uGlyphs'), s.glyphs);
+      gl.uniform1f(uloc(mu, 'uGlow'), s.glow);
+      gl.uniform1f(uloc(mu, 'uScramble'), s.scramble);
+      gl.uniform1f(uloc(mu, 'uMouseGlow'), s.mouseGlow);
+      gl.uniform1f(uloc(mu, 'uVignette'), s.vignette);
+      gl.uniform4fv(uloc(mu, 'uClicks'), clicks);
+      gl.uniform1i(uloc(mu, 'uClickMode'), s.clickEffect);
+      gl.uniform1f(uloc(mu, 'uClickSeconds'), s.clickSeconds);
+      gl.uniform1f(uloc(mu, 'uClock'), clock);
       gl.bindVertexArray(vao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
@@ -793,7 +799,8 @@ export default function FaultyTerminal({
       const s = settingsRef.current;
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
-      view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
+      const requestedDpr = s.dpr ?? 0;
+      view.ratio = Math.min((requestedDpr !== 0 && !Number.isNaN(requestedDpr) ? requestedDpr : window.devicePixelRatio) || 1, 2);
       view.columns = Math.min(1, view.width / view.height / 1.5);
       canvas.width = Math.max(1, Math.round(view.width * view.ratio));
       canvas.height = Math.max(1, Math.round(view.height * view.ratio));
@@ -818,7 +825,7 @@ export default function FaultyTerminal({
       mouse.y += (targetY - mouse.y) * follow;
       hover += ((pointer.inside ? 1 : 0) - hover) * (1 - Math.exp(-dt / 0.35));
       for (let k = 0; k < MAX_CLICKS; k++) {
-        if (clicks[k * 4 + 3] > 0 && clock - clicks[k * 4 + 2] > s.clickSeconds) clicks[k * 4 + 3] = 0;
+        if ((clicks[k * 4 + 3] ?? 0) > 0 && clock - (clicks[k * 4 + 2] ?? 0) > s.clickSeconds) clicks[k * 4 + 3] = 0;
       }
       layoutCells(s);
       const decay = s.persistence > 0 ? Math.exp(-dt / (0.08 + s.persistence * 1.4)) : 0;
@@ -828,7 +835,7 @@ export default function FaultyTerminal({
       let busy = !(s.pause || reduce) || introClock < 1;
       busy = busy || Math.abs(targetX - mouse.x) + Math.abs(targetY - mouse.y) > 0.0001;
       busy = busy || Math.abs((pointer.inside ? 1 : 0) - hover) > 0.001;
-      for (let k = 0; k < MAX_CLICKS; k++) busy = busy || clicks[k * 4 + 3] > 0;
+      for (let k = 0; k < MAX_CLICKS; k++) busy = busy || (clicks[k * 4 + 3] ?? 0) > 0;
       quiet = busy ? 0 : quiet + dt;
       if (quiet < 2.5) raf = requestAnimationFrame(frame);
     };
@@ -877,7 +884,7 @@ export default function FaultyTerminal({
       wake();
     };
 
-    const onVisibility = () => wake();
+    const onVisibility = () => { wake(); };
 
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);

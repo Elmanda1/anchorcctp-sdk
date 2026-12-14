@@ -2,12 +2,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk';
 import {
-  ArrowRight,
-  CheckCircle,
-  WarningCircle,
-  ArrowsClockwise,
-  WifiHigh,
-  WifiSlash,
+  ArrowRightIcon,
+  CheckCircleIcon,
+  WarningCircleIcon,
+  ArrowsClockwiseIcon,
+  WifiHighIcon,
+  WifiSlashIcon,
 } from '@phosphor-icons/react';
 import { WalletState, fetchBalances } from '../wallet/freighter';
 import { loadNetworkConfig } from '../config/network';
@@ -197,7 +197,8 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     return true;
   });
 
-  const activeDomain = CCTP_DOMAINS[selectedDomainId] || CCTP_DOMAINS[0];
+  const activeDomain = CCTP_DOMAINS[selectedDomainId] ?? CCTP_DOMAINS[0];
+  if (!activeDomain) throw new Error('CCTP_DOMAINS is missing the default domain 0');
 
   const network = React.useMemo(() => {
     try { return loadNetworkConfig().network; } catch { return 'testnet'; }
@@ -243,7 +244,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
   useEffect(() => {
     if (wallet.connected && wallet.address) {
-      refreshBalances();
+      void refreshBalances();
       checkNetwork();
     } else {
       setXlmBalance(null);
@@ -278,9 +279,9 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   );
 
   /** Latest pollOnce, assigned once it exists, to break the schedule/poll cycle. */
-  const pollOnceRef = useRef<() => Promise<void>>(async () => {});
+  const pollOnceRef = useRef<() => Promise<void>>(() => Promise.resolve());
 
-  const settleRunRef = useRef<(run: TransferRun) => Promise<void>>(async () => {});
+  const settleRunRef = useRef<(run: TransferRun) => Promise<void>>(() => Promise.resolve());
 
   /** Spec §7: 5s with jitter, 15s after 2 minutes. A fixed `setInterval` cannot
    *  express either the jitter or the backoff. */
@@ -304,7 +305,8 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
    */
   const pollOnce = useCallback(async () => {
     const run = runRef.current;
-    if (!run || !pollingRef.current) return;
+    const isPollingActive = () => pollingRef.current;
+    if (!run || !isPollingActive()) return;
 
     let frame: StatusFrame;
     try {
@@ -314,19 +316,20 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         amount: run.amount,
       });
       const res = await fetch(`/api/receive/status?${query.toString()}`);
-      const body = (await res.json().catch(() => ({}))) as StatusFrame & {
-        error?: { remediation?: string };
-      };
+      const body = (await res.json().catch(() => ({}))) as
+        | (StatusFrame & { error?: { remediation?: string } })
+        | null;
       if (!res.ok) {
         finishRun();
         setDeposit((s) =>
           reduceDeposit(s, {
             type: 'error',
-            message: body?.error?.remediation ?? `Status request failed (${res.status})`,
+            message: body?.error?.remediation ?? `Status request failed (${String(res.status)})`,
           }),
         );
         return;
       }
+      if (body === null) throw new Error('Status response body was empty.');
       frame = body;
     } catch {
       finishRun();
@@ -334,7 +337,8 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       return;
     }
 
-    if (!pollingRef.current) return; // cancelled while the request was in flight
+    // Re-read the ref: it may have been cleared while the request was in flight.
+    if (!isPollingActive()) return; // cancelled while the request was in flight
     setDeposit((s) => reduceDeposit(s, { type: 'status', frame }));
 
     if (frame.status === 'settled' || frame.status === 'failed') {
@@ -374,7 +378,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           ...(run.maxFee ? { maxFee: run.maxFee } : {}),
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as {
+      const body = ((await res.json().catch(() => ({}))) ?? {}) as {
         receipt?: { stellarAmount?: string; mintTxHash?: string; dust?: string };
         error?: { code?: string; remediation?: string; detail?: string };
       };
@@ -382,8 +386,8 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         finishRun();
         // `fail()` in handlers.ts carries the upstream cause in `detail`; without it a 502
         // reads as "Receive failed. Retry later." and the real fault stays invisible.
-        const why = body?.error?.remediation ?? `Settle failed (${res.status})`;
-        const detail = body?.error?.detail;
+        const why = body.error?.remediation ?? `Settle failed (${String(res.status)})`;
+        const detail = body.error?.detail;
         setDeposit((s) =>
           reduceDeposit(s, {
             type: 'error',
@@ -398,7 +402,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           type: 'settled',
           simulated: false,
           txHash: body.receipt?.mintTxHash ?? 'UNKNOWN',
-          stellarAmount: String(body.receipt?.stellarAmount ?? ''),
+          stellarAmount: body.receipt?.stellarAmount ?? '',
           ...(body.receipt?.dust === undefined ? {} : { dust: body.receipt.dust }),
         }),
       );
@@ -444,12 +448,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           ...(trimmedMaxFee ? { maxFee: trimmedMaxFee } : {}),
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as {
+      const body = ((await res.json().catch(() => ({}))) ?? {}) as {
         intentId?: string;
         error?: { remediation?: string };
       };
       if (!res.ok) {
-        throw new Error(body?.error?.remediation ?? `Initiate failed (${res.status})`);
+        throw new Error(body.error?.remediation ?? `Initiate failed (${String(res.status)})`);
       }
 
       runRef.current = {
@@ -487,7 +491,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         mode,
       });
       const res = await fetch(`/api/fees?${query.toString()}`);
-      const body = (await res.json().catch(() => ({}))) as {
+      const body = ((await res.json().catch(() => ({}))) ?? {}) as {
         minimumFee?: string;
         finalityThreshold?: number;
         fastTierAvailable?: boolean;
@@ -496,12 +500,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       };
       if (seq !== quoteSeqRef.current) return;
       if (!res.ok) {
-        setQuoteError(body?.error?.remediation ?? `Fee quote unavailable (${res.status}).`);
+        setQuoteError(body.error?.remediation ?? `Fee quote unavailable (${String(res.status)}).`);
         return;
       }
       setQuoteError(null);
       const quote: FeeQuote = {
-        minimumFee: String(body.minimumFee ?? '0'),
+        minimumFee: body.minimumFee ?? '0',
         finalityThreshold: body.finalityThreshold ?? 0,
         fastTierAvailable: body.fastTierAvailable !== false,
         cachedAt: body.cachedAt ?? '',
@@ -663,7 +667,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                   {categories.map((cat) => (
                     <button
                       key={cat.id}
-                      onClick={() => setSelectedCategory(cat.id)}
+                      onClick={() => { setSelectedCategory(cat.id); }}
                       className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
                         selectedCategory === cat.id
                           ? 'bg-[#2553E8] text-white shadow-lg shadow-blue-500/25'
@@ -692,7 +696,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                           animate={{ opacity: 1, scale: 1 }}
                           exit={{ opacity: 0, scale: 0.97 }}
                           key={domain.domainId}
-                          onClick={() => setSelectedDomainId(domain.domainId)}
+                          onClick={() => { setSelectedDomainId(domain.domainId); }}
                           className={`w-full flex items-center gap-3 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                             isSelected
                               ? 'bg-slate-900 border-[#3E6BFF]/70 shadow-md'
@@ -774,7 +778,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       id="usdc-amount"
                       type="number"
                       value={usdcAmount}
-                      onChange={(e) => setUsdcAmount(e.target.value)}
+                      onChange={(e) => { setUsdcAmount(e.target.value); }}
                       disabled={inputsDisabled}
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-white focus:ring-2 focus:ring-[#3E6BFF] focus:border-[#3E6BFF] outline-none transition-all font-mono"
                     />
@@ -787,7 +791,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       id="burn-tx-hash"
                       type="text"
                       value={burnTxHash}
-                      onChange={(e) => setBurnTxHash(e.target.value)}
+                      onChange={(e) => { setBurnTxHash(e.target.value); }}
                       disabled={inputsDisabled}
                       placeholder="0x…"
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-300 focus:ring-2 focus:ring-[#3E6BFF] outline-none transition-all truncate"
@@ -819,12 +823,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       </span>
                       {networkOk === true ? (
                         <span className="inline-flex items-center font-extrabold text-emerald-400">
-                          <WifiHigh className="w-3 h-3 mr-1" />
+                          <WifiHighIcon className="w-3 h-3 mr-1" />
                           {networkLabel} ✓
                         </span>
                       ) : networkOk === false ? (
                         <span className="inline-flex items-center font-extrabold text-rose-400">
-                          <WifiSlash className="w-3 h-3 mr-1" />
+                          <WifiSlashIcon className="w-3 h-3 mr-1" />
                           {networkLabel}
                         </span>
                       ) : null}
@@ -860,7 +864,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       <button
                         key={mode}
                         type="button"
-                        onClick={() => handleModeChange(mode)}
+                        onClick={() => { handleModeChange(mode); }}
                         disabled={inputsDisabled || (mode === 'fast' && fastUnavailable)}
                         className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                           deposit.mode === mode
@@ -882,7 +886,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     id="max-fee"
                     type="text"
                     value={maxFee}
-                    onChange={(e) => setMaxFee(e.target.value)}
+                    onChange={(e) => { setMaxFee(e.target.value); }}
                     placeholder="No cap"
                     disabled={inputsDisabled}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:ring-2 focus:ring-[#3E6BFF] outline-none transition-all"
@@ -892,19 +896,19 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                   </p>
                   {overMax && (
                     <div className="flex items-start text-amber-400 font-bold text-[11px]">
-                      <WarningCircle className="w-3.5 h-3.5 mr-1.5 mt-0.5 shrink-0" />
+                      <WarningCircleIcon className="w-3.5 h-3.5 mr-1.5 mt-0.5 shrink-0" />
                       <span>Quoted fee is above your max — raise the cap or switch to Standard, or this transfer will continue as Standard.</span>
                     </div>
                   )}
                   {fastUnavailable && (
                     <div className="flex items-start text-amber-400 font-bold text-[11px]">
-                      <WarningCircle className="w-3.5 h-3.5 mr-1.5 mt-0.5 shrink-0" />
+                      <WarningCircleIcon className="w-3.5 h-3.5 mr-1.5 mt-0.5 shrink-0" />
                       <span>Fast allowance unavailable for this route — use Standard.</span>
                     </div>
                   )}
                   {quoteError && (
                     <div className="flex items-start text-rose-300 font-bold text-[11px]">
-                      <WarningCircle className="w-3.5 h-3.5 mr-1.5 mt-0.5 shrink-0" />
+                      <WarningCircleIcon className="w-3.5 h-3.5 mr-1.5 mt-0.5 shrink-0" />
                       <span>{quoteError}</span>
                     </div>
                   )}
@@ -918,7 +922,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     <select
                       id="simulate-error"
                       value={simError}
-                      onChange={(e) => setSimError(e.target.value)}
+                      onChange={(e) => { setSimError(e.target.value); }}
                       disabled={inputsDisabled}
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white focus:ring-2 focus:ring-[#3E6BFF] outline-none transition-all"
                     >
@@ -937,18 +941,18 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                 >
                   {inFlight || waiting ? (
                     <>
-                      <ArrowsClockwise className="w-4 h-4 animate-spin" />
+                      <ArrowsClockwiseIcon className="w-4 h-4 animate-spin" />
                       <span>{inFlight ? 'Processing…' : 'Waiting attestation…'}</span>
                     </>
                   ) : deposit.step === 'quoting' ? (
                     <>
-                      <ArrowsClockwise className="w-4 h-4 animate-spin" />
+                      <ArrowsClockwiseIcon className="w-4 h-4 animate-spin" />
                       <span>Re-quoting fee…</span>
                     </>
                   ) : wallet.connected ? (
                     <>
                       <span>Execute Deposit Now</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <ArrowRightIcon className="w-4 h-4" />
                     </>
                   ) : (
                     <span>Connect Freighter Wallet</span>
@@ -1030,7 +1034,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                         </div>
                       )}
                       <div className="flex items-center gap-2 text-emerald-400 font-bold">
-                        <CheckCircle className="w-4 h-4 shrink-0" />
+                        <CheckCircleIcon className="w-4 h-4 shrink-0" />
                         <span>Payment received</span>
                       </div>
                       <div className="flex justify-between text-slate-400">
@@ -1059,7 +1063,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     </div>
                   ) : deposit.step === 'error' && deposit.errorDetails ? (
                     <div className="rounded-xl bg-rose-950/40 border border-rose-800/60 p-3 flex items-start text-rose-300 font-extrabold">
-                      <WarningCircle className="w-4 h-4 mr-1.5 shrink-0 mt-0.5 text-rose-400" />
+                      <WarningCircleIcon className="w-4 h-4 mr-1.5 shrink-0 mt-0.5 text-rose-400" />
                       <span>{deposit.errorDetails}</span>
                     </div>
                   ) : deposit.step === 'cancelled' ? (
@@ -1084,12 +1088,12 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                   ) : !isPreBurn ? (
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 text-slate-300">
-                        <ArrowsClockwise className="w-3.5 h-3.5 animate-spin text-[#3E6BFF]" />
+                        <ArrowsClockwiseIcon className="w-3.5 h-3.5 animate-spin text-[#3E6BFF]" />
                         <span>
                           {deposit.step === 'burning' && 'Verifying wallet & registering burn…'}
-                          {deposit.step === 'fast-wait' && `Fast: attestation in seconds (attempt ${Math.max(deposit.attempts, 1)})`}
+                          {deposit.step === 'fast-wait' && `Fast: attestation in seconds (attempt ${String(Math.max(deposit.attempts, 1))})`}
                           {deposit.step === 'degraded-standard' && 'Fast unavailable — continuing as Standard…'}
-                          {deposit.step === 'attesting' && `Standard: attestation in minutes (attempt ${Math.max(deposit.attempts, 1)})`}
+                          {deposit.step === 'attesting' && `Standard: attestation in minutes (attempt ${String(Math.max(deposit.attempts, 1))})`}
                           {deposit.step === 'settling' && 'Submitting Soroban mint…'}
                         </span>
                       </div>

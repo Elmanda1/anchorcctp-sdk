@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, FileText } from '@phosphor-icons/react';
+import { ArrowLeftIcon, FileTextIcon } from '@phosphor-icons/react';
 
 interface Props {
   onNavigate: (page: 'home' | 'privacy' | 'terms' | 'support') => void;
@@ -9,16 +9,16 @@ export const TermsOfServicePage: React.FC<Props> = ({ onNavigate }) => {
   return (
     <div className="w-full max-w-[900px] mx-auto px-6 py-20 animate-fade-in relative z-10">
       <button 
-        onClick={() => onNavigate('home')}
+        onClick={() => { onNavigate('home'); }}
         className="group flex items-center gap-3 text-slate-400 hover:text-white transition-colors mb-12 font-mono text-sm uppercase tracking-widest"
       >
-        <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+        <ArrowLeftIcon className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
         Back to Home
       </button>
 
       <div className="flex items-center gap-4 mb-8">
         <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20">
-          <FileText className="w-8 h-8" />
+          <FileTextIcon className="w-8 h-8" />
         </div>
         <h1 className="text-4xl md:text-6xl font-black text-white tracking-tighter">Terms of Service</h1>
       </div>

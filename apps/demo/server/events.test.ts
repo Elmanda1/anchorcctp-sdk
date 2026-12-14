@@ -38,21 +38,21 @@ describe('validateEventParams', () => {
 
 describe('publicConfigBundle', () => {
   it('advertises both transfer modes and the server-side fast window (spec §4/R11)', () => {
-    const bundle = publicConfigBundle({} as never);
+    const bundle = publicConfigBundle({});
     expect(bundle.transferModes).toEqual(['fast', 'standard']);
     expect(bundle.fastWindowMs).toBe(DEFAULT_FAST_WINDOW_MS);
     // FAST_WINDOW_MS is the one knob; the advertised window is the one the status
     // frame measures `elapsedMs` against, so they must move together.
-    expect(publicConfigBundle({ FAST_WINDOW_MS: '45000' } as never).fastWindowMs).toBe(45_000);
+    expect(publicConfigBundle({ FAST_WINDOW_MS: '45000' }).fastWindowMs).toBe(45_000);
   });
   it('leaks no secrets', () => {
-    const bundle = publicConfigBundle({ SECRET: 'SDNMRSIZWINOTESTFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234', STELLAR_SECRET: 'SDNMRSIZWINOTESTFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234', VITE_NETWORK: 'testnet' } as never);
+    const bundle = publicConfigBundle({ SECRET: 'SDNMRSIZWINOTESTFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234', STELLAR_SECRET: 'SDNMRSIZWINOTESTFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234', VITE_NETWORK: 'testnet' });
     const text = JSON.stringify(bundle);
     expect(text).not.toMatch(/secret|private|seed|mnemonic|password|token/i);
     expect(text).not.toMatch(/S[A-Z2-7]{55}/);
   });
   it('denies POST without Origin', async () => {
-    const res = await postInitiate({ headers: {} } as never);
+    const res = await postInitiate({ headers: {} });
     expect(res.status).toBe(403);
   });
   it('400 matrix: missing, non-numeric domain, array address', () => {
@@ -65,13 +65,13 @@ describe('publicConfigBundle', () => {
   });
   it('429 on stream flood', async () => {
     const h = createSseHandler({ now: () => 0 } as never);
-    for (let i = 0; i < 11; i++) h.mockRequest({ ip: '1.2.3.4', query: { address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0', amount: '1.00' } } as never);
+    for (let i = 0; i < 11; i++) h.mockRequest({ ip: '1.2.3.4', query: { address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0', amount: '1.00' } });
     expect(h.lastStatus()).toBe(429);
   });
   it('replay served from persisted FileReplayStore', async () => {
     const store = fileStoreAt(tmpPath());
-    await store.markProcessed('0x' + 'ab'.repeat(32));
-    const events = await collectSse({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0' }, { store });
+    store.markProcessed('0x' + 'ab'.repeat(32), { burnTxHash: '0x' + 'ab'.repeat(32), txHash: 'MINT_TX', amount: 1n, status: 'settled' });
+    const events = await collectSse({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0' } as never, { store });
     expect(events.at(-1)).toMatchObject({ type: 'settled' });
   });
 });
@@ -86,17 +86,17 @@ describe('SimTimeline', () => {
   });
   it('enforces global concurrent cap', async () => {
     const h = createSseHandler({ now: () => 0, maxConcurrent: 2 } as never);
-    h.mockRequest({ ip: '10.0.0.1', query: { address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0', amount: '1.00' } } as never);
-    h.mockRequest({ ip: '10.0.0.2', query: { address: G, burnTxHash: '0x' + 'cd'.repeat(32), sourceDomain: '0', amount: '1.00' } } as never);
-    h.mockRequest({ ip: '10.0.0.3', query: { address: G, burnTxHash: '0x' + 'ef'.repeat(32), sourceDomain: '0', amount: '1.00' } } as never);
+    h.mockRequest({ ip: '10.0.0.1', query: { address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0', amount: '1.00' } });
+    h.mockRequest({ ip: '10.0.0.2', query: { address: G, burnTxHash: '0x' + 'cd'.repeat(32), sourceDomain: '0', amount: '1.00' } });
+    h.mockRequest({ ip: '10.0.0.3', query: { address: G, burnTxHash: '0x' + 'ef'.repeat(32), sourceDomain: '0', amount: '1.00' } });
     expect(h.lastStatus()).toBe(429);
   });
   it('single-flights same burnTxHash', async () => {
     let polls = 0;
     const sdkFactory = () => ({ poll: () => { polls++; return { onReceiving() {}, onSettled() {}, onError() {} }; } });
     const deps = { store: { isProcessed: async () => false }, sdkFactory, now: () => 0 } as never;
-    await collectSse({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0' }, deps);
-    await collectSse({ address: G, burnTxHash: '0X' + 'AB'.repeat(32), sourceDomain: '0' }, deps);
+    await collectSse({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0' } as never, deps);
+    await collectSse({ address: G, burnTxHash: '0X' + 'AB'.repeat(32), sourceDomain: '0' } as never, deps);
     expect(polls).toBe(1);
   });
 });
@@ -118,11 +118,11 @@ describe('parseAmountBase6', () => {
 
 describe('validateEventParams amount', () => {
   it('400s missing amount', () => {
-    expect(() => validateEventParams({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0' } as never))
+    expect(() => validateEventParams({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0' }))
       .toThrow(/400.*amount/i);
   });
   it('400s 7-decimal amount', () => {
-    expect(() => validateEventParams({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0', amount: '100.0000001' } as never))
+    expect(() => validateEventParams({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: '0', amount: '100.0000001' }))
       .toThrow(/precision/i);
   });
   it('accepts valid amount', () => {
@@ -130,7 +130,7 @@ describe('validateEventParams amount', () => {
     expect(p.amount).toBe(100000000n);
   });
   it('accepts numeric sourceDomain (JSON body)', () => {
-    const p = validateEventParams({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: 6, amount: '0.10' } as never);
+    const p = validateEventParams({ address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: 6, amount: '0.10' });
     expect(p.sourceDomain).toBe(6);
   });
 });
@@ -143,10 +143,10 @@ describe('collectSseReal', () => {
       {
         store,
         clientFactory: () => ({
-          receive: async (params: unknown, ctx: {
+          receive: async (_params: unknown, ctx: {
             emitter: { on(e: string, cb: (d: never) => void): void };
           }) => {
-            ctx.emitter.on('onReceiving', (d) => (d as { attempt: number }));
+            ctx.emitter.on('onReceiving', (d) => (d));
             return { amount: 1000000n, dust: 0n, txHash: 'SIM-REAL-1', settled: true };
           },
         }),
@@ -169,8 +169,8 @@ describe('collectSseReal', () => {
         }),
       },
     );
-    expect(await store.isProcessed(hash)).toBe(true);
-    expect((await store.getRecord(hash))?.status).toBe('settled');
+    expect(store.isProcessed(hash)).toBe(true);
+    expect(store.getRecord(hash)?.status).toBe('settled');
   });
   it('evicts single-flight on rejection so retry re-polls', async () => {
     let calls = 0;
@@ -231,7 +231,7 @@ describe('collectSseReal', () => {
   it('403s without POST intent', async () => {
     const res = await gateRealStream(
       { address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: 0, amount: 1n },
-      { intents: { has: async () => false } } as never,
+      { intents: { has: async () => false } },
     );
     expect(res.status).toBe(403);
   });
@@ -249,7 +249,7 @@ describe('collectSseReal', () => {
   it('400s amount above MAX_MINT_AMOUNT_USDC', async () => {
     const res = await gateRealStream(
       { address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: 0, amount: 1000000000000n },
-      { intents: { has: async () => true }, maxMintBase6: 1000000n } as never,
+      { intents: { has: async () => true }, maxMintBase6: 1000000n },
     );
     expect(res.status).toBe(400);
   });
@@ -259,7 +259,7 @@ describe('collectSseReal', () => {
   });
   it('replay short-circuits before receive', async () => {
     const store = fileStoreAt(tmpPath());
-    await store.markProcessed('0x' + 'ab'.repeat(32));
+    store.markProcessed('0x' + 'ab'.repeat(32), { burnTxHash: '0x' + 'ab'.repeat(32), txHash: 'MINT_TX', amount: 1n, status: 'settled' });
     let called = false;
     const events = await collectSseReal(
       { address: G, burnTxHash: '0x' + 'ab'.repeat(32), sourceDomain: 0, amount: 1n },
@@ -291,25 +291,25 @@ describe('readBodyCapped', () => {
       writeHead: (s: number) => { state.status = s; },
       end: (b: string) => { state.body = b; },
       _state: state,
-    } as never;
+    };
   }
   it('reads normal body', async () => {
     const res = mockRes();
-    const r = await readBodyCapped(mockReq(['hello']), res);
+    const r = await readBodyCapped(mockReq(['hello']), res as never);
     expect(r).toEqual({ body: 'hello' });
   });
   it('rejects body exceeding 4096 chars with 413', async () => {
     const res = mockRes();
     const big = 'x'.repeat(4097);
-    const r = await readBodyCapped(mockReq([big]), res);
+    const r = await readBodyCapped(mockReq([big]), res as never);
     expect(r).toEqual({ error: true });
     expect(res._state.status).toBe(413);
-    expect(JSON.parse(res._state.body!)).toMatchObject({ error: { code: 'PAYLOAD_TOO_LARGE' } });
+    expect(JSON.parse(res._state.body ?? '')).toMatchObject({ error: { code: 'PAYLOAD_TOO_LARGE' } });
   });
   it('accepts body exactly at 4096 chars', async () => {
     const res = mockRes();
     const exact = 'y'.repeat(4096);
-    const r = await readBodyCapped(mockReq([exact]), res);
+    const r = await readBodyCapped(mockReq([exact]), res as never);
     expect(r).toEqual({ body: exact });
   });
 });
@@ -319,10 +319,10 @@ describe('ParamError / classifyReceiveError', () => {
   const base = { address: G, burnTxHash: HASH, sourceDomain: '0', amount: '1.00' };
 
   it('validators throw ParamError with the unchanged "400 ..." message', () => {
-    const cases: Array<[() => unknown, string]> = [
+    const cases: [() => unknown, string][] = [
       [() => validateEventParams({ ...base, address: '' }), '400 address is required'],
       [() => validateEventParams({ ...base, sourceDomain: 'abc' }), '400 sourceDomain must be a numeric integer'],
-      [() => validateEventParams({ ...base, address: [G, G] } as never), '400 address, burnTxHash, sourceDomain must not be arrays'],
+      [() => validateEventParams({ ...base, address: [G, G] }), '400 address, burnTxHash, sourceDomain must not be arrays'],
       [() => parseAmountBase6('0'), '400 Amount must be > 0'],
       [() => parseAmountBase6('abc'), '400 Amount must be positive USDC with ≤6 decimals precision'],
     ];

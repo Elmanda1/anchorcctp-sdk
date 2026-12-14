@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, Check, FileText } from '@phosphor-icons/react';
+import { CopyIcon, CheckIcon, FileTextIcon } from '@phosphor-icons/react';
 import { loadNetworkConfig } from '../config/network.js';
 
 export const TomlInspector: React.FC = () => {
@@ -29,9 +29,9 @@ DUST_COLLECTOR_ACCOUNT = "GAM2LT4MNPTLO6ODP5UEB2OTNJTEDSZRGVQG4354AUSFI27YOO5KHV
   }
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(tomlContent);
+    void navigator.clipboard.writeText(tomlContent);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setTimeout(() => { setCopied(false); }, 2000);
   };
 
   return (
@@ -48,7 +48,7 @@ DUST_COLLECTOR_ACCOUNT = "GAM2LT4MNPTLO6ODP5UEB2OTNJTEDSZRGVQG4354AUSFI27YOO5KHV
       <div className="glass-card rounded-2xl p-6 shadow-xl space-y-4 bg-slate-900/95 text-white border border-slate-800 backdrop-blur-xl">
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center space-x-2">
-            <FileText className="w-5 h-5 text-red-400" />
+            <FileTextIcon className="w-5 h-5 text-red-400" />
             <span className="font-mono text-sm text-slate-300">/.well-known/stellar.toml</span>
           </div>
           <button
@@ -57,12 +57,12 @@ DUST_COLLECTOR_ACCOUNT = "GAM2LT4MNPTLO6ODP5UEB2OTNJTEDSZRGVQG4354AUSFI27YOO5KHV
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 mr-1 text-emerald-400" />
+                <CheckIcon className="w-3.5 h-3.5 mr-1 text-emerald-400" />
                 Copied!
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 mr-1" />
+                <CopyIcon className="w-3.5 h-3.5 mr-1" />
                 Copy TOML
               </>
             )}

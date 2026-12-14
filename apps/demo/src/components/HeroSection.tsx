@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, BookOpen } from '@phosphor-icons/react';
+import { ArrowRightIcon, BookOpenIcon } from '@phosphor-icons/react';
 
 interface HeroSectionProps {
   onExploreDemo: () => void;
@@ -66,14 +66,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 className="flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#2553E8] px-7 py-4 text-sm font-extrabold text-white shadow-lg transition-all hover:bg-[#1E45C9] active:scale-[0.98]"
               >
                 <span>View catalog &amp; demo</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRightIcon className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={onExploreDocs}
                 className="flex cursor-pointer items-center justify-center gap-2 rounded-full border border-slate-700/60 bg-slate-900/80 px-7 py-4 text-sm font-extrabold text-white transition-all hover:bg-slate-800 active:scale-[0.98]"
               >
-                <BookOpen className="w-4 h-4 text-slate-400" />
+                <BookOpenIcon className="w-4 h-4 text-slate-400" />
                 <span>SDK Documentation</span>
               </button>
             </div>
@@ -97,7 +97,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 >
                   {CHAIN_LOGOS.map((logo) => (
                     <div
-                      key={`${group}-${logo.title}`}
+                      key={`${String(group)}-${logo.title}`}
                       className="flex shrink-0 items-center gap-2.5 opacity-70"
                     >
                       <img

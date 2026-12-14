@@ -17,7 +17,7 @@ function freePort(): Promise<number> {
     srv.listen(0, () => {
       const addr = srv.address()
       const port = typeof addr === 'object' && addr ? addr.port : 0
-      srv.close(() => res(port))
+      srv.close(() => { res(port); })
     })
   })
 }
@@ -39,7 +39,7 @@ describe('demo server HTTP: POST body handling', () => {
       logLevel: 'silent',
     })
     const port = await freePort()
-    base = `http://localhost:${port}`
+    base = `http://localhost:${String(port)}`
     child = spawn(process.execPath, [outfile], {
       cwd: demoRoot,
       env: { ...process.env, SIM_MODE: 'true', PORT: String(port) },

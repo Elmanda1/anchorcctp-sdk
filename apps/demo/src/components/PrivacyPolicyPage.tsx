@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Shield } from '@phosphor-icons/react';
+import { ArrowLeftIcon, ShieldIcon } from '@phosphor-icons/react';
 
 interface Props {
   onNavigate: (page: 'home' | 'privacy' | 'terms' | 'support') => void;
@@ -9,16 +9,16 @@ export const PrivacyPolicyPage: React.FC<Props> = ({ onNavigate }) => {
   return (
     <div className="w-full max-w-[900px] mx-auto px-6 py-20 animate-fade-in relative z-10">
       <button 
-        onClick={() => onNavigate('home')}
+        onClick={() => { onNavigate('home'); }}
         className="group flex items-center gap-3 text-slate-400 hover:text-white transition-colors mb-12 font-mono text-sm uppercase tracking-widest"
       >
-        <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+        <ArrowLeftIcon className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
         Back to Home
       </button>
 
       <div className="flex items-center gap-4 mb-8">
         <div className="p-3 bg-[#3E6BFF]/10 text-[#3E6BFF] rounded-xl border border-[#3E6BFF]/20">
-          <Shield className="w-8 h-8" />
+          <ShieldIcon className="w-8 h-8" />
         </div>
         <h1 className="text-4xl md:text-6xl font-black text-white tracking-tighter">Privacy Policy</h1>
       </div>

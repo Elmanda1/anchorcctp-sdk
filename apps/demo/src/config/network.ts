@@ -25,8 +25,10 @@ function fail(why: string): never { throw new Error(`NETWORK_CONFIG ${why}`); }
 function resolveEnv(): Record<string, string | undefined> {
   const im = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
   const out: Record<string, string | undefined> = { ...im };
-  if (typeof process !== 'undefined' && process.env) {
-    for (const [k, v] of Object.entries(process.env)) {
+  const nodeEnv =
+    typeof process !== 'undefined' ? (process as { env?: Record<string, string | undefined> }).env : undefined;
+  if (nodeEnv) {
+    for (const [k, v] of Object.entries(nodeEnv)) {
       if (k.startsWith('VITE_')) out[k] = v;
     }
   }
@@ -40,13 +42,13 @@ export function loadNetworkConfig(env: Record<string, string | undefined> = reso
   if (!/^https:\/\/[^/]+/.test(horizonUrl)) fail(`horizonUrl must be https, got "${horizonUrl}"`);
   const sorobanRpcUrl = env.VITE_SOROBAN_RPC_URL ?? '';
   if (!sorobanRpcUrl) fail('sorobanRpcUrl missing');
-  if (!/^https:\/\//.test(sorobanRpcUrl)) fail('sorobanRpcUrl must be https');
+  if (!sorobanRpcUrl.startsWith("https://")) fail('sorobanRpcUrl must be https');
   const usdcIssuer = env.VITE_USDC_ISSUER ?? '';
   if (!StrKey.isValidEd25519PublicKey(usdcIssuer)) fail(`usdcIssuer must be G..., got "${usdcIssuer}"`);
   const forwarderContractId = env.VITE_FORWARDER_CONTRACT_ID ?? '';
   if (!isContractId(forwarderContractId)) fail(`forwarderContractId must be C..., got "${forwarderContractId}"`);
   const attestationUrl = env.VITE_ATTESTATION_URL ?? '';
-  if (!/^https:\/\//.test(attestationUrl)) fail('attestationUrl must be https');
+  if (!attestationUrl.startsWith("https://")) fail('attestationUrl must be https');
   const expectedPassphrase = network === 'mainnet' ? MAINNET_PASSPHRASE : TESTNET_PASSPHRASE;
   const passphrase = env.VITE_STELLAR_NETWORK_PASSPHRASE ?? expectedPassphrase;
   if (passphrase !== expectedPassphrase) fail(`passphrase/network mismatch: "${passphrase}" for ${network}`);
