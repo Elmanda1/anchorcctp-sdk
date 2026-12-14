@@ -1,0 +1,279 @@
+# Todo: AnchorCCTP Phase 2
+
+Plan: `tasks/plan.md` · Spec: `tasks/SPEC-phase2.md` · Check: `bash tasks/plan_verify.sh <ID>`
+Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints PASS and spec §8 holds.
+
+## Phase Z: Scope and baseline (D1)
+
+### Z1: Amend PRD for Phase 2 scope (Dev B, XS)
+- [ ] `docs/PRD.md` gains `## 14. Phase 2 (Instaward 2)`, which moves outbound, Hook Relay and CCTP Hooks out of §4.2 and carries the SOW out-of-scope list
+- [ ] AGENTS.md §2 money-moving dirs include `send/`, `hooks/` and `relay/src/dispatch/`
+
+**Files:** `docs/PRD.md`, `AGENTS.md` · **Deps:** none
+
+### Z2: Record the baseline (Dev A, XS)
+- [ ] `docs/evidence/phase2/00-baseline.md` has the commit, core `Lines` % and test count from `npm run test -- --coverage`
+- [ ] `tasks/plan.md` Baseline section filled
+
+**Deps:** Q4 resolved
+
+### Z3: Confirm test seams (both, MANUAL)
+- [ ] Juen approves spec §7 seams S1–S6, or edits them
+
+## Phase P: CCTP v2 parity (W1)
+
+### P1: Spike: Iris hash format, domains 5 and 8 (Dev A, ≤2 h)
+- [ ] Iris sandbox queried with a real Solana Devnet signature and a real Sui testnet digest
+- [ ] Spec §4.1 gets a line `Iris-confirmed YYYY-MM-DD: …`, and the recorded responses are saved as fixtures under `packages/core/test/fixtures/iris/`
+
+**Deps:** none
+
+### P2: Normalise non-EVM burn hashes (Dev A, M)
+- [ ] `normalizeSourceTxHash` matches every row of spec §4.1, and a wrong length per type throws `InvalidSourceTxHashError`
+- [ ] Base58 is decoded internally, with no new dependency
+- [ ] `normalizeBurnTxHash` is still exported, unchanged, and marked deprecated
+
+**Files:** `core/src/source-tx.ts`, `core/src/internal/base58.ts`, `core/src/errors/index.ts`, `core/test/source-tx.test.ts`, `core/src/index.ts` · **Deps:** P1
+
+### P3: Receive a Solana-sourced transfer (Dev A, M)
+- [ ] `receive()` with a source-5 burn and the recorded Iris fixture settles
+- [ ] A second `receive()` of the same signature throws `ReplayTransferError`
+- [ ] An existing v1 `FileReplayStore` fixture with EVM keys still blocks replays
+
+**Files:** `core/src/receive.ts`, `core/src/replay/file-store.ts`, `core/test/receive.test.ts`, `core/test/replay.test.ts` · **Deps:** P2
+
+### Checkpoint P-a
+- [ ] `bash tasks/plan_verify.sh P2 P3` all PASS, and the full gate is green
+
+### P4: hookData metadata encode/decode (Dev A, M)
+- [ ] Every TLV type round-trips. Over-limit, duplicate and >1 KiB inputs throw `HookDataError`
+- [ ] With metadata, the first `32+L` bytes equal `buildCctpForwarderHookData` output, and its v1 output is unchanged
+- [ ] Malformed or foreign envelopes decode to `metadata: undefined` without throwing, and unknown types are kept
+
+**Files:** `core/src/hooks/index.ts`, `core/test/hooks.test.ts`, `core/src/evm/hook.ts`, `core/src/errors/index.ts`, `core/src/index.ts` · **Deps:** none
+
+### P5: `receive()` returns decoded hook metadata (Dev A, S)
+- [ ] `ReceiveResult.hook.metadata` equals the metadata encoded into the fixture burn
+- [ ] Existing `ReceiveResult` fields are unchanged
+
+**Files:** `core/src/receive.ts`, `core/test/receive.test.ts` · **Deps:** P3, P4
+
+### P6: Report executed finality and fee, and degradation (Dev A, M)
+- [ ] `ReceiveResult.finality` and `.fee` come from the attested frame (Fast and Standard fixtures)
+- [ ] An Iris `delayReason: insufficient_fee` emits `transfer.degraded` once and polling continues to settle
+
+**Files:** `core/src/receive.ts`, `core/src/attestation/index.ts`, `core/src/events/index.ts`, `core/test/receive.test.ts`, `core/test/attestation.test.ts` · **Deps:** P5
+
+### P7: Fee sizing and Fast allowance (Dev A, M)
+- [ ] `resolveMaxFee(1_000_000n, 1.3)` → `130n`, and `(1n, 1)` → `1n` (ceil). No `number` touches an amount
+- [ ] `fetchFastBurnAllowance` parses the recorded response and fails closed on bad data
+- [ ] A Fast plan above the allowance throws `FastTransferUnavailableError`
+
+**Files:** `core/src/attestation/fees.ts`, `core/src/errors/index.ts`, `core/test/fees.test.ts`, `core/src/index.ts` · **Deps:** none · **Note:** P4 and P7 both touch `errors/index.ts`, so do them in sequence
+
+### Checkpoint P-b
+- [ ] `bash tasks/plan_verify.sh P4 P5 P6 P7` all PASS, and core coverage ≥90%
+
+### P8: Fast-source registry flag (Dev B, XS)
+- [ ] Every `DomainMeta` defines `fastSource`, and domain 27 is `false`
+
+**Files:** `core/src/domains/index.ts`, `core/test/domains.test.ts` · **Deps:** none
+
+### P9: CLI `verify`/`listen` parity (Dev B, M)
+- [ ] `verify --source-domain 5 <sig>` accepts a Solana signature
+- [ ] stdout JSON includes `finality`, `fee` and `hook`, and `domains` includes `fastSource` and `networkType`
+- [ ] A bad hash prints JSON on stderr with the error `code` and exits non-zero
+
+**Files:** `cli/src/commands/{verify,listen,domains}.ts`, `cli/test/verify.test.ts` · **Deps:** P3, P6, P8
+
+### P10: CLI `hook encode|decode` (Dev B, S)
+- [ ] `hook encode --forward-recipient G… --memo x` then `hook decode <hex>` gives back the same metadata as JSON
+
+**Files:** `cli/src/commands/hook.ts`, `cli/src/index.ts`, `cli/test/hook.test.ts` · **Deps:** P4
+
+### P11: Parity docs (Dev B, M)
+- [ ] `docs/SEP-CCTP.md` documents the `ACTP` envelope and the trust rule
+- [ ] The parity spec, `docs/api-reference.md` and the `apps/docs` pages cover non-EVM sources, Fast reporting and hooks
+
+**Deps:** P2–P10
+
+### X1: Release 1.1.0 (both, D5)
+- [ ] The full gate is green, the coverage report is saved to `docs/evidence/phase2/d1-coverage.txt`, and the CHANGELOG is updated
+- [ ] `npm view` shows `1.1.0` for `@anchor-cctp/core-sdk` and `@anchor-cctp/cli`
+
+### Checkpoint P-c (W1 exit)
+- [ ] P1–P11 and X1 all PASS. Review with Juen before W2
+
+## Phase S: Outbound `send()` (W2)
+
+### S1: Spike: outbound addresses and Iris (Dev A, ≤3 h)
+- [ ] The Stellar testnet and mainnet `TokenMessengerMinterV2` IDs, the USDC SAC and the EVM `MessageTransmitterV2` addresses are pinned, each with its source URL and date
+- [ ] The Iris query for a source-27 hash is confirmed and a recorded response is saved as a fixture
+
+**Files:** `core/src/send/addresses.ts`, `core/test/fixtures/iris/` · **Deps:** none
+
+### S2: Outbound errors (Dev A, S)
+- [ ] The six outbound errors from spec §4.5 have stable `code` values and a non-empty `remediation`
+
+**Files:** `core/src/errors/index.ts`, `core/test/errors.test.ts` · **Deps:** none
+
+### S3: Outbound store (Dev A, M)
+- [ ] The states run pending → burned → attested → minted, and a reused key with a different param fingerprint throws `IdempotencyConflictError`
+- [ ] An unreadable store throws `ReplayStoreError`, and a killed write leaves the last good state readable
+
+**Files:** `core/src/send/store.ts`, `core/src/send/file-store.ts`, `core/test/send-store.test.ts` · **Deps:** S2
+
+### Checkpoint S-a
+- [ ] `bash tasks/plan_verify.sh S1 S2 S3` all PASS
+
+### S4: Pure burn plan and XDR (Dev A, M)
+- [ ] `planSend` given `10_000_009n` stroops burns `10_000_000n` stroops (`cctpAmount` `1_000_000n`) and reports dust `9n`
+- [ ] The XDR invokes the pinned contract with args in Circle's order and `min_finality_threshold` 2000. EVM and base58 recipients become bytes32, and a zero recipient is refused
+- [ ] Destination 27, unknown domains, zero, negative or overflow amounts, and `maxFee >= cctpAmount` all throw typed errors
+
+**Files:** `core/src/send/plan.ts`, `core/src/send/xdr.ts`, `core/test/send-plan.test.ts` · **Deps:** S1, S2
+
+### S5: `send()` orchestration (Dev A, M)
+- [ ] With recorded Soroban and Iris fakes, `send()` returns `status: 'attested'` with the message and attestation, and fires `send.burned` then `send.attested`
+- [ ] With the store already at `burned`, `send()` resumes polling and submits no second `deposit_for_burn`
+- [ ] `mode: 'fast'` throws `FastTransferUnsupportedError` before any write
+
+**Files:** `core/src/send/index.ts`, `core/test/send.test.ts`, `core/src/index.ts` · **Deps:** S3, S4, P8
+
+### S6: EVM destination minter (Dev B, S)
+- [ ] `createEvmMinter` calls `receiveMessage(message, attestation)` on the pinned transmitter and refuses chainIds outside the allowlist
+- [ ] A nonce-already-used revert resolves as already minted, and other reverts throw `DestinationMintError`
+
+**Files:** `core/src/evm/minter.ts`, `core/test/evm-minter.test.ts` · **Deps:** S1, S2
+
+### Checkpoint S-b
+- [ ] `bash tasks/plan_verify.sh S4 S5 S6` all PASS, core coverage ≥90%, and the AGENTS.md §2 checklist is done for `send/`
+
+### S7: CLI `anchor-cctp send` (Dev B, M)
+- [ ] Success prints `{ok:true,command:"send",result}` with bigints as strings, and `--dry-run` never submits
+- [ ] A secret passed as a flag is refused. A missing `ANCHOR_CCTP_SENDER_SECRET`, or `--mint` without its key or RPC, gives an actionable stderr error
+
+**Files:** `cli/src/commands/send.ts`, `cli/src/index.ts`, `cli/test/send.test.ts`, `packages/cli/README.md` · **Deps:** S5, S6
+
+### S8: Testnet outbound receipt (Dev B)
+- [ ] `npm run testnet:send` sends 1 USDC from Stellar testnet to Base Sepolia with `--mint`
+- [ ] `docs/evidence/phase2/d2-outbound-testnet.md` holds the CLI JSON, the Stellar burn hash, the EVM mint hash and both explorer links
+
+**Files:** `scripts/testnet-send.ts`, `package.json` · **Deps:** S7, wallets funded
+
+### S9: Outbound docs (Dev B, M)
+- [ ] The core README has a runnable `send()` example (npm install to a sent transfer in under 15 min)
+- [ ] `docs/SEP-CCTP.md`, `docs/api-reference.md` and `apps/docs` cover outbound
+
+**Deps:** S5–S7
+
+### X2: Release 1.2.0 (both, D10)
+- [ ] The full gate is green and the coverage is saved. `npm view` shows `1.2.0` for core-sdk and cli
+
+### Checkpoint S-c (W2 exit)
+- [ ] S1–S9 and X2 all PASS. Review with Juen
+
+## Phase R: Hook Relay (W3)
+
+### R0: Decide relay hosting (Juen, by D10)
+- [ ] Spec Q1 records the host
+
+### R1: Spike: Anchor Platform RPC (Dev A, ≤2 h)
+- [ ] Spec §4.7 names the AP version and confirmed method params, and an example request/response is saved as a fixture
+
+### R2: Scaffold `packages/relay` (Dev A, M)
+- [ ] `@anchor-cctp/relay` has pinned deps and a jest project at a 90% threshold, and is included in the root `lint`, `typecheck`, `test`, `pretest` and `jest.config.js`
+- [ ] `core` has no import from `relay`
+
+**Files:** `packages/relay/{package.json,tsconfig.json,jest.config.js,src/index.ts}`, root `package.json`, `jest.config.js` · **Deps:** none
+
+### Checkpoint R-a
+- [ ] `npm run test` runs the relay suite, and R1 and R2 PASS
+
+### R3: Signed webhook for an ingested transfer (Dev A, M)
+- [ ] `relay.ingest(transfer)` POSTs the v1 body with `webhook-id`, `webhook-timestamp` and `webhook-signature` to a local receiver, and `verifyWebhookSignature` accepts it
+- [ ] A tampered body or a stale timestamp fails verification
+
+**Files:** `relay/src/normalize.ts`, `relay/src/dispatch/signature.ts`, `relay/src/dispatch/webhook.ts`, `relay/test/webhook.test.ts`, `relay/schemas/settled-transfer.v1.json` · **Deps:** R2
+
+### R4: Retries, dead-letter, persistent log (Dev A, M)
+- [ ] 5xx, 408 and 429 retry with jittered backoff, honouring `Retry-After`, up to 8 attempts. Any other 4xx is dead at once
+- [ ] After a restart the log is rebuilt and the same `transferId:routeId` keeps its deliveryId with no second delivery. Headers and secrets are never written
+
+**Files:** `relay/src/retry.ts`, `relay/src/log/file.ts`, `relay/test/retry.test.ts`, `relay/test/log.test.ts` · **Deps:** R3
+
+### R5: Webhook URL safety (Dev A, S)
+- [ ] URLs outside the allowlist, or `http` without `allowInsecureLocalhost`, are refused at config load. Redirects are not followed
+
+**Files:** `relay/src/config.ts`, `relay/test/config.test.ts` · **Deps:** R3
+
+### Checkpoint R-b
+- [ ] `bash tasks/plan_verify.sh R3 R4 R5` all PASS
+
+### R6: SEP-6/24 trigger (Dev A, M)
+- [ ] An inbound transfer with `anchorTransactionId` sends the AP JSON-RPC body matching the R1 fixture
+- [ ] Without an `anchorTransactionId`, the route's webhook fires and SEP never does
+
+**Files:** `relay/src/dispatch/sep.ts`, `relay/src/router.ts`, `relay/test/sep.test.ts` · **Deps:** R1, R4
+
+### R7: Sources (Dev A, M)
+- [ ] Core `receive()`/`send()` events and Soroban forwarder events (recorded fixture) both become `SettledTransfer`. The Soroban cursor resumes after a restart
+- [ ] The same transfer seen by two sources gives one delivery per route
+
+**Files:** `relay/src/sources/{core,forwarder}.ts`, `relay/test/sources.test.ts` · **Deps:** R3
+
+### R8: Server and bin (Dev A, M)
+- [ ] The endpoints in spec §4.7 work, and requests without a bearer token get 401
+- [ ] `anchor-cctp-relay start --config` gives an actionable error for each bad config field
+
+**Files:** `relay/src/server.ts`, `relay/src/bin.ts`, `relay/test/server.test.ts` · **Deps:** R4, R7
+
+### R9: Operator runbook (Dev B, S)
+- [ ] `docs/relay-runbook.md` covers install, config, secrets and rotation, hosting, redelivering dead letters, the receiver verification snippet and an incident checklist
+
+### X3: Release relay 1.0.0 (Dev A, D15)
+- [ ] Relay coverage ≥90% is saved and `docs/evidence/phase2/d3-relay-log.jsonl` is captured. `npm view @anchor-cctp/relay version` → `1.0.0`
+
+### Checkpoint R-c (W3 exit)
+- [ ] R0–R9 and X3 all PASS. Review with Juen
+
+## Phase D: E2E demo and evidence (W4)
+
+### D1: Demo Outbound panel (Dev B, M)
+- [ ] `POST /api/send/initiate` returns unsigned `deposit_for_burn` XDR. Freighter signs it, then `submit` and `status` track it
+- [ ] The panel previews dust and fee and accepts a memo. Demo security tripwires still pass
+
+**Files:** `apps/demo/server/handlers.ts`, `apps/demo/server/handlers.test.ts`, `api/send/{initiate,submit,status}.ts`, an `apps/demo/src` panel component · **Deps:** S5
+
+### D2: Demo Relay panel and sink (Dev B, M)
+- [ ] `api/relay/sink` rejects unsigned or tampered webhooks and stores the last N verified deliveries
+- [ ] The Relay panel streams the delivery log over SSE with a signature-verified badge and decoded hookData
+
+**Deps:** R8
+
+### D3: Deploy the relay (Dev A)
+- [ ] `$RELAY_URL/health` returns 200, and `/deliveries` without a token returns 401
+
+**Deps:** R0, X3
+
+### Checkpoint D-a
+- [ ] `bash tasks/plan_verify.sh D1 D2 D3` all PASS
+
+### D4: E2E run (Dev A)
+- [ ] `scripts/e2e-phase2.ts` runs an inbound transfer with a memo (webhook and SEP callback), then an outbound send with a memo and mint (webhook). All 4 deliveries succeed
+- [ ] The output is saved to `docs/evidence/phase2/d4-e2e.md`, and Juen watches one run
+
+**Deps:** D1–D3
+
+### D5: Docs site (Dev B, S)
+- [ ] `apps/docs` has outbound, hooks and relay pages, and `packages/relay/README.md` has a runnable example
+
+### X4: Production demo (both, D19)
+- [ ] `https://anchorcctp.dev` returns 200, and Juen confirms the Outbound and Relay panels work live
+
+### X5: Evidence pack (both, D20)
+- [ ] `docs/evidence/phase2/README.md` maps each SOW §6.1 row to its npm versions, coverage files, tx hashes, screenshots and the video URL
+- [ ] The walkthrough video is recorded
+
+### Checkpoint D-b (SOW complete)
+- [ ] `bash tasks/plan_verify.sh` shows FAIL 0, every MANUAL signed off, and every SOW §6.2 row is "Evidence Present"
