@@ -6,7 +6,7 @@ import { StrKey, Networks } from '@stellar/stellar-sdk';
 const BURN = process.env.CIRCLE_TESTNET_BURN_TX || '';
 const describeGated = BURN ? describe : describe.skip;
 
-describeGated('Week2 testnet-gated', () => {
+describeGated('Week2 testnet-gated (needs CIRCLE_TESTNET_BURN_TX)', () => {
   it('polls real Iris sandbox to complete', async () => {
     const c = new AttestationClient({
       baseUrl: 'https://iris-api-sandbox.circle.com',
@@ -17,7 +17,9 @@ describeGated('Week2 testnet-gated', () => {
     expect(r.status).toBe('complete');
     expect(c.verifyAttestation(r.message, r.signature)).toBe(true);
   }, 30000);
+});
 
+describe('Week2 testnet builders (offline)', () => {
   it('builders produce parseable XDR for testnet forwarder', () => {
     const dest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 9));
     expect(
