@@ -14,7 +14,7 @@
  */
 import { existsSync, readFileSync, renameSync, writeFileSync, appendFileSync, unlinkSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { Horizon, Asset, Networks, Operation, rpc, TransactionBuilder, Keypair } from '@stellar/stellar-sdk';
+import { Horizon, Asset, Networks, Operation, rpc, TransactionBuilder } from '@stellar/stellar-sdk';
 import { createAnchorCCTPFromEnv } from '../packages/core/src/testnet-config.js';
 import { readAccountState } from '../packages/core/src/testnet/account.js';
 import { checkForwarderDeployed } from '../packages/core/src/testnet/forwarder-check.js';

@@ -1,0 +1,12 @@
+{
+  "_why": "Core sources whose tests are flat-named instead of mirrored. Stale entries (mirrored test now exists or source removed) fail the check, so this list only shrinks; prune, never add.",
+  "testMirror": [
+    "attestation/fees.ts",
+    "evm/burn.ts",
+    "evm/hook.ts",
+    "replay/file-store.ts",
+    "replay/settlement-json.ts",
+    "testnet/account.ts",
+    "testnet/forwarder-check.ts"
+  ]
+}

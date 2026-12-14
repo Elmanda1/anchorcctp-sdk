@@ -357,7 +357,7 @@ describe('receive() Orchestration Engine', () => {
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
-        pollAttestation: async (burnTxHash: string, onPoll: (attempt: number, elapsedMs: number) => void) => {
+        pollAttestation: async (_burnTxHash: string, onPoll: (attempt: number, elapsedMs: number) => void) => {
           mockPollCalled = true;
           onPoll(1, 100);
           onPoll(2, 250);
