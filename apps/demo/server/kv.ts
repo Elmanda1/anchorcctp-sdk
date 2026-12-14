@@ -112,7 +112,7 @@ export interface RedisLike {
  * raw-string contract `RedisLike` declares.
  */
 export function createKvClient(url: string, token: string): RedisLike {
-  return new Redis({ url, token, automaticDeserialization: false }) as unknown as RedisLike;
+  return new Redis({ url, token, automaticDeserialization: false });
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -163,41 +163,52 @@ export class MemoryIntentStore implements IntentStore {
    * `transferMode` or reset `createdAt` and so suppress or fake the status frame's
    * `elapsedMs`/`degraded`.
    */
-  async put(intent: StoredIntent): Promise<StoredIntent> {
-    const key = bindKey(intent.burnTxHash, intent.address, intent.amount);
-    const claimed = this.live(this.bindings.get(key));
-    if (claimed) {
-      const winner = this.live(this.intents.get(claimed.intentId));
-      if (winner) return winner.intent;
-    }
-    const expiresAt = this.clock() + INTENT_TTL_MS;
-    this.intents.set(intent.intentId, { intent, expiresAt });
-    this.bindings.set(key, { intentId: intent.intentId, expiresAt });
-    return intent;
-  }
-
-  async get(intentId: string, burnTxHash: string): Promise<StoredIntent | null> {
-    const entry = this.live(this.intents.get(intentId));
-    if (!entry) return null;
-    const wanted = normalizeReplayKey(burnTxHash);
-    return normalizeReplayKey(entry.intent.burnTxHash) === wanted ? entry.intent : null;
-  }
-
-  async find(burnTxHash: string, address: string, amount: string): Promise<StoredIntent | null> {
-    const binding = this.live(this.bindings.get(bindKey(burnTxHash, address, amount)));
-    if (!binding) return null;
-    return this.get(binding.intentId, burnTxHash);
-  }
-
-  async record(burnTxHash: string, address: string, amount: string): Promise<void> {
-    this.bindings.set(bindKey(burnTxHash, address, amount), {
-      intentId: 'int_legacy',
-      expiresAt: this.clock() + INTENT_TTL_MS,
+  put(intent: StoredIntent): Promise<StoredIntent> {
+    return new Promise((resolve) => {
+      const key = bindKey(intent.burnTxHash, intent.address, intent.amount);
+      const claimed = this.live(this.bindings.get(key));
+      if (claimed) {
+        const winner = this.live(this.intents.get(claimed.intentId));
+        if (winner) { resolve(winner.intent); return; }
+      }
+      const expiresAt = this.clock() + INTENT_TTL_MS;
+      this.intents.set(intent.intentId, { intent, expiresAt });
+      this.bindings.set(key, { intentId: intent.intentId, expiresAt });
+      resolve(intent);
     });
   }
 
-  async has(burnTxHash: string, address: string, amount: string): Promise<boolean> {
-    return this.live(this.bindings.get(bindKey(burnTxHash, address, amount))) !== null;
+  get(intentId: string, burnTxHash: string): Promise<StoredIntent | null> {
+    return new Promise((resolve) => {
+      const entry = this.live(this.intents.get(intentId));
+      if (!entry) { resolve(null); return; }
+      const wanted = normalizeReplayKey(burnTxHash);
+      resolve(normalizeReplayKey(entry.intent.burnTxHash) === wanted ? entry.intent : null);
+    });
+  }
+
+  find(burnTxHash: string, address: string, amount: string): Promise<StoredIntent | null> {
+    return new Promise((resolve) => {
+      const binding = this.live(this.bindings.get(bindKey(burnTxHash, address, amount)));
+      if (!binding) { resolve(null); return; }
+      resolve(this.get(binding.intentId, burnTxHash));
+    });
+  }
+
+  record(burnTxHash: string, address: string, amount: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.bindings.set(bindKey(burnTxHash, address, amount), {
+        intentId: 'int_legacy',
+        expiresAt: this.clock() + INTENT_TTL_MS,
+      });
+      resolve();
+    });
+  }
+
+  has(burnTxHash: string, address: string, amount: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      resolve(this.live(this.bindings.get(bindKey(burnTxHash, address, amount))) !== null);
+    });
   }
 
   [Symbol.dispose](): void {
@@ -210,21 +221,20 @@ export class MemoryIntentStore implements IntentStore {
 export class MemoryReplayStore implements IReplayStoreAdapter {
   private readonly records = new Map<string, SettlementRecord>();
 
-  constructor(_opts: { now?: () => number } = {}) {
-    void _opts;
+  isProcessed(burnTxHash: string): Promise<boolean> {
+    return new Promise((resolve) => { resolve(this.records.has(normalizeReplayKey(burnTxHash))); });
   }
 
-  async isProcessed(burnTxHash: string): Promise<boolean> {
-    return this.records.has(normalizeReplayKey(burnTxHash));
+  markProcessed(burnTxHash: string, record: SettlementRecord): Promise<void> {
+    return new Promise((resolve) => {
+      const key = normalizeReplayKey(burnTxHash);
+      this.records.set(key, { ...record, burnTxHash: key });
+      resolve();
+    });
   }
 
-  async markProcessed(burnTxHash: string, record: SettlementRecord): Promise<void> {
-    const key = normalizeReplayKey(burnTxHash);
-    this.records.set(key, { ...record, burnTxHash: key });
-  }
-
-  async getRecord(burnTxHash: string): Promise<SettlementRecord | null> {
-    return this.records.get(normalizeReplayKey(burnTxHash)) ?? null;
+  getRecord(burnTxHash: string): Promise<SettlementRecord | null> {
+    return new Promise((resolve) => { resolve(this.records.get(normalizeReplayKey(burnTxHash)) ?? null); });
   }
 }
 
@@ -237,18 +247,23 @@ export class MemoryLock implements LockStore {
     this.clock = opts.now ?? (() => Date.now());
   }
 
-  async acquire(key: string, ttlMs: number): Promise<string | null> {
-    const now = this.clock();
-    const existing = this.held.get(key);
-    if (existing && existing.expiresAt > now) return null;
-    const token = `lock_${++this.counter}`;
-    this.held.set(key, { token, expiresAt: now + ttlMs });
-    return token;
+  acquire(key: string, ttlMs: number): Promise<string | null> {
+    return new Promise((resolve) => {
+      const now = this.clock();
+      const existing = this.held.get(key);
+      if (existing && existing.expiresAt > now) { resolve(null); return; }
+      const token = `lock_${String(++this.counter)}`;
+      this.held.set(key, { token, expiresAt: now + ttlMs });
+      resolve(token);
+    });
   }
 
-  async release(key: string, token: string): Promise<void> {
-    const existing = this.held.get(key);
-    if (existing && existing.token === token) this.held.delete(key);
+  release(key: string, token: string): Promise<void> {
+    return new Promise((resolve) => {
+      const existing = this.held.get(key);
+      if (existing?.token === token) this.held.delete(key);
+      resolve();
+    });
   }
 }
 
@@ -277,12 +292,12 @@ export class MemoryBuckets implements BucketStore {
     return window.count <= limit;
   }
 
-  async consumeIp(bucket: BucketName, ip: string): Promise<boolean> {
-    return this.hit(`rl:${bucket}:ip:${ip}`, this.limits[bucket]);
+  consumeIp(bucket: BucketName, ip: string): Promise<boolean> {
+    return new Promise((resolve) => { resolve(this.hit(`rl:${bucket}:ip:${ip}`, this.limits[bucket])); });
   }
 
-  async consumeSubject(bucket: BucketName, ip: string, subject: string): Promise<boolean> {
-    return this.hit(`rl:${bucket}:ip:${ip}:${subject}`, this.limits[bucket]);
+  consumeSubject(bucket: BucketName, ip: string, subject: string): Promise<boolean> {
+    return new Promise((resolve) => { resolve(this.hit(`rl:${bucket}:ip:${ip}:${subject}`, this.limits[bucket])); });
   }
 
   [Symbol.dispose](): void {
@@ -300,14 +315,18 @@ export class MemoryFeeCache implements FeeCache {
     this.ttlMs = opts.ttlMs ?? FEE_CACHE_TTL_MS;
   }
 
-  async get(key: string): Promise<FeeCacheEntry | null> {
-    const stored = this.entries.get(key);
-    if (!stored || stored.expiresAt <= this.clock()) return null;
-    return stored.entry;
+  get(key: string): Promise<FeeCacheEntry | null> {
+    return new Promise((resolve) => {
+      const stored = this.entries.get(key);
+      resolve(!stored || stored.expiresAt <= this.clock() ? null : stored.entry);
+    });
   }
 
-  async set(key: string, entry: FeeCacheEntry): Promise<void> {
-    this.entries.set(key, { entry, expiresAt: this.clock() + this.ttlMs });
+  set(key: string, entry: FeeCacheEntry): Promise<void> {
+    return new Promise((resolve) => {
+      this.entries.set(key, { entry, expiresAt: this.clock() + this.ttlMs });
+      resolve();
+    });
   }
 
   [Symbol.dispose](): void {
@@ -335,8 +354,8 @@ export class KvIntentStore implements IntentStore {
   private parse(raw: unknown): StoredIntent | null {
     if (typeof raw !== 'string' || raw.length === 0) return null;
     try {
-      const obj = JSON.parse(raw) as StoredIntent;
-      if (typeof obj?.intentId !== 'string' || typeof obj?.burnTxHash !== 'string') return null;
+      const obj = JSON.parse(raw) as StoredIntent | null;
+      if (typeof obj?.intentId !== 'string' || typeof obj.burnTxHash !== 'string') return null;
       if (obj.createdAt + INTENT_TTL_MS <= this.clock()) return null;
       return obj;
     } catch {
@@ -428,7 +447,7 @@ export class RedisReplayStore implements IReplayStoreAdapter {
 export class RedisLock implements LockStore {
   constructor(
     private readonly redis: RedisLike,
-    private readonly ttlSeconds = Math.ceil(SETTLE_LOCK_TTL_MS / 1000),
+    _ttlSeconds = Math.ceil(SETTLE_LOCK_TTL_MS / 1000),
   ) {}
 
   async acquire(key: string, ttlMs: number): Promise<string | null> {
@@ -486,8 +505,8 @@ export class RedisFeeCache implements FeeCache {
     const raw = await this.redis.get(`fee:${key}`);
     if (typeof raw !== 'string' || raw.length === 0) return null;
     try {
-      const parsed = JSON.parse(raw) as FeeCacheEntry;
-      if (typeof parsed?.cachedAtMs !== 'number' || typeof parsed?.cachedAt !== 'string') return null;
+      const parsed = JSON.parse(raw) as FeeCacheEntry | null;
+      if (typeof parsed?.cachedAtMs !== 'number' || typeof parsed.cachedAt !== 'string') return null;
       return parsed;
     } catch {
       return null;
@@ -520,7 +539,7 @@ function requireHttpsUrl(
   allowlist: (host: string) => boolean,
 ): string {
   if (!value) throw new Error(`${name} is required. Set it to an https URL.`);
-  if (!/^https:\/\//.test(value)) throw new Error(`${name} must be https, got "${value}".`);
+  if (!value.startsWith("https://")) throw new Error(`${name} must be https, got "${value}".`);
   let host: string;
   try {
     host = new URL(value).hostname;
@@ -547,7 +566,7 @@ function requireAttestationUrl(value: string | undefined, network: 'testnet' | '
         'testnet → https://iris-api-sandbox.circle.com, mainnet → https://iris-api.circle.com.',
     );
   }
-  if (!/^https:\/\//.test(value)) {
+  if (!value.startsWith("https://")) {
     throw new Error(`CIRCLE_ATTESTATION_BASE_URL must be https, got "${value}".`);
   }
   let host: string;

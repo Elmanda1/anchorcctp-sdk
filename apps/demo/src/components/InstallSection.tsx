@@ -4,11 +4,11 @@ import LaserFlow from './ui/LaserFlow';
 import { AnimatedTerminal } from './ui/AnimatedTerminal';
 import { DOCS_URL } from '../config/links';
 import {
-  ArrowUpRight,
-  BookOpen,
-  BracketsCurly,
-  GithubLogo,
-  TerminalWindow,
+  ArrowUpRightIcon,
+  BookOpenIcon,
+  BracketsCurlyIcon,
+  GithubLogoIcon,
+  TerminalWindowIcon,
 } from '@phosphor-icons/react';
 
 const revealParent: Variants = {
@@ -29,22 +29,22 @@ const links = [
   {
     label: 'Core on npm',
     href: 'https://www.npmjs.com/package/@anchor-cctp/core-sdk',
-    icon: BracketsCurly,
+    icon: BracketsCurlyIcon,
   },
   {
     label: 'CLI on npm',
     href: 'https://www.npmjs.com/package/@anchor-cctp/cli',
-    icon: TerminalWindow,
+    icon: TerminalWindowIcon,
   },
   {
     label: 'GitHub',
     href: 'https://github.com/Elmanda1/anchorcctp-sdk',
-    icon: GithubLogo,
+    icon: GithubLogoIcon,
   },
   {
     label: 'Docs',
     href: DOCS_URL,
-    icon: BookOpen,
+    icon: BookOpenIcon,
   },
 ];
 
@@ -58,7 +58,7 @@ export const InstallSection: React.FC = () => {
         className="pointer-events-none absolute inset-0 z-0 mix-blend-screen [mask-image:linear-gradient(to_bottom,transparent_0%,black_14%,black_86%,transparent_100%)]"
       >
         <LaserFlow
-          surfaceRef={terminalRef as React.RefObject<HTMLElement | null>}
+          surfaceRef={terminalRef}
           dpr={1}
           beamPosition={0.5}
           color="#3847ff"
@@ -120,7 +120,7 @@ export const InstallSection: React.FC = () => {
             >
               <Icon className="h-3.5 w-3.5 text-[#60A5FA]" weight="bold" />
               {label}
-              {href.startsWith('http') && <ArrowUpRight className="h-3 w-3" weight="bold" />}
+              {href.startsWith('http') && <ArrowUpRightIcon className="h-3 w-3" weight="bold" />}
             </a>
           ))}
         </div>

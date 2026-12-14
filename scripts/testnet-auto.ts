@@ -14,7 +14,7 @@
  */
 import { existsSync, readFileSync, renameSync, writeFileSync, appendFileSync, unlinkSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { Horizon, Asset, Networks, Operation, rpc, TransactionBuilder, Keypair } from '@stellar/stellar-sdk';
+import { Horizon, Asset, Networks, Operation, rpc, TransactionBuilder } from '@stellar/stellar-sdk';
 import { createAnchorCCTPFromEnv } from '../packages/core/src/testnet-config.js';
 import { readAccountState } from '../packages/core/src/testnet/account.js';
 import { checkForwarderDeployed } from '../packages/core/src/testnet/forwarder-check.js';
@@ -208,7 +208,7 @@ async function main(): Promise<void> {
     const evmRpc = (process.env.EVM_RPC_URL ?? 'https://sepolia.base.org').trim();
     // O6: EVM_RPC_URL must be https (http allowed only for localhost)
     if (!evmRpc.startsWith('https://')) {
-      const evmHost = evmRpc.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      const evmHost = evmRpc.replace(/^https?:\/\//, '').split('/')[0]?.split(':')[0];
       if (!evmRpc.startsWith('http://localhost') && evmHost !== 'localhost') {
         fail('INVALID_CONFIG', 'EVM_RPC_URL must be https (http allowed only for localhost).', 'Set EVM_RPC_URL to an https endpoint.');
       }
@@ -249,7 +249,7 @@ async function main(): Promise<void> {
           BURN_FAILED: 'Burn reverted — check messenger address + hook args, re-run.',
           INVALID_BURN_AMOUNT: 'Check --amount, EVM_MAX_FEE, and EVM_TRANSFER_MODE; maxFee must not exceed the amount.',
         };
-        fail(err.code, err.message, nexts[err.code]);
+        fail(err.code, err.message, nexts[err.code] ?? '');
       }
       if (err instanceof Error && /maxFee exceeds amount/.test(err.message)) {
         fail('INVALID_CONFIG', err.message, 'Lower EVM_MAX_FEE at or below --amount.');
@@ -317,6 +317,7 @@ async function main(): Promise<void> {
   const { stellarAmount, dust } = convert6to7(amount);
   const toUnits = (s: string): bigint => {
     const [i, f = ''] = s.split('.');
+    if (i === undefined) throw new Error(`invalid balance string: ${s}`);
     return BigInt(i) * 10_000_000n + BigInt((f + '0000000').slice(0, 7));
   };
   const delta = toUnits(after) - toUnits(before);

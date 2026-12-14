@@ -16,6 +16,7 @@
   },
   "homepage": "https://github.com/Elmanda1/anchorcctp-sdk#readme",
   "scripts": {
+    "prebuild": "node -e \"const fs=require('fs');for(const p of ['dist','tsconfig.tsbuildinfo'])fs.rmSync(p,{recursive:true,force:true})\"",
     "build": "tsc",
     "test": "jest --coverage"
   },

@@ -60,12 +60,15 @@ export async function fetchTransferFee(
   assertSupportedDomain(sourceDomain);
   assertSupportedDomain(destDomain);
 
+  // Empty string means "unset" for both the option and the env var (kept `||` semantics).
+  const env: NodeJS.ProcessEnv | undefined = typeof process !== 'undefined' ? process.env : undefined;
+  const envBase = env?.CIRCLE_ATTESTATION_BASE_URL;
   const base = (
-    options.baseUrl ||
-    (typeof process !== 'undefined' && process.env?.CIRCLE_ATTESTATION_BASE_URL) ||
+    (options.baseUrl === undefined || options.baseUrl === '' ? undefined : options.baseUrl) ??
+    (envBase === undefined || envBase === '' ? undefined : envBase) ??
     DEFAULT_BASE_URL
   ).replace(/\/+$/, '');
-  const url = `${base}/v2/burn/USDC/fees/${sourceDomain}/${destDomain}`;
+  const url = `${base}/v2/burn/USDC/fees/${String(sourceDomain)}/${String(destDomain)}`;
   const doFetch = options.fetch ?? fetch;
 
   let res: Response;
@@ -86,7 +89,7 @@ export async function fetchTransferFee(
     throw new FeeUnavailableError(
       sourceDomain,
       destDomain,
-      `Iris fee API returned HTTP ${res.status} for ${url}`
+      `Iris fee API returned HTTP ${String(res.status)} for ${url}`
     );
   }
 
@@ -101,7 +104,7 @@ export async function fetchTransferFee(
     );
   }
 
-  const rows = Array.isArray(body) ? (body as RawTier[]) : [];
+  const rows: (RawTier | null | undefined)[] = Array.isArray(body) ? (body as RawTier[]) : [];
   const tiers = rows
     .map((row) => ({
       finalityThreshold: Number(row?.finalityThreshold),
@@ -115,18 +118,18 @@ export async function fetchTransferFee(
       : tier.finalityThreshold > FAST_FINALITY_THRESHOLD
   );
 
-  if (eligible.length === 0) {
+  // One entry per tier in practice; sort makes the pick deterministic if Iris
+  // ever returns duplicates — Fast takes the lowest eligible, Standard the highest.
+  const sorted = eligible.slice().sort((a, b) => a.finalityThreshold - b.finalityThreshold);
+  const tier = options.mode === 'fast' ? sorted[0] : sorted[sorted.length - 1];
+
+  if (tier === undefined) {
     throw new FeeUnavailableError(
       sourceDomain,
       destDomain,
       `no ${options.mode} tier in Iris fee response for ${url}`
     );
   }
-
-  // One entry per tier in practice; sort makes the pick deterministic if Iris
-  // ever returns duplicates — Fast takes the lowest eligible, Standard the highest.
-  const sorted = eligible.slice().sort((a, b) => a.finalityThreshold - b.finalityThreshold);
-  const tier = options.mode === 'fast' ? sorted[0] : sorted[sorted.length - 1];
 
   return { minimumFeeBps: tier.minimumFeeBps, finalityThreshold: tier.finalityThreshold };
 }

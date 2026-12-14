@@ -1,0 +1,4 @@
+# Fast gate only; the full gate is `npm run verify` (CI runs it).
+npx lint-staged
+npm run check:rules
+npm run typecheck

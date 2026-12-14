@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@anchor-cctp/core-sdk/domains": ["../../packages/core/dist/domains/index.d.ts"],
+      "@anchor-cctp/core-sdk/decimals": ["../../packages/core/dist/decimals/index.d.ts"],
+      "@shared/*": ["../../node_modules/@stellar/freighter-api/build/@shared/*"]
+    }
+  },
+  "include": ["src", "server", "../../api"]
+}

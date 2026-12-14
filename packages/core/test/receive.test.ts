@@ -357,7 +357,7 @@ describe('receive() Orchestration Engine', () => {
       sponsorAccount: validSponsor,
       forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
       _test: {
-        pollAttestation: async (burnTxHash: string, onPoll: (attempt: number, elapsedMs: number) => void) => {
+        pollAttestation: async (_burnTxHash: string, onPoll: (attempt: number, elapsedMs: number) => void) => {
           mockPollCalled = true;
           onPoll(1, 100);
           onPoll(2, 250);
@@ -452,8 +452,8 @@ describe('receive() Orchestration Engine', () => {
     });
 
     expect(spy).toHaveBeenCalledTimes(1);
-    const callParams = spy.mock.calls[0][0];
-    expect(callParams.sourceSequence).toBe('424242');
+    const callParams = spy.mock.calls[0]?.[0];
+    expect(callParams?.sourceSequence).toBe('424242');
     spy.mockRestore();
   });
 
@@ -998,7 +998,7 @@ describe('receive() Orchestration Engine', () => {
     });
 
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][0].sourceAccount).toBe(sponsor);
+    expect(spy.mock.calls[0]?.[0]?.sourceAccount).toBe(sponsor);
     spy.mockRestore();
   });
 
@@ -1206,20 +1206,20 @@ describe('networkPassphrase threading (mainnet XDRs must be built for PUBLIC)', 
 
   it('accepts an explicit per-call networkPassphrase', async () => {
     const { sdk, seen } = sdkWith();
-    const res = await sdk.receive(params({ networkPassphrase: Networks.PUBLIC }) as never);
+    const res = await sdk.receive(params({ networkPassphrase: Networks.PUBLIC }));
     expect(res.settled).toBe(true);
     expect(seen).toHaveLength(1);
   });
 
   it('derives PUBLIC from config.network = mainnet', async () => {
     const { sdk, seen } = sdkWith('mainnet');
-    await sdk.receive(params() as never);
+    await sdk.receive(params());
     expect(seen).toHaveLength(1);
   });
 
   it('derives TESTNET from config.network = testnet', async () => {
     const { sdk, seen } = sdkWith('testnet');
-    await sdk.receive(params() as never);
+    await sdk.receive(params());
     expect(seen).toHaveLength(1);
   });
 });

@@ -131,7 +131,7 @@ describe('loadTestnetConfigFromFile branch coverage', () => {
 
 describe('createAnchorCCTPFromEnv', () => {
   it('builds public-only client without secret', () => {
-    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest } as any);
+    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest });
     expect(r.destinationAddress).toBe(dest);
     expect(r.hasSigner).toBe(false);
     expect(r.network).toBe('testnet');
@@ -142,35 +142,35 @@ describe('createAnchorCCTPFromEnv', () => {
     const r = createAnchorCCTPFromEnv({
       STELLAR_TESTNET_DESTINATION: kp.publicKey(),
       STELLAR_TESTNET_SECRET: kp.secret(),
-    } as any);
+    });
     expect(r.hasSigner).toBe(true);
     expect(r.destinationAddress).toBe(kp.publicKey());
   });
 
   it('rejects malformed destination and secret', () => {
-    expect(() => createAnchorCCTPFromEnv({ STELLAR_DESTINATION: 'NOPE' } as any)).toThrow(
+    expect(() => createAnchorCCTPFromEnv({ STELLAR_DESTINATION: 'NOPE' })).toThrow(
       InvalidConfigError
     );
     expect(() =>
-      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, STELLAR_SECRET: 'NOPE' } as any)
+      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, STELLAR_SECRET: 'NOPE' })
     ).toThrow(InvalidConfigError);
   });
 
   it('rejects non-testnet/mainnet network', () => {
     expect(() =>
-      createAnchorCCTPFromEnv({ STELLAR_NETWORK: 'devnet', STELLAR_DESTINATION: dest } as any)
+      createAnchorCCTPFromEnv({ STELLAR_NETWORK: 'devnet', STELLAR_DESTINATION: dest })
     ).toThrow(InvalidConfigError);
   });
 
   it('rejects bad DUST_COLLECTOR_ADDRESS', () => {
     expect(() =>
-      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, DUST_COLLECTOR_ADDRESS: 'GBAD' } as any)
+      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, DUST_COLLECTOR_ADDRESS: 'GBAD' })
     ).toThrow(InvalidConfigError);
   });
 
   it('rejects bad FORWARDER_CONTRACT_ID', () => {
     expect(() =>
-      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, FORWARDER_CONTRACT_ID: 'GBAD' } as any)
+      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, FORWARDER_CONTRACT_ID: 'GBAD' })
     ).toThrow(InvalidConfigError);
   });
 
@@ -181,21 +181,21 @@ describe('createAnchorCCTPFromEnv', () => {
       createAnchorCCTPFromEnv({
         STELLAR_DESTINATION: kp.publicKey(),
         STELLAR_SECRET: kp2.secret(),
-      } as any)
+      })
     ).toThrow(InvalidConfigError);
   });
 
   it('rejects invalid STELLAR_SECRET format', () => {
     expect(() =>
-      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, STELLAR_SECRET: 'INVALID_SECRET' } as any)
+      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, STELLAR_SECRET: 'INVALID_SECRET' })
     ).toThrow(InvalidConfigError);
   });
 });
 
 describe('C3/C8/O9/N3/O6 env factory guardrails', () => {
   it('C3: trustline creation defaults OFF', () => {
-    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest } as any);
-    expect((r.client as any)).toBeDefined();
+    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest });
+    expect((r.client)).toBeDefined();
     // allowCreation is wired into config.trustline — verify OFF by default
     // (behavioral proof: receive without trustline + no flag → TrustlineMissingError tested elsewhere)
   });
@@ -206,7 +206,7 @@ describe('C3/C8/O9/N3/O6 env factory guardrails', () => {
         STELLAR_DESTINATION: dest,
         TRUSTLINE_ALLOW_CREATION: 'true',
         SPEND_CAP_XLM: 'abc',
-      } as any)
+      })
     ).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }));
   });
 
@@ -216,7 +216,7 @@ describe('C3/C8/O9/N3/O6 env factory guardrails', () => {
         STELLAR_DESTINATION: dest,
         TRUSTLINE_ALLOW_CREATION: 'true',
         SPEND_CAP_XLM: '-1',
-      } as any)
+      })
     ).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }));
   });
 
@@ -225,7 +225,7 @@ describe('C3/C8/O9/N3/O6 env factory guardrails', () => {
       createAnchorCCTPFromEnv({
         STELLAR_DESTINATION: dest,
         CIRCLE_ATTESTATION_BASE_URL: 'http://evil/x',
-      } as any)
+      })
     ).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }));
   });
 });
@@ -243,13 +243,14 @@ describe('M9: EnvConfigResult exposes validated keypair', () => {
     const r = createAnchorCCTPFromEnv({
       STELLAR_DESTINATION: kp.publicKey(),
       STELLAR_SECRET: kp.secret(),
-    } as any);
+    });
     expect(r.keypair).toBeDefined();
-    expect(r.keypair!.publicKey()).toBe(kp.publicKey());
+    if (!r.keypair) throw new Error('fixture missing');
+    expect(r.keypair.publicKey()).toBe(kp.publicKey());
   });
 
   it('without secret: keypair is undefined', () => {
-    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest } as any);
+    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest });
     expect(r.keypair).toBeUndefined();
   });
 });
@@ -260,7 +261,7 @@ describe('O6: hostname allowlist for horizonUrl', () => {
       createAnchorCCTPFromEnv({
         STELLAR_DESTINATION: dest,
         HORIZON_URL: 'https://horizon-testnet.stellar.org',
-      } as any)
+      })
     ).not.toThrow();
   });
 
@@ -269,7 +270,7 @@ describe('O6: hostname allowlist for horizonUrl', () => {
       createAnchorCCTPFromEnv({
         STELLAR_DESTINATION: dest,
         HORIZON_URL: 'https://localhost:8000',
-      } as any)
+      })
     ).not.toThrow();
   });
 
@@ -278,7 +279,7 @@ describe('O6: hostname allowlist for horizonUrl', () => {
       createAnchorCCTPFromEnv({
         STELLAR_DESTINATION: dest,
         HORIZON_URL: 'https://evil.example.com/horizon',
-      } as any)
+      })
     ).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }));
   });
 
@@ -287,7 +288,7 @@ describe('O6: hostname allowlist for horizonUrl', () => {
       createAnchorCCTPFromEnv({
         STELLAR_DESTINATION: dest,
         HORIZON_URL: 'http://horizon-testnet.stellar.org',
-      } as any)
+      })
     ).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }));
   });
 });
@@ -298,7 +299,7 @@ describe('O7: signer XDR structural guard', () => {
     const r = createAnchorCCTPFromEnv({
       STELLAR_DESTINATION: kp.publicKey(),
       STELLAR_SECRET: kp.secret(),
-    } as any);
+    });
     // signer is wired — call it with garbage XDR
     const signer = (r.client as any).config?.signer ?? (r.client as any)._signer;
     // Access signer through the config if available, otherwise skip
@@ -313,12 +314,12 @@ describe('sorobanRpcUrl in EnvConfigResult', () => {
     const r = createAnchorCCTPFromEnv({
       STELLAR_DESTINATION: dest,
       SOROBAN_RPC_URL: 'https://soroban-testnet.stellar.org',
-    } as any);
+    });
     expect(r.sorobanRpcUrl).toBe('https://soroban-testnet.stellar.org');
   });
 
   it('sorobanRpcUrl undefined when SOROBAN_RPC_URL absent', () => {
-    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest } as any);
+    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest });
     expect(r.sorobanRpcUrl).toBeUndefined();
   });
 
@@ -326,7 +327,7 @@ describe('sorobanRpcUrl in EnvConfigResult', () => {
     const r = createAnchorCCTPFromEnv({
       STELLAR_DESTINATION: dest,
       SOROBAN_RPC_URL: '',
-    } as any);
+    });
     expect(r.sorobanRpcUrl).toBeUndefined();
   });
 
@@ -335,7 +336,7 @@ describe('sorobanRpcUrl in EnvConfigResult', () => {
       createAnchorCCTPFromEnv({
         STELLAR_DESTINATION: dest,
         SOROBAN_RPC_URL: 'http://evil/x',
-      } as any)
+      })
     ).toThrow(/SOROBAN_RPC_URL.*https/i);
   });
 });
@@ -349,7 +350,7 @@ describe('R9: env factory wires trustline provider, Soroban transport and sponso
       STELLAR_SECRET: kp.secret(),
       HORIZON_URL: 'https://horizon-testnet.stellar.org',
       SOROBAN_RPC_URL: 'https://soroban-testnet.stellar.org',
-    } as any);
+    });
 
     expect(typeof r.sorobanTransport?.simulateTransaction).toBe('function');
     expect(typeof r.trustlineProvider?.hasTrustline).toBe('function');
@@ -360,21 +361,21 @@ describe('R9: env factory wires trustline provider, Soroban transport and sponso
     const r = createAnchorCCTPFromEnv({
       STELLAR_DESTINATION: dest,
       SOROBAN_RPC_URL: 'https://soroban-testnet.stellar.org',
-    } as any);
+    });
     expect(r.sorobanTransport).toBeDefined();
     // No keypair → no trustline provider (nothing could sign the change-trust).
     expect(r.trustlineProvider).toBeUndefined();
   });
 
   it('leaves both undefined for a minimal env (existing callers unchanged)', () => {
-    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest } as any);
+    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest });
     expect(r.sorobanTransport).toBeUndefined();
     expect(r.trustlineProvider).toBeUndefined();
   });
 
   it('rejects a malformed USDC_ISSUER', () => {
     expect(() =>
-      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, USDC_ISSUER: 'GBAD' } as any)
+      createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest, USDC_ISSUER: 'GBAD' })
     ).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }));
   });
 
@@ -384,14 +385,14 @@ describe('R9: env factory wires trustline provider, Soroban transport and sponso
       STELLAR_SECRET: kp.secret(),
       HORIZON_URL: 'https://horizon-testnet.stellar.org',
       STELLAR_USDC_ISSUER: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
-    } as any);
+    });
     expect(r.trustlineProvider).toBeDefined();
   });
 
   it('caps the attestation poll budget via overrides (serverless settle)', () => {
-    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest } as any, { maxRetries: 10 });
+    const r = createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest }, { maxRetries: 10 });
     expect(r.maxRetries).toBe(10);
-    expect(createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest } as any).maxRetries).toBeUndefined();
+    expect(createAnchorCCTPFromEnv({ STELLAR_DESTINATION: dest }).maxRetries).toBeUndefined();
   });
 
   it('rejects a non-positive-integer maxRetries override', () => {
@@ -411,7 +412,7 @@ describe('R9: env factory wires trustline provider, Soroban transport and sponso
       HORIZON_URL: 'https://horizon.stellar.org',
       SOROBAN_RPC_URL: 'https://mainnet.sorobanrpc.com',
       FORWARDER_CONTRACT_ID: 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T',
-    } as any);
+    });
     expect(r.trustlineProvider).toBeUndefined();
     expect(r.sorobanTransport).toBeDefined();
   });

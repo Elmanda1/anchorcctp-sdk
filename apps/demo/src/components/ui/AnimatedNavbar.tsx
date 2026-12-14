@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Wallet } from "@phosphor-icons/react";
+import { WalletIcon } from "@phosphor-icons/react";
 import { cn } from "../../lib/utils";
 import type { WalletState } from "../../wallet/freighter";
 import { DOCS_URL } from "../../config/links";
@@ -42,9 +42,9 @@ export function AnimatedNavbar({
 
   React.useEffect(() => {
     const query = window.matchMedia("(min-width: 1240px)");
-    const onChange = () => setWideNav(query.matches);
+    const onChange = () => { setWideNav(query.matches); };
     query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
+    return () => { query.removeEventListener("change", onChange); };
   }, []);
 
   React.useEffect(() => {
@@ -65,7 +65,7 @@ export function AnimatedNavbar({
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => { window.removeEventListener("scroll", onScroll); };
   }, []);
 
   const NavAnchor = React.useCallback(
@@ -117,7 +117,7 @@ export function AnimatedNavbar({
       : [
           {
             label: walletLabel,
-            icon: <Wallet weight="bold" />,
+            icon: <WalletIcon weight="bold" />,
             ariaLabel: wallet?.connected ? 'Wallet connected' : 'Connect wallet',
           },
         ]),
@@ -171,7 +171,7 @@ export function AnimatedNavbar({
               }}
               className="flex cursor-pointer items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-semibold text-[#F8FAFC] transition-all hover:brightness-110 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60A5FA]"
             >
-              <Wallet weight="bold" className="h-4 w-4 text-[#60A5FA]" />
+              <WalletIcon weight="bold" className="h-4 w-4 text-[#60A5FA]" />
               <span>{walletLabel}</span>
             </button>
           </div>

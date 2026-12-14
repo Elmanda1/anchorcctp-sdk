@@ -5,6 +5,7 @@ import { runDomainsCommand } from './commands/domains.js';
 import { runInitCommand } from './commands/init.js';
 import { runListenCommand } from './commands/listen.js';
 import { runVerifyCommand } from './commands/verify.js';
+import { reportFatal } from './report.js';
 
 // Read the version from the package manifest so the banner can never drift from
 // what was published. Resolves to packages/cli/package.json both in the repo
@@ -23,14 +24,27 @@ async function main(): Promise<number> {
   const command = args[0];
   const commandArgs = args.slice(1);
 
-  if (command === 'domains') return runDomainsCommand();
+  if (command === 'domains') return runDomainsCommand(commandArgs);
   if (command === 'init') return runInitCommand(commandArgs);
   if (command === 'verify') return runVerifyCommand(commandArgs);
   if (command === 'listen') return runListenCommand(commandArgs);
 
   // Diagnostics to stderr
   process.stderr.write(`AnchorCCTP CLI v${readVersion()}\nUsage: anchor-cctp <init|listen|verify|domains>\n`);
-  return 0;
+  if (args.length === 0 || command === '--help' || command === '-h' || command === 'help') return 0;
+
+  process.stdout.write(
+    JSON.stringify(
+      {
+        error: `Unknown command: "${String(command)}".`,
+        code: 'UNKNOWN_COMMAND',
+        remediation: 'Run one of: init, listen, verify, domains. See anchor-cctp --help.',
+      },
+      null,
+      2
+    ) + '\n'
+  );
+  return 1;
 }
 
 // Set exitCode and let the loop drain instead of calling process.exit().
@@ -41,7 +55,6 @@ main()
   .then((code) => {
     process.exitCode = code;
   })
-  .catch((err: Error) => {
-    process.stderr.write(`Fatal error: ${err.message}\n`);
-    process.exitCode = 1;
+  .catch((err: unknown) => {
+    process.exitCode = reportFatal(err);
   });

@@ -1,0 +1,27 @@
+{
+  "packages/core/src/domains/index.ts": {
+    "@typescript-eslint/no-redundant-type-constituents": {
+      "count": 4
+    }
+  },
+  "packages/core/src/errors/index.ts": {
+    "@typescript-eslint/no-useless-constructor": {
+      "count": 1
+    }
+  },
+  "packages/core/test/attestation.test.ts": {
+    "@typescript-eslint/no-deprecated": {
+      "count": 2
+    }
+  },
+  "packages/core/test/branch-coverage.test.ts": {
+    "@typescript-eslint/no-deprecated": {
+      "count": 2
+    }
+  },
+  "packages/core/test/cctp-message.test.ts": {
+    "@typescript-eslint/no-deprecated": {
+      "count": 6
+    }
+  }
+}

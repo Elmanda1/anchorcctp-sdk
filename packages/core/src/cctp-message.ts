@@ -50,7 +50,7 @@ export function decodeCctpMessage(messageHex: string): DecodedCctpMessage {
   if (bytes.length < MIN_MESSAGE_BYTES) {
     throw new AttestationVerificationError(
       tag,
-      `message too short for canonical CCTP v2 frame (need >= ${MIN_MESSAGE_BYTES} bytes, got ${bytes.length})`,
+      `message too short for canonical CCTP v2 frame (need >= ${String(MIN_MESSAGE_BYTES)} bytes, got ${String(bytes.length)})`,
     );
   }
 

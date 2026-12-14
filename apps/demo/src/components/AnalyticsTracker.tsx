@@ -25,10 +25,12 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
 
     // Queue events immediately. The gtag script loads after interaction or a
     // five second fallback, so an event sent before load would otherwise drop.
-    window.dataLayer = window.dataLayer || [];
+    window.dataLayer = window.dataLayer ?? [];
     window.gtag = function gtag(...args: unknown[]) {
       window.dataLayer?.push(args);
     };
+    // Re-read on each use: a third-party script may replace or remove `window.gtag`.
+    const currentGtag = () => window.gtag;
     window.gtag('js', new Date());
     window.gtag('config', GA_ID, { anonymize_ip: true });
 
@@ -83,7 +85,7 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
           (item) => host === item || host.endsWith(`.${item}`),
         );
         if (aiSource) {
-          window.gtag?.('event', 'ai_referral_visit', {
+          currentGtag()?.('event', 'ai_referral_visit', {
             ai_source: aiSource,
             landing_path: window.location.pathname,
           });
@@ -98,7 +100,7 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
         | HTMLAnchorElement
         | null;
       if (!link) return;
-      const href = link.getAttribute('href') || '';
+      const href = link.getAttribute('href') ?? '';
       if (href.startsWith('mailto:')) {
         window.gtag?.('event', 'contact_email_click', {
           link_url: href,
@@ -148,7 +150,7 @@ export function AnalyticsTracker({ currentPage }: { currentPage: string }) {
 
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => { window.removeEventListener('scroll', onScroll); };
   }, [currentPage]);
 
   return null;

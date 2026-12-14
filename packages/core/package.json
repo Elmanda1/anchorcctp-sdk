@@ -30,6 +30,7 @@
   "scripts": {
     "build:cjs": "tsc -p tsconfig.json",
     "build:esm": "tsc -p tsconfig.esm.json && node -e \"require('fs').writeFileSync('dist/esm/package.json', JSON.stringify({type:'module'}))\"",
+    "prebuild": "node -e \"const fs=require('fs');for(const p of ['dist','tsconfig.tsbuildinfo'])fs.rmSync(p,{recursive:true,force:true})\"",
     "build": "npm run build:cjs && npm run build:esm",
     "test": "jest --coverage"
   },

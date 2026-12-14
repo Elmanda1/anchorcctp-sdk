@@ -26,8 +26,11 @@ assertion to unblock a merge.
 
 Before opening a PR, run locally:
 ```
-npm run lint && npm run typecheck && npm run test -- --coverage
+npm run verify
 ```
+A husky pre-commit hook runs lint-staged, `check:rules` and `typecheck`; `npm install` installs it.
+Lint uses ESLint bulk suppressions (`eslint-suppressions.json`); never add entries by hand or
+re-run `--suppress-all`; after fixing suppressed violations run `npm run lint:prune`.
 `core` coverage must stay ≥ 90% lines. If a change drops it, add tests before requesting review,
 don't lower the threshold in `jest.config`.
 

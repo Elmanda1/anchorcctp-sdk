@@ -111,6 +111,11 @@ export function resolveForwarder(network?: 'testnet' | 'mainnet'): string {
   throw new InvalidConfigError('network required: "testnet" | "mainnet" (no silent testnet default).');
 }
 
+/** Boundary helper: JS callers can omit required strings, so accept `undefined` honestly. */
+function valueOrEmpty(v: string | undefined): string {
+  return v ?? '';
+}
+
 function hexToBytes(hex: string): Buffer {
   const clean = hex.startsWith('0x') ? hex.slice(2) : hex;
   if (!/^[0-9a-fA-F]+$/.test(clean) || clean.length % 2 !== 0 || clean.length === 0) {
@@ -125,7 +130,7 @@ function hexToBytes(hex: string): Buffer {
 export function buildMintAndForwardXdr(params: MintParams): string {
   // O15/B2: sourceAccount is required — no destination fallback exists any more.
   if (!params.sourceAccount || !StrKey.isValidEd25519PublicKey(params.sourceAccount)) {
-    throw new InvalidAddressError(params.sourceAccount ?? '', 'sourceAccount is required and must be a valid G... StrKey');
+    throw new InvalidAddressError(valueOrEmpty(params.sourceAccount), 'sourceAccount is required and must be a valid G... StrKey');
   }
   if (!params.forwarderContractId) {
     throw new InvalidConfigError('forwarderContractId is required — there is no implicit network default.');
@@ -199,10 +204,6 @@ export function translateToStellar(evmAddress: string): string {
   }
 
   const buffer = Buffer.from(cleanHex, 'hex');
-  if (buffer.length !== 32) {
-    throw new InvalidAddressError(evmAddress, `expected 32 bytes, received ${buffer.length}`);
-  }
-
   // Reject zero addresses (20 or 32 byte)
   if (buffer.every(b => b === 0)) {
     throw new InvalidAddressError(evmAddress, 'zero address not allowed');

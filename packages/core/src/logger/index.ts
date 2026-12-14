@@ -38,8 +38,9 @@ function sanitizeValue(value: unknown): unknown {
 }
 
 function defaultSink(message: string): void {
-  if (typeof process !== 'undefined' && process.stderr) {
-    process.stderr.write(message + '\n');
+  const stderr = typeof process === 'undefined' ? undefined : (process as { stderr?: { write(chunk: string): unknown } }).stderr;
+  if (stderr) {
+    stderr.write(message + '\n');
   }
 }
 
@@ -71,9 +72,17 @@ export function createLogger(namespace: string, sink: LogSink = defaultSink): Lo
   };
 
   return {
-    info: (msg, meta) => log('info', msg, meta),
-    warn: (msg, meta) => log('warn', msg, meta),
-    error: (msg, meta) => log('error', msg, meta),
-    debug: (msg, meta) => log('debug', msg, meta),
+    info: (msg, meta) => {
+      log('info', msg, meta);
+    },
+    warn: (msg, meta) => {
+      log('warn', msg, meta);
+    },
+    error: (msg, meta) => {
+      log('error', msg, meta);
+    },
+    debug: (msg, meta) => {
+      log('debug', msg, meta);
+    },
   };
 }

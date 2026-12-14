@@ -19,7 +19,7 @@ export class InvalidDomainError extends AnchorCCTPError {
   readonly remediation = 'Provide a supported sourceDomain (e.g. 0 for Ethereum, 6 for Base, 27 for Stellar).';
 
   constructor(public readonly domainId: number) {
-    super(`Unsupported CCTP domain ID: ${domainId}.`);
+    super(`Unsupported CCTP domain ID: ${String(domainId)}.`);
   }
 }
 
@@ -43,7 +43,7 @@ export class AttestationTimeoutError extends AnchorCCTPError {
   readonly remediation = 'Increase maxRetries, or retry once the source chain burn transaction has finalized.';
 
   constructor(public readonly burnTxHash: string, public readonly elapsedTimeMs: number) {
-    super(`Attestation polling timed out for transaction ${burnTxHash} after ${elapsedTimeMs}ms.`);
+    super(`Attestation polling timed out for transaction ${burnTxHash} after ${String(elapsedTimeMs)}ms.`);
   }
 }
 
@@ -61,7 +61,7 @@ export class AttestationRequestError extends AnchorCCTPError {
     public readonly retryAfterMs?: number
   ) {
     super(
-      `Iris returned HTTP ${status}.` +
+      `Iris returned HTTP ${String(status)}.` +
         (status === 429
           ? ' Rate limited — Circle blocks the client for five minutes; wait before retrying.'
           : status === 404
@@ -198,7 +198,7 @@ export class FeeUnavailableError extends AnchorCCTPError {
     public readonly destDomain: number,
     public readonly reason: string
   ) {
-    super(`Circle fee API unavailable for route ${sourceDomain}->${destDomain}: ${reason}.`);
+    super(`Circle fee API unavailable for route ${String(sourceDomain)}->${String(destDomain)}: ${reason}.`);
   }
 }
 

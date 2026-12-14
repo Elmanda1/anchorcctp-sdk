@@ -170,7 +170,7 @@ describe('listen argument validation branches (in-process)', () => {
     expect(code).toBe(0);
     const lines = io.stdout.trim().split('\n').filter((line) => line.trim().length > 0);
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0]).event).toBe('inbound_burn_detected');
+    expect(JSON.parse(lines[0] ?? '').event).toBe('inbound_burn_detected');
     expect(io.stderr).toContain('Stream ended after 1 events');
   });
 });
@@ -208,6 +208,23 @@ describe('verify validation branches (in-process)', () => {
     expect(parsed.remediation).toContain('sourceDomain');
   });
 
+  test('rejects a non-integer --source-domain, echoing the input', async () => {
+    const code = await runVerifyCommand([VALID_HASH, '--source-domain', 'abc']);
+    expect(code).toBe(1);
+    const parsed = JSON.parse(io.stdout);
+    expect(parsed.code).toBe('INVALID_DOMAIN');
+    expect(parsed.error).toBe('--source-domain must be an integer, got "abc".');
+  });
+
+  test.each(['--max-retries', '--poll-interval'])('rejects a non-positive %s before polling', async (flag) => {
+    const code = await runVerifyCommand([VALID_HASH, flag, '0']);
+    expect(code).toBe(1);
+    const parsed = JSON.parse(io.stdout);
+    expect(parsed.code).toBe('INVALID_OPTION_VALUE');
+    expect(parsed.remediation).toContain('positive integer');
+    expect(io.stderr).toContain(flag);
+  });
+
   test('rejects a non-HTTPS base URL', async () => {
     const code = await runVerifyCommand([VALID_HASH, '--base-url', 'http://evil.example.com']);
     expect(code).toBe(1);
@@ -228,7 +245,8 @@ describe('verify validation branches (in-process)', () => {
           message: '0x' + 'ab'.repeat(40),
         }) as never;
       });
-    jest.spyOn(AttestationClient.prototype, 'verifyAttestation').mockReturnValue(true);
+    // verify.ts now calls isWellFormedAttestation (verifyAttestation is its deprecated alias).
+    jest.spyOn(AttestationClient.prototype, 'isWellFormedAttestation').mockReturnValue(true);
 
     const code = await runVerifyCommand([VALID_HASH, '--testnet']);
     expect(code).toBe(0);

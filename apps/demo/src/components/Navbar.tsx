@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wallet } from '@phosphor-icons/react';
+import { WalletIcon } from '@phosphor-icons/react';
 import { WalletState } from '../wallet/freighter';
 
 interface NavbarProps {
@@ -47,7 +47,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <nav className="hidden md:flex space-x-1 ml-6">
             <button
-              onClick={() => scrollTo('catalog')}
+              onClick={() => { scrollTo('catalog'); }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
                 activeSection === 'catalog'
                   ? 'bg-[#3E6BFF] text-white shadow-sm'
@@ -57,7 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               Domain Catalog
             </button>
             <button
-              onClick={() => scrollTo('process')}
+              onClick={() => { scrollTo('process'); }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
                 activeSection === 'process'
                   ? 'bg-[#3E6BFF] text-white shadow-sm'
@@ -67,7 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               How It Works
             </button>
             <button
-              onClick={() => scrollTo('trust')}
+              onClick={() => { scrollTo('trust'); }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
                 activeSection === 'trust'
                   ? 'bg-[#3E6BFF] text-white shadow-sm'
@@ -77,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               Security
             </button>
             <button
-              onClick={() => scrollTo('playground')}
+              onClick={() => { scrollTo('playground'); }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
                 activeSection === 'playground'
                   ? 'bg-[#3E6BFF] text-white shadow-sm'
@@ -87,7 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               Developer SDK
             </button>
             <button
-              onClick={() => scrollTo('faq')}
+              onClick={() => { scrollTo('faq'); }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
                 activeSection === 'faq'
                   ? 'bg-[#3E6BFF] text-white shadow-sm'
@@ -108,7 +108,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 : 'border-[#3E6BFF] bg-[#3E6BFF] text-white hover:bg-[#345CE0]'
             }`}
           >
-            <Wallet className="w-3.5 h-3.5 mr-2" />
+            <WalletIcon className="w-3.5 h-3.5 mr-2" />
             {wallet.connected ? (
               <span className="font-mono">
                 {wallet.address?.slice(0, 5)}...{wallet.address?.slice(-4)}

@@ -17,7 +17,7 @@ export interface DecimalConversionResult {
  */
 export function convert6to7(cctpAmountBase6: bigint): DecimalConversionResult {
   if (typeof cctpAmountBase6 !== 'bigint' || cctpAmountBase6 <= 0n || cctpAmountBase6 > MAX_CCTP_AMOUNT) {
-    throw new InvalidAmountError(`Amount must be > 0n and <= ${MAX_CCTP_AMOUNT}n (u64 max), received ${cctpAmountBase6}n.`);
+    throw new InvalidAmountError(`Amount must be > 0n and <= ${String(MAX_CCTP_AMOUNT)}n (u64 max), received ${String(cctpAmountBase6)}n.`);
   }
 
   const stellarAmount = cctpAmountBase6 * 10n;
@@ -33,7 +33,7 @@ export function convert6to7(cctpAmountBase6: bigint): DecimalConversionResult {
  */
 export function convert7to6(stellarAmountStroops: bigint): { cctpAmount: bigint; dust: bigint } {
   if (typeof stellarAmountStroops !== 'bigint' || stellarAmountStroops <= 0n || stellarAmountStroops > MAX_CCTP_AMOUNT) {
-    throw new InvalidAmountError(`Amount must be > 0n and <= ${MAX_CCTP_AMOUNT}n (u64 max), received ${stellarAmountStroops}n.`);
+    throw new InvalidAmountError(`Amount must be > 0n and <= ${String(MAX_CCTP_AMOUNT)}n (u64 max), received ${String(stellarAmountStroops)}n.`);
   }
 
   const cctpAmount = stellarAmountStroops / 10n;
@@ -69,7 +69,9 @@ export function parseStellarUnits(val: string): bigint {
   }
   const isNegative = trimmed.startsWith('-');
   const unsigned = isNegative ? trimmed.slice(1) : trimmed;
-  const [wholePart, fracPart = ''] = unsigned.split('.');
+  const dot = unsigned.indexOf('.');
+  const wholePart = dot === -1 ? unsigned : unsigned.slice(0, dot);
+  const fracPart = dot === -1 ? '' : unsigned.slice(dot + 1);
 
   // N4: whole digits ≤18 to prevent BigInt DoS via huge allocations
   if (wholePart.length > 18) {

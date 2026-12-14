@@ -10,7 +10,7 @@ describe('Attestation Client Integration Fixture Tests', () => {
       } as unknown as Response);
 
     const client = new AttestationClient({
-      fetchImpl: fetchImpl as any,
+      fetchImpl: fetchImpl,
       baseUrl: 'https://iris-api-sandbox.circle.com',
       pollIntervalMs: 1,
       logger: () => {},
@@ -24,7 +24,7 @@ describe('Attestation Client Integration Fixture Tests', () => {
     expect(result.attestation).toBe(completeFixture.attestation);
     expect(result.message).toBe(completeFixture.message);
 
-    const isVerified = client.verifyAttestation(result.message, result.signature);
+    const isVerified = client.isWellFormedAttestation(result.message, result.signature);
     expect(isVerified).toBe(true);
   });
 });

@@ -31,9 +31,9 @@ function crc16Xmodem(bytes: Uint8Array): number {
 function isValidStrKey(address: string, versionByte: number): boolean {
   if (typeof address !== 'string') return false;
   const decoded = base32Decode(address);
-  if (!decoded || decoded.length !== 35) return false;
+  if (decoded?.length !== 35) return false;
   if (decoded[0] !== versionByte) return false;
-  const expected = decoded[33] | (decoded[34] << 8);
+  const expected = (decoded[33] ?? 0) | ((decoded[34] ?? 0) << 8);
   return crc16Xmodem(decoded.subarray(0, 33)) === expected;
 }
 

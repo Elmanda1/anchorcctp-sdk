@@ -7,19 +7,24 @@ export interface CliResult {
   code: number;
 }
 
-export function runCli(args: string[], env: Record<string, string> = {}): Promise<CliResult> {
+export function runCli(
+  args: string[],
+  env: Record<string, string> = {},
+  opts: { cwd?: string } = {}
+): Promise<CliResult> {
   const cliPath = resolve(__dirname, '../dist/index.js');
   return new Promise((res) => {
     const child = spawn(process.execPath, [cliPath, ...args], {
-      env: { ...process.env, ...env }
+      env: { ...process.env, ...env },
+      cwd: opts.cwd
     });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => {
-      stdout += d.toString();
+      stdout += String(d);
     });
     child.stderr.on('data', (d) => {
-      stderr += d.toString();
+      stderr += String(d);
     });
     child.on('close', (code) => {
       res({ stdout, stderr, code: code ?? 0 });

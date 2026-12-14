@@ -1,7 +1,7 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { encodeFunctionData } from 'viem';
-import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../src/evm/hook.js';
-import { MESSENGER_ABI } from '../src/evm/burn.js';
+import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../../src/evm/hook.js';
+import { MESSENGER_ABI } from '../../src/evm/burn.js';
 
 const FWD = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 const DEST = 'GCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUF3V';

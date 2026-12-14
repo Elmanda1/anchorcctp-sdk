@@ -33,14 +33,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Restore defaults stripped by clearAllMocks
   vi.mocked(freighterApi.isAllowed).mockResolvedValue(true as unknown as AllowedResult);
-  vi.mocked(freighterApi.requestAccess).mockResolvedValue({ address: G } as unknown as AddressResult);
-  vi.mocked(freighterApi.getNetwork).mockResolvedValue({ network: 'TESTNET', networkPassphrase: TESTNET_PASS } as unknown as NetworkResult);
+  vi.mocked(freighterApi.requestAccess).mockResolvedValue({ address: G });
+  vi.mocked(freighterApi.getNetwork).mockResolvedValue({ network: 'TESTNET', networkPassphrase: TESTNET_PASS });
 });
-afterEach(() => { vi.unstubAllGlobals?.(); vi.unstubAllEnvs?.(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('connectFreighter', () => {
   it('returns explicit not-installed state instead of a fake mock account', async () => {
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: false } as unknown as IsConnectedResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: false });
     const res = await connectFreighter();
     expect(res.connected).toBe(false);
     expect(res.address).toBeNull();
@@ -48,7 +48,7 @@ describe('connectFreighter', () => {
   });
 
   it('returns simulated sandbox state when allowSimulated is true and Freighter not installed', async () => {
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: false } as unknown as IsConnectedResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: false });
     const res = await connectFreighter({ allowSimulated: true });
     expect(res.connected).toBe(true);
     expect(res.address).toBe(G);
@@ -56,7 +56,7 @@ describe('connectFreighter', () => {
   });
 
   it('connects via requestAccess (prompt+address) without setAllowed/getAddress on click path', async () => {
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true } as unknown as IsConnectedResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true });
     const res = await connectFreighter();
     expect(res.connected).toBe(true);
     expect(res.address).toBe(G);
@@ -66,7 +66,7 @@ describe('connectFreighter', () => {
   });
 
   it('surfaces user-decline as disconnected with reason', async () => {
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true } as unknown as IsConnectedResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true });
     vi.mocked(freighterApi.requestAccess).mockResolvedValue({ address: '', error: 'declined' } as unknown as AddressResult);
     const res = await connectFreighter();
     expect(res.connected).toBe(false);
@@ -74,16 +74,16 @@ describe('connectFreighter', () => {
   });
 
   it('names empty-account case distinctly from denial', async () => {
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true } as unknown as IsConnectedResult);
-    vi.mocked(freighterApi.requestAccess).mockResolvedValue({ address: '' } as unknown as AddressResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true });
+    vi.mocked(freighterApi.requestAccess).mockResolvedValue({ address: '' });
     const res = await connectFreighter();
     expect(res.connected).toBe(false);
     expect(res.error).toMatch(/no account/i);
   });
 
   it('silent mode never prompts: disconnected without error when not allowed', async () => {
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true } as unknown as IsConnectedResult);
-    vi.mocked(freighterApi.isAllowed).mockResolvedValue({ isAllowed: false } as unknown as AllowedResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true });
+    vi.mocked(freighterApi.isAllowed).mockResolvedValue({ isAllowed: false });
     const res = await connectFreighter({ silent: true });
     expect(res.connected).toBe(false);
     expect(res.error).toBeUndefined();
@@ -92,9 +92,9 @@ describe('connectFreighter', () => {
   });
 
   it('silent mode reads address without prompting when already allowed', async () => {
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true } as unknown as IsConnectedResult);
-    vi.mocked(freighterApi.isAllowed).mockResolvedValue({ isAllowed: true } as unknown as AllowedResult);
-    vi.mocked(freighterApi.getAddress).mockResolvedValue({ address: G } as unknown as AddressResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true });
+    vi.mocked(freighterApi.isAllowed).mockResolvedValue({ isAllowed: true });
+    vi.mocked(freighterApi.getAddress).mockResolvedValue({ address: G });
     const res = await connectFreighter({ silent: true });
     expect(res.connected).toBe(true);
     expect(res.address).toBe(G);
@@ -108,6 +108,16 @@ describe('connectFreighter', () => {
     expect(res.error).toMatch(/browser lock/i);
   });
 
+  it('reports the message of a real Freighter error object from isConnected', async () => {
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({
+      isConnected: true,
+      error: { code: -1, message: 'Freighter is locked' },
+    });
+    const res = await connectFreighter();
+    expect(res.connected).toBe(false);
+    expect(res.error).toBe('Freighter is locked');
+  });
+
   it('stays connected when balance fetch fails', async () => {
     for (const [k, v] of Object.entries({
       VITE_NETWORK: 'testnet',
@@ -116,8 +126,8 @@ describe('connectFreighter', () => {
       VITE_FORWARDER_CONTRACT_ID: 'CBBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEE5XW',
       VITE_ATTESTATION_URL: 'https://attestation.example.com',
     })) vi.stubEnv(k, v);
-    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true } as unknown as IsConnectedResult);
-    vi.mocked(freighterApi.getAddress).mockResolvedValue({ address: G } as unknown as AddressResult);
+    vi.mocked(freighterApi.isConnected).mockResolvedValue({ isConnected: true });
+    vi.mocked(freighterApi.getAddress).mockResolvedValue({ address: G });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Horizon down')));
     const res = await connectFreighter();
     expect(res.connected).toBe(true);
@@ -132,6 +142,15 @@ describe('signWithFreighter', () => {
     await expect(signWithFreighter('AAAA')).rejects.toThrow(/rejected/i);
   });
 
+  // freighter-api's real `error` is `{ code, message }`, not a string.
+  it('surfaces the message of a real Freighter error object, not [object Object]', async () => {
+    vi.mocked(freighterApi.signTransaction).mockResolvedValue({
+      signedTxXdr: '',
+      error: { code: -4, message: 'User declined access' },
+    } as unknown as SignResult);
+    await expect(signWithFreighter('AAAA')).rejects.toThrow('User declined access');
+  });
+
   it('returns signedTxXdr on success', async () => {
     vi.mocked(freighterApi.signTransaction).mockResolvedValue({ signedTxXdr: 'SIGNED_XDR_BLOB', error: '' } as unknown as SignResult);
     const result = await signWithFreighter('AAAA');
@@ -139,14 +158,14 @@ describe('signWithFreighter', () => {
   });
 
   it('passes custom passphrase to signTransaction', async () => {
-    vi.mocked(freighterApi.getNetwork).mockResolvedValue({ network: 'PUBLIC', networkPassphrase: 'Public Global Stellar Network ; September 2015' } as unknown as NetworkResult);
+    vi.mocked(freighterApi.getNetwork).mockResolvedValue({ network: 'PUBLIC', networkPassphrase: 'Public Global Stellar Network ; September 2015' });
     const spy = vi.mocked(freighterApi.signTransaction).mockResolvedValue({ signedTxXdr: 'OK', error: '' } as unknown as SignResult);
     await signWithFreighter('AAAA', 'Public Global Stellar Network ; September 2015');
     expect(spy).toHaveBeenCalledWith('AAAA', { networkPassphrase: 'Public Global Stellar Network ; September 2015' });
   });
 
   it('throws on network passphrase mismatch', async () => {
-    vi.mocked(freighterApi.getNetwork).mockResolvedValue({ network: 'WRONG', networkPassphrase: 'Wrong Network ; September 2015' } as unknown as NetworkResult);
+    vi.mocked(freighterApi.getNetwork).mockResolvedValue({ network: 'WRONG', networkPassphrase: 'Wrong Network ; September 2015' });
     await expect(signWithFreighter('AAAA')).rejects.toThrow(/Network mismatch/i);
   });
 });
@@ -175,7 +194,7 @@ describe('getAccountBalances', () => {
       json: async () => ({ balances: [{ asset_type: 'native', balance: '10.5' }] }),
     }));
     const b = await getAccountBalances(G, 'https://horizon-testnet.stellar.org');
-    expect(b[0].balance).toBe('10.5');
+    expect(b[0]?.balance).toBe('10.5');
   });
 
   it('throws actionable error when account unfunded (404)', async () => {
@@ -225,7 +244,7 @@ describe('fetchBalances', () => {
     const b = await fetchBalances(G);
     expect(globalThis.fetch).toHaveBeenCalledWith(
       expect.stringContaining('https://horizon-testnet.stellar.org/accounts/'));
-    expect(b[0].balance).toBe('5');
+    expect(b[0]?.balance).toBe('5');
   });
   it('rejects invalid address before fetch', async () => {
     for (const [k, v] of Object.entries(requiredEnv)) vi.stubEnv(k, v);

@@ -1,6 +1,6 @@
 // apps/demo/server/handlers.test.ts
 // Framework-free handler + KV store tests. Fake in-memory KV mirrors kv.ts.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Keypair } from '@stellar/stellar-sdk';
 import {
   buildCsp,
@@ -53,7 +53,7 @@ import { serverlessDeps, serverlessHeaders } from './serverless.js';
 
 /** Unique temp path for a real FileReplayStore (F1 tests). */
 function tempReplayPath(): string {
-  return path.join(os.tmpdir(), `demo-replay-${process.pid}-${Date.now()}-${Math.floor(process.hrtime()[1])}.json`);
+  return path.join(os.tmpdir(), `demo-replay-${String(process.pid)}-${String(Date.now())}-${String(Math.floor(process.hrtime()[1]))}.json`);
 }
 
 function cleanupTempReplay(file: string): void {
@@ -170,6 +170,12 @@ type FakeDeps = HandlerDeps & { state: FakeState; advanceClock(ms: number): void
  * interfaces. An intent for HASH/G/0.10 is pre-seeded so status has something
  * to read.
  */
+/** `fakeDeps` always supplies a clock; narrow it for helpers that require one. */
+function nowOf(deps: { now?: () => number }): () => number {
+  if (!deps.now) throw new Error('fakeDeps must provide now');
+  return deps.now;
+}
+
 function fakeDeps(
   overrides: Partial<HandlerDeps> = {},
   nowMs = BASE,
@@ -207,7 +213,7 @@ function fakeDeps(
     },
     async get(intentId: string, burnTxHash: string) {
       const i = state.intents.get(intentId);
-      return i && i.burnTxHash === burnTxHash ? i : null;
+      return i?.burnTxHash === burnTxHash ? i : null;
     },
     async find(burnTxHash: string, address: string, amount: string) {
       const id = state.bind.get(`${burnTxHash}|${address}|${amount}`);
@@ -238,7 +244,7 @@ function fakeDeps(
       const t = now();
       const held = state.locks.get(key);
       if (held && held.expiresAt > t) return null;
-      const token = `tok_${state.locks.size + 1}`;
+      const token = `tok_${String(state.locks.size + 1)}`;
       state.locks.set(key, { token, expiresAt: t + ttlMs });
       return token;
     },
@@ -264,12 +270,12 @@ function fakeDeps(
   };
 
   const deps: FakeDeps = {
-    intents: intents as never,
-    replay: replay as never,
-    locks: locks as never,
+    intents: intents,
+    replay: replay,
+    locks: locks,
     buckets: fakeBuckets(state, now),
-    feeCache: feeCache as never,
-    cctp: cctp as never,
+    feeCache: feeCache,
+    cctp: cctp,
     now,
     ...overrides,
     state,
@@ -291,7 +297,7 @@ function mintingReceive(
       calls++;
       if (opts.fail) throw opts.fail;
       const amount = opts.amount ?? 99_987n;
-      await state.replay.set(p.burnTxHash, {
+      state.replay.set(p.burnTxHash, {
         burnTxHash: p.burnTxHash,
         txHash,
         amount,
@@ -328,7 +334,7 @@ describe('handleStatus', () => {
           minted++;
           throw new Error('must not mint');
         },
-      } as never,
+      },
     });
     const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
     expect(minted).toBe(0);
@@ -340,7 +346,7 @@ describe('handleStatus', () => {
     const deps = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
       fetch: (async (url: string) => {
-        urls.push(String(url));
+        urls.push(url);
         return jsonResponse(irisFrame());
       }) as never,
     });
@@ -355,7 +361,7 @@ describe('handleStatus', () => {
   });
 
   it('degraded via the elapsed window past FAST_WINDOW_MS', async () => {
-    const deps = fakeDeps() as FakeDeps & { advanceClock(ms: number): void };
+    const deps = fakeDeps();
     const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
     expect(bodyOf(r).degraded).toBe(false);
 
@@ -368,7 +374,7 @@ describe('handleStatus', () => {
   it('degraded via an Iris frame reporting finalityThresholdExecuted: 2000', async () => {
     const deps = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
-      fetch: (async () => jsonResponse(irisFrame({ executed: 2000 }))) as never,
+      fetch: (async () => jsonResponse(irisFrame({ executed: 2000 }))),
     });
     const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
     expect(bodyOf(r).degraded).toBe(true);
@@ -378,7 +384,7 @@ describe('handleStatus', () => {
   it('degraded via delayReason: insufficient_fee', async () => {
     const deps = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
-      fetch: (async () => jsonResponse(irisFrame({ delayReason: 'insufficient_fee' }))) as never,
+      fetch: (async () => jsonResponse(irisFrame({ delayReason: 'insufficient_fee' }))),
     });
     const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
     expect(bodyOf(r).degraded).toBe(true);
@@ -386,7 +392,7 @@ describe('handleStatus', () => {
   });
 
   it('does not degrade a standard-mode intent on the elapsed window', async () => {
-    const deps = fakeDeps() as FakeDeps & { advanceClock(ms: number): void };
+    const deps = fakeDeps();
     // Re-seeds the same (hash|address|amount) binding as standard, so `find` resolves here.
     seedIntent(deps.state, { transferMode: 'standard', intentId: 'int_std', createdAt: BASE });
     deps.advanceClock(DEFAULT_FAST_WINDOW_MS * 2);
@@ -399,13 +405,13 @@ describe('handleStatus', () => {
     const deps = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
       fetch: (async (url: string) => {
-        urls.push(String(url));
+        urls.push(url);
         return jsonResponse(irisFrame());
       }) as never,
     });
     // A hostile caller tries to steer the Iris lookup at another domain.
     await handleStatus(
-      { burnTxHash: HASH, address: G, amount: AMOUNT, sourceDomain: '999', ip: '9.9.9.9' } as never,
+      { burnTxHash: HASH, address: G, amount: AMOUNT, sourceDomain: '999', ip: '9.9.9.9' },
       deps,
     );
     expect(urls[0]).toContain('/v2/messages/6?');
@@ -414,7 +420,7 @@ describe('handleStatus', () => {
   it('stays attesting when Iris is unavailable or pending', async () => {
     const upstreamDown = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
-      fetch: (async () => jsonResponse({ error: 'boom' }, 500)) as never,
+      fetch: (async () => jsonResponse({ error: 'boom' }, 500)),
     });
     const r1 = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, upstreamDown);
     expect(bodyOf(r1).status).toBe('attesting');
@@ -422,7 +428,7 @@ describe('handleStatus', () => {
 
     const pending = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
-      fetch: (async () => jsonResponse(irisFrame({ complete: false }))) as never,
+      fetch: (async () => jsonResponse(irisFrame({ complete: false }))),
     });
     const r2 = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, pending);
     expect(bodyOf(r2).status).toBe('attesting');
@@ -434,7 +440,7 @@ describe('handleStatus', () => {
       fetch: (async () => {
         calls++;
         return jsonResponse(irisFrame());
-      }) as never,
+      }),
     });
     const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
     expect(calls).toBe(0);
@@ -446,7 +452,7 @@ describe('handleStatus', () => {
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
       fetch: (async () => {
         throw new Error('Iris must not be called for a settled transfer');
-      }) as never,
+      }),
     });
     await deps.replay.markProcessed(HASH, {
       burnTxHash: HASH,
@@ -500,7 +506,7 @@ describe('handleStatus', () => {
 
   it('429s once the shared per-IP status bucket is drained', async () => {
     const deps = fakeDeps({ buckets: undefined as never });
-    const buckets = fakeBuckets(deps.state, deps.now!, { status: 2, initiate: 20, settle: 5 });
+    const buckets = fakeBuckets(deps.state, nowOf(deps), { status: 2, initiate: 20, settle: 5 });
     deps.buckets = buckets;
     expect((await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT, ip: '1.1.1.1' }, deps)).status).toBe(200);
     expect((await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT, ip: '1.1.1.1' }, deps)).status).toBe(200);
@@ -545,7 +551,7 @@ describe('handleInitiate', () => {
     const deps = fakeDeps();
     for (const sourceDomain of [5, 0, 27, 999]) {
       const r = await handleInitiate(initiateBody({ sourceDomain }), deps);
-      expect(r.status, `domain ${sourceDomain}`).toBe(400);
+      expect(r.status, `domain ${String(sourceDomain)}`).toBe(400);
       expect(bodyOf(r).error).toMatchObject({ code: 'INVALID_PARAMS' });
     }
   });
@@ -576,7 +582,7 @@ describe('handleInitiate', () => {
 
   it('429s on POST intent flood per IP', async () => {
     const deps = fakeDeps();
-    deps.buckets = fakeBuckets(deps.state, deps.now!, { status: 60, initiate: 1, settle: 5 });
+    deps.buckets = fakeBuckets(deps.state, nowOf(deps), { status: 60, initiate: 1, settle: 5 });
     expect((await handleInitiate(initiateBody(), deps)).status).toBe(200);
     expect((await handleInitiate(initiateBody(), deps)).status).toBe(429);
   });
@@ -594,7 +600,7 @@ describe('handleInitiate', () => {
   // fake the status frame's `elapsedMs`/`degraded`.
   it('does not rebind on a second initiate, and status keeps the first intent', async () => {
     let n = 0;
-    const deps = fakeDeps({ newIntentId: () => `int_${++n}` });
+    const deps = fakeDeps({ newIntentId: () => `int_${String(++n)}` });
     const first = await handleInitiate(
       initiateBody({ burnTxHash: OTHER_HASH, address: G2, transferMode: 'standard' }),
       deps,
@@ -645,7 +651,7 @@ describe('handleSettle', () => {
   it('settles once and returns the receipt net of the Fast fee', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state, { amount: 99_987n });
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
 
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(200);
@@ -656,7 +662,7 @@ describe('handleSettle', () => {
   it('double-submit returns the same receipt and never re-mints', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
 
     const first = await handleSettle(settleBody(), deps);
     const second = await handleSettle(settleBody(), deps);
@@ -669,7 +675,7 @@ describe('handleSettle', () => {
   it('mismatched address/amount/mode → 403 without signing', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
 
     for (const over of [
       { address: G2 },
@@ -686,7 +692,7 @@ describe('handleSettle', () => {
   it('intent mismatch → 403 on an unknown intentId or a hash that does not bind', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
 
     const unknown = await handleSettle(settleBody({ intentId: 'int_nope' }), deps);
     expect(unknown.status).toBe(403);
@@ -703,7 +709,7 @@ describe('handleSettle', () => {
   it('expired intent + live replay record → ALREADY_PROCESSED, never re-mints', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
 
     // The intent expired out of KV (24h TTL)…
     deps.state.intents.clear();
@@ -733,7 +739,7 @@ describe('handleSettle', () => {
         calls++;
         return { amount: 99_987n, dust: 0n, txHash: 'MINT_TX_DURABLE', settled: true };
       },
-    } as never;
+    };
 
     const first = await handleSettle(settleBody(), deps);
     expect(first.status).toBe(200);
@@ -761,7 +767,7 @@ describe('handleSettle', () => {
       receive: async () => {
         throw new MintUnconfirmedError(HASH, 'BROADCAST_TX');
       },
-    } as never;
+    };
 
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(502);
@@ -783,7 +789,7 @@ describe('handleSettle', () => {
       receive: async () => {
         throw new MintUnconfirmedError(HASH, 'BROADCAST_TX');
       },
-    } as never;
+    };
 
     // First attempt: broadcast, and the polling window closed before it confirmed.
     const first = await handleSettle(settleBody(), deps);
@@ -825,7 +831,7 @@ describe('handleSettle', () => {
       receive: async () => {
         throw new MintUnconfirmedError(HASH, 'BROADCAST_TX');
       },
-    } as never;
+    };
     await handleSettle(settleBody(), deps);
 
     // Chain reachable, hash unknown: a genuine reconciliation item, not a settlement.
@@ -856,7 +862,7 @@ describe('handleSettle', () => {
       const deps = fakeDeps();
       deps.replay = new FileReplayStore(file);
       const mint = mintingReceive(deps.state, { amount: 99_987n });
-      deps.cctp = { receive: mint.receive } as never;
+      deps.cctp = { receive: mint.receive };
 
       const first = await handleSettle(settleBody(), deps);
       expect(first.status).toBe(200);
@@ -868,11 +874,11 @@ describe('handleSettle', () => {
       expect(JSON.parse(raw)).toBeTruthy();
 
       // A fresh store (next serverless invocation) reads the bigints back.
-      const reread = new FileReplayStore(file).getRecord(HASH)!;
-      expect(reread.status).toBe('settled');
-      expect(reread.amount).toBe(99_987n);
-      expect(typeof reread.amount).toBe('bigint');
-      expect(reread.dust).toBe(0n);
+      const reread = new FileReplayStore(file).getRecord(HASH);
+      expect(reread?.status).toBe('settled');
+      expect(reread?.amount).toBe(99_987n);
+      expect(typeof reread?.amount).toBe('bigint');
+      expect(reread?.dust).toBe(0n);
 
       // Double-submit against the durable record returns the receipt, never re-mints.
       const second = await handleSettle(settleBody(), { ...deps, replay: new FileReplayStore(file) });
@@ -893,7 +899,7 @@ describe('handleSettle', () => {
         receive: async () => {
           throw new MintUnconfirmedError(HASH, 'BROADCAST_TX');
         },
-      } as never;
+      };
 
       const r = await handleSettle(settleBody(), deps);
       expect(r.status).toBe(502);
@@ -910,7 +916,7 @@ describe('handleSettle', () => {
   it('re-runs the MAX_MINT_AMOUNT_USDC cap server-side', async () => {
     const deps = fakeDeps({ maxMintBase6: 50_000n });
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
 
     const r = await handleSettle(settleBody(), deps); // 100000 > 50000
     expect(r.status).toBe(400);
@@ -921,7 +927,7 @@ describe('handleSettle', () => {
   it('re-runs the sourceDomain allow-list server-side', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
     for (const i of deps.state.intents.values()) i.sourceDomain = 5;
 
     const r = await handleSettle(settleBody(), deps);
@@ -932,7 +938,7 @@ describe('handleSettle', () => {
   it('applies the strict settle bucket (per IP+address) before any signing', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
 
     for (let i = 0; i < 5; i++) await handleSettle(settleBody(), deps);
     expect(mint.calls()).toBe(1); // replays 2..5 short-circuit on replay
@@ -945,7 +951,7 @@ describe('handleSettle', () => {
   it('single-flight lock refuses a concurrent settle for the same burn', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
     await deps.locks.acquire(`settle:${HASH}`, 60_000);
 
     const r = await handleSettle(settleBody(), deps);
@@ -959,7 +965,7 @@ describe('handleSettle', () => {
       receive: async () => {
         throw new MintFailedError(HASH, 'simulate: boom');
       },
-    } as never;
+    };
 
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(502);
@@ -973,7 +979,7 @@ describe('handleSettle', () => {
       receive: async () => {
         throw new AttestationTimeoutError(HASH, 60_000);
       },
-    } as never;
+    };
 
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(409);
@@ -982,7 +988,7 @@ describe('handleSettle', () => {
 
   it('threads the sponsor, live sequence and network-passphrase transport into receive()', async () => {
     const deps = fakeDeps();
-    let seen: Record<string, unknown> | null = null;
+    let seen = null as Record<string, unknown> | null;
     deps.settleTransport = {
       sponsorAccount: G,
       rpc: { simulateTransaction: async () => ({}), assembleTransaction: () => '', sendTransaction: async () => ({ status: 'PENDING', hash: 'h' }), getTransaction: async () => ({ status: 'SUCCESS' }) },
@@ -1005,13 +1011,13 @@ describe('handleSettle', () => {
       sponsorAccount: G,
       sourceSequence: '424242',
     });
-    expect(seen!.rpc).toBe(deps.settleTransport.rpc);
+    expect(seen?.rpc).toBe(deps.settleTransport.rpc);
   });
 
   it('rejects a body whose sourceDomain disagrees with the stored intent', async () => {
     const deps = fakeDeps();
     const mint = mintingReceive(deps.state);
-    deps.cctp = { receive: mint.receive } as never;
+    deps.cctp = { receive: mint.receive };
     const r = await handleSettle(settleBody({ sourceDomain: 0 }), deps);
     expect(r.status).toBe(400);
     expect(mint.calls()).toBe(0);
@@ -1039,7 +1045,7 @@ describe('handleFees', () => {
       fetch: (async () => {
         calls++;
         return jsonResponse(TIERS);
-      }) as never,
+      }),
     });
 
     const r = await handleFees({ sourceDomain: '6', destDomain: '27', mode: 'fast' }, deps);
@@ -1064,8 +1070,8 @@ describe('handleFees', () => {
       fetch: (async () => {
         calls++;
         return jsonResponse(TIERS);
-      }) as never,
-    }) as FakeDeps & { advanceClock(ms: number): void };
+      }),
+    });
 
     await handleFees({ sourceDomain: '6', destDomain: '27', mode: 'standard' }, deps);
     expect(calls).toBe(2);
@@ -1077,7 +1083,7 @@ describe('handleFees', () => {
   it('reports fastTierAvailable: false instead of mislabelling a Standard fee', async () => {
     const deps = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
-      fetch: (async () => jsonResponse([{ finalityThreshold: 2000, minimumFee: 0 }])) as never,
+      fetch: (async () => jsonResponse([{ finalityThreshold: 2000, minimumFee: 0 }])),
     });
     const r = await handleFees({ sourceDomain: '6', destDomain: '27', mode: 'standard' }, deps);
     expect(r.status).toBe(200);
@@ -1092,7 +1098,7 @@ describe('handleFees', () => {
   it('maps INVALID_DOMAIN separately from FEE_UNAVAILABLE', async () => {
     const deps = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
-      fetch: (async () => jsonResponse(TIER_MISSING)) as never,
+      fetch: (async () => jsonResponse(TIER_MISSING)),
     });
     const bad = await handleFees({ sourceDomain: '999', destDomain: '27', mode: 'fast' }, deps);
     expect(bad.status).toBe(400);
@@ -1116,7 +1122,7 @@ describe('handleFees', () => {
       fetch: (async () => {
         calls++;
         return jsonResponse(TIERS);
-      }) as never,
+      }),
     });
     const r = await handleFees({ sourceDomain: '6', destDomain: '27', mode: 'fast' }, deps);
     expect(r.status).toBe(503);
@@ -1172,7 +1178,7 @@ describe('response hygiene', () => {
       receive: async () => {
         throw new Error('boom SDNMRSIZWINOTESTFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234');
       },
-    } as never;
+    };
     const r = await handleSettle(settleBody(), deps);
     expect(JSON.stringify(r.body)).not.toMatch(/S[A-Z2-7]{55}/);
   });
@@ -1258,12 +1264,17 @@ describe('MemoryIntentStore', () => {
 
 describe('replay records are permanent', () => {
   it('MemoryReplayStore survives any number of clock advances', async () => {
-    let t = BASE;
-    const store = new MemoryReplayStore({ now: () => t });
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE);
+    const store = new MemoryReplayStore();
     await store.markProcessed(HASH, { burnTxHash: HASH, txHash: 'MINT_TX_1', amount: 99_987n, dust: 0n, status: 'settled' });
-    t = BASE + 100 * 365 * 24 * 3_600_000;
-    expect(await store.isProcessed(HASH)).toBe(true);
-    expect(await store.getRecord(HASH)).toMatchObject({ amount: 99_987n, dust: 0n, status: 'settled' });
+    vi.setSystemTime(BASE + 100 * 365 * 24 * 3_600_000);
+    try {
+      expect(await store.isProcessed(HASH)).toBe(true);
+      expect(await store.getRecord(HASH)).toMatchObject({ amount: 99_987n, dust: 0n, status: 'settled' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('encodes and decodes bigint records without loss', () => {
@@ -1283,7 +1294,7 @@ describe('replay records are permanent', () => {
   });
 
   it('KvIntentStore and RedisReplayStore build over an injected Upstash client', async () => {
-    const calls: Array<{ op: string; args: unknown[] }> = [];
+    const calls: { op: string; args: unknown[] }[] = [];
     const redis = {
       get: async (k: string) => {
         calls.push({ op: 'get', args: [k] });
@@ -1294,7 +1305,7 @@ describe('replay records are permanent', () => {
         return 'OK';
       },
     };
-    const intents = new KvIntentStore(redis as never, { now: () => BASE });
+    const intents = new KvIntentStore(redis, { now: () => BASE });
     await intents.put({
       intentId: 'int_kv',
       burnTxHash: HASH,
@@ -1311,10 +1322,10 @@ describe('replay records are permanent', () => {
       expect(opts.ex).toBe(86_400); // 24h intent TTL
     }
 
-    const replay = new RedisReplayStore(redis as never);
+    const replay = new RedisReplayStore(redis);
     await replay.markProcessed(HASH, { burnTxHash: HASH, txHash: 'MINT_TX_1', amount: 1n, status: 'settled' });
     const lastWrite = calls[calls.length - 1];
-    expect(lastWrite.args).toHaveLength(2); // no TTL option → permanent
+    expect(lastWrite?.args).toHaveLength(2); // no TTL option → permanent
     expect(await replay.getRecord(HASH)).toBeNull();
   });
 
@@ -1322,7 +1333,7 @@ describe('replay records are permanent', () => {
   // initiates cannot both claim the same tuple.
   it('KvIntentStore claims the binding with SET NX and returns the first intent on a loss', async () => {
     const store = new Map<string, string>();
-    const writes: Array<{ key: string; opts?: { ex?: number; nx?: boolean } }> = [];
+    const writes: { key: string; opts?: { ex?: number; nx?: boolean } }[] = [];
     // Upstash `SET … NX` returns null when the key already exists.
     const redis = {
       get: async (k: string) => store.get(k) ?? null,
@@ -1333,7 +1344,7 @@ describe('replay records are permanent', () => {
         return 'OK';
       },
     };
-    const intents = new KvIntentStore(redis as never, { now: () => BASE });
+    const intents = new KvIntentStore(redis, { now: () => BASE });
     const first = await intents.put({
       intentId: 'int_kv_1',
       burnTxHash: HASH,
@@ -1344,7 +1355,7 @@ describe('replay records are permanent', () => {
       createdAt: BASE,
     });
     expect(first.intentId).toBe('int_kv_1');
-    expect(writes[0].opts).toMatchObject({ nx: true, ex: 86_400 });
+    expect(writes[0]?.opts).toMatchObject({ nx: true, ex: 86_400 });
 
     const second = await intents.put({
       intentId: 'int_kv_2',
@@ -1372,7 +1383,8 @@ describe('MemoryLock / MemoryBuckets / MemoryFeeCache', () => {
     expect(await lock.acquire('settle:' + HASH, 60_000)).toBeNull();
     await lock.release('settle:' + HASH, 'wrong-token');
     expect(await lock.acquire('settle:' + HASH, 60_000)).toBeNull();
-    await lock.release('settle:' + HASH, token!);
+    if (token === null) throw new Error('lock was not acquired');
+    await lock.release('settle:' + HASH, token);
     expect(await lock.acquire('settle:' + HASH, 60_000)).toBeTruthy();
 
     t = BASE + 60_001;
@@ -1392,13 +1404,14 @@ describe('MemoryLock / MemoryBuckets / MemoryFeeCache', () => {
     expect(await buckets.consumeSubject('settle', '1.1.1.1', G2)).toBe(true);
     t = BASE + 60_001;
     expect(await buckets.consumeIp('status', '1.1.1.1')).toBe(true);
-    buckets[Symbol.dispose]?.();
+    buckets[Symbol.dispose]();
   });
 
   it('caches fee entries for the TTL window', async () => {
     let t = BASE;
     const cache = new MemoryFeeCache({ now: () => t, ttlMs: 3_600_000 });
-    await cache.set('fees:6:27', { fastTierAvailable: true, cachedAt: BASE });
+    const staleShapedEntry = { fast: null, standard: null, cachedAtMs: BASE, cachedAt: new Date(BASE).toISOString(), fastTierAvailable: true };
+    await cache.set('fees:6:27', staleShapedEntry);
     expect(await cache.get('fees:6:27')).toMatchObject({ fastTierAvailable: true });
     t = BASE + 3_600_001;
     expect(await cache.get('fees:6:27')).toBeNull();
@@ -1564,7 +1577,7 @@ describe('vercel entrypoints', () => {
     const make = () =>
       fakeDeps({
         attestationBaseUrl: DEPLOY_ENV.CIRCLE_ATTESTATION_BASE_URL,
-        fetch: (async () => jsonResponse(irisFrame())) as never,
+        fetch: (async () => jsonResponse(irisFrame())),
       });
     const direct = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT, ip: '9.9.9.9' }, make());
     const res = await createStatusRoute(make(), HEADERS)(
@@ -1629,6 +1642,29 @@ describe('vercel entrypoints', () => {
     expect(await res.json()).toMatchObject({ error: { code: 'INVALID_PARAMS' } });
   });
 
+  it.each([
+    ['initiate', 'not json'],
+    ['initiate', ''],
+    ['settle', 'not json'],
+    ['settle', '{"a":'],
+  ] as const)('%s: an unparseable body (%j) is 400 INVALID_JSON with the deployment headers', async (route, raw) => {
+    const make = route === 'initiate' ? createInitiateRoute : createSettleRoute;
+    const res = await make(fakeDeps(), HEADERS)(
+      new Request(`https://demo.anchorcctp.com/api/receive/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:5173', 'x-real-ip': '9.9.9.9' },
+        body: raw,
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: 'INVALID_JSON', remediation: 'Request body must be valid JSON.' },
+    });
+    expect(res.headers.get('content-security-policy')).toBe(HEADERS['Content-Security-Policy']);
+    expect(res.headers.get('cache-control')).toBe(NO_STORE);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
   it('settle: POST body reaches the handler and the receipt passes through', async () => {
     const settleInput = (extra: Record<string, unknown> = {}) => ({
       burnTxHash: HASH,
@@ -1641,7 +1677,7 @@ describe('vercel entrypoints', () => {
     });
     const settleDeps = () => {
       const d = fakeDeps();
-      d.cctp = { receive: mintingReceive(d.state).receive } as never;
+      d.cctp = { receive: mintingReceive(d.state).receive };
       return d;
     };
     const direct = await handleSettle(settleInput({ ip: '9.9.9.9' }), settleDeps());
@@ -1658,7 +1694,7 @@ describe('vercel entrypoints', () => {
         jsonResponse([
           { finalityThreshold: 1000, minimumFee: 1.3 },
           { finalityThreshold: 2000, minimumFee: 0 },
-        ])) as never;
+        ]));
       return d;
     };
     const direct = await handleFees(
@@ -1698,12 +1734,12 @@ describe('vercel entrypoints', () => {
     };
     const throwingDeps = (over: Partial<HandlerDeps> = {}) =>
       fakeDeps({
-        buckets: { consumeIp: boom, consumeSubject: boom } as never,
-        feeCache: { get: boom, set: boom } as never,
+        buckets: { consumeIp: boom, consumeSubject: boom },
+        feeCache: { get: boom, set: boom },
         ...over,
       });
 
-    const cases: Array<[string, Promise<Response>]> = [
+    const cases: [string, Promise<Response>][] = [
       [
         'status',
         createStatusRoute(throwingDeps(), HEADERS)(

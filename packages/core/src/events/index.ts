@@ -57,18 +57,18 @@ export function createEventEmitter(onWarn?: (msg: string) => void): AnchorCCTPEv
 
   const typedEmitter: AnchorCCTPEventEmitter = {
     on<K extends EventKey>(event: K, handler: EventHandler<K>) {
-      const list = listeners.get(event) || [];
+      const list = listeners.get(event) ?? [];
       if (list.length >= 10) {
-        onWarn?.(`[AnchorCCTP] ${event} has ${list.length + 1} listeners — possible leak`);
+        onWarn?.(`[AnchorCCTP] ${event} has ${String(list.length + 1)} listeners — possible leak`);
       }
       list.push({ fn: handler as (payload: unknown) => void, once: false });
       listeners.set(event, list);
       return typedEmitter;
     },
     once<K extends EventKey>(event: K, handler: EventHandler<K>) {
-      const list = listeners.get(event) || [];
+      const list = listeners.get(event) ?? [];
       if (list.length >= 10) {
-        onWarn?.(`[AnchorCCTP] ${event} has ${list.length + 1} listeners — possible leak`);
+        onWarn?.(`[AnchorCCTP] ${event} has ${String(list.length + 1)} listeners — possible leak`);
       }
       list.push({ fn: handler as (payload: unknown) => void, once: true });
       listeners.set(event, list);

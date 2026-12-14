@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
+import { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import type Lenis from 'lenis';
 import { AnimatedNavbar } from './components/ui/AnimatedNavbar';
 import { Reveal } from './components/ui/Reveal';
@@ -104,7 +104,7 @@ export function App() {
       started = true;
       remove();
 
-      import('lenis').then(({ default: LenisCtor }) => {
+      void import('lenis').then(({ default: LenisCtor }) => {
         if (cancelled) return;
         const lenis = new LenisCtor({
           lerp: 0.12,
@@ -178,7 +178,7 @@ export function App() {
   useEffect(() => {
     if (belowFoldReady) return;
 
-    const unlock = () => setBelowFoldReady(true);
+    const unlock = () => { setBelowFoldReady(true); };
     const onScroll = () => {
       if (window.scrollY > 20) unlock();
     };
@@ -269,7 +269,7 @@ export function App() {
 
       <AnimatedNavbar
         wallet={wallet}
-        onConnect={handleConnectWallet}
+        onConnect={() => { void handleConnectWallet(); }}
         activeSection={activeSection}
         setActiveSection={handleSetActiveSection}
         onNavigate={(page) => {
@@ -291,7 +291,7 @@ export function App() {
                 <Reveal>
                   <CatalogSection
                     wallet={wallet}
-                    onConnectWallet={handleConnectWallet}
+                    onConnectWallet={() => { void handleConnectWallet(); }}
                   />
                 </Reveal>
                 <Reveal>

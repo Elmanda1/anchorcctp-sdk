@@ -1,3 +1,4 @@
+import { parseCommandArgs, parsePositiveInt, type ArgSpec } from '../args.js';
 import { CCTP_DOMAINS, translateToStellar } from '@anchor-cctp/core-sdk';
 
 export interface ListenOptions {
@@ -9,66 +10,60 @@ export interface ListenOptions {
   horizonUrl?: string;
 }
 
+/** Empty string counts as unset (matches the previous `||` behaviour for `--horizon-url ''` and `HORIZON_URL=''`). */
+function orDefault(value: string | undefined, fallback: string): string {
+  return value === undefined || value === '' ? fallback : value;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const LISTEN_SPEC: ArgSpec = {
+  command: 'listen',
+  positionals: ['address'],
+  requiredPositionals: ['address'],
+  flags: {
+    '--address': 'value',
+    '--limit': 'value',
+    '--poll-interval': 'value',
+    '--rate-limit': 'value',
+    '--simulate': 'boolean',
+    '--horizon-url': 'value',
+  },
+};
+
 export async function runListenCommand(args: string[]): Promise<number> {
+  const outcome = parseCommandArgs(LISTEN_SPEC, args);
+  if ('exitCode' in outcome) return outcome.exitCode;
+  const f = outcome.parsed.flags;
   const options: ListenOptions = {
     rateLimitPerSec: 5,
   };
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--address' && args[i + 1] !== undefined) {
-      options.address = args[++i];
-    } else if (arg === '--limit' && args[i + 1] !== undefined) {
-      const raw = args[++i];
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n)) {
-        process.stdout.write(JSON.stringify({
-          error: `Invalid --limit value: "${raw}". Must be a finite integer.`,
-          code: 'INVALID_ARGUMENT',
-          remediation: 'Pass a valid integer for --limit.'
-        }, null, 2) + '\n');
-        process.stderr.write(`[ERROR] Invalid --limit: ${raw}\n`);
-        return 1;
-      }
-      options.limit = n;
-    } else if (arg === '--poll-interval' && args[i + 1] !== undefined) {
-      const raw = args[++i];
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n)) {
-        process.stdout.write(JSON.stringify({
-          error: `Invalid --poll-interval value: "${raw}". Must be a finite integer.`,
-          code: 'INVALID_ARGUMENT',
-          remediation: 'Pass a valid integer (ms) for --poll-interval.'
-        }, null, 2) + '\n');
-        process.stderr.write(`[ERROR] Invalid --poll-interval: ${raw}\n`);
-        return 1;
-      }
-      options.pollIntervalMs = n;
-    } else if (arg === '--rate-limit' && args[i + 1] !== undefined) {
-      const raw = args[++i];
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n)) {
-        process.stdout.write(JSON.stringify({
-          error: `Invalid --rate-limit value: "${raw}". Must be a finite integer.`,
-          code: 'INVALID_ARGUMENT',
-          remediation: 'Pass a valid integer for --rate-limit.'
-        }, null, 2) + '\n');
-        process.stderr.write(`[ERROR] Invalid --rate-limit: ${raw}\n`);
-        return 1;
-      }
-      options.rateLimitPerSec = n;
-    } else if (arg === '--simulate') {
-      options.simulate = true;
-    } else if (arg === '--horizon-url' && args[i + 1] !== undefined) {
-      options.horizonUrl = args[++i];
-    } else if (!arg.startsWith('-') && !options.address) {
-      options.address = arg;
+  const intFlags: [string, 'limit' | 'pollIntervalMs' | 'rateLimitPerSec', string][] = [
+    ['--limit', 'limit', 'Pass a positive integer (1 or more) for --limit.'],
+    ['--poll-interval', 'pollIntervalMs', 'Pass a positive integer (ms, 1 or more) for --poll-interval.'],
+    ['--rate-limit', 'rateLimitPerSec', 'Pass a positive integer (1 or more) for --rate-limit.'],
+  ];
+  for (const [flag, key, remediation] of intFlags) {
+    const raw = f[flag];
+    if (typeof raw !== 'string') continue;
+    const n = parsePositiveInt(raw);
+    if (n === undefined) {
+      process.stdout.write(JSON.stringify({
+        error: `Invalid ${flag} value: "${raw}". Must be a positive integer.`,
+        code: 'INVALID_ARGUMENT',
+        remediation
+      }, null, 2) + '\n');
+      process.stderr.write(`[ERROR] Invalid ${flag}: ${raw}\n`);
+      return 1;
     }
+    options[key] = n;
   }
+  if (f['--simulate']) options.simulate = true;
+  if (typeof f['--horizon-url'] === 'string') options.horizonUrl = f['--horizon-url'];
+  options.address = (typeof f['--address'] === 'string' ? f['--address'] : undefined) ?? outcome.parsed.positionals[0];
 
   if (!options.address) {
     process.stdout.write(
@@ -106,7 +101,7 @@ export async function runListenCommand(args: string[]): Promise<number> {
   }
 
   process.stderr.write(`[INFO] Streaming inbound CCTP transfers for ${stellarAddress}...\n`);
-  process.stderr.write(`[INFO] Rate limit guardrail: max ${options.rateLimitPerSec} events/sec\n`);
+  process.stderr.write(`[INFO] Rate limit guardrail: max ${String(options.rateLimitPerSec)} events/sec\n`);
 
   let count = 0;
   const maxEvents = options.limit ?? (options.simulate ? 2 : Infinity);
@@ -114,6 +109,9 @@ export async function runListenCommand(args: string[]): Promise<number> {
   if (options.simulate) {
     // Emit simulated NDJSON stream
     const sourceDomainMeta = CCTP_DOMAINS[0];
+    if (sourceDomainMeta === undefined) {
+      throw new Error('CCTP domain 0 missing from registry');
+    }
     const now = new Date().toISOString();
 
     const event1 = {
@@ -143,14 +141,14 @@ export async function runListenCommand(args: string[]): Promise<number> {
       count++;
     }
 
-    process.stderr.write(`[INFO] Stream ended after ${count} events.\n`);
+    process.stderr.write(`[INFO] Stream ended after ${String(count)} events.\n`);
     return 0;
   }
 
   // Validate horizon URL: https-only (allow http for localhost)
   if (options.horizonUrl) {
     const isLocalhost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(options.horizonUrl);
-    if (!/^https:\/\//.test(options.horizonUrl) && !isLocalhost) {
+    if (!options.horizonUrl.startsWith('https://') && !isLocalhost) {
       process.stdout.write(JSON.stringify({
         error: `Horizon URL must use HTTPS: "${options.horizonUrl}"`,
         code: 'INVALID_CONFIG',
@@ -162,12 +160,13 @@ export async function runListenCommand(args: string[]): Promise<number> {
   }
 
   // Live mode: one Horizon poll, capped by --limit.
-  const horizon = (options.horizonUrl || process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org').replace(/\/+$/, '');
+  const horizon = orDefault(options.horizonUrl, orDefault(process.env.HORIZON_URL, 'https://horizon-testnet.stellar.org')).replace(/\/+$/, '');
   try {
-    const res = await fetch(`${horizon}/accounts/${stellarAddress}/effects?order=desc&limit=${Math.min(maxEvents - count, 10)}`);
+    const res = await fetch(`${horizon}/accounts/${stellarAddress}/effects?order=desc&limit=${String(Math.min(maxEvents - count, 10))}`);
     if (res.ok) {
-      const data = (await res.json()) as { _embedded?: { records?: unknown[] } };
-      const recs: unknown[] = data?._embedded?.records || [];
+      const data = (await res.json()) as { _embedded?: { records?: unknown } } | null;
+      const records = data?._embedded?.records;
+      const recs: unknown[] = Array.isArray(records) ? records : [];
       for (const r of recs.slice(0, maxEvents - count) as Record<string, unknown>[]) {
         process.stdout.write(
           JSON.stringify({
@@ -183,6 +182,6 @@ export async function runListenCommand(args: string[]): Promise<number> {
   } catch {
     // Network errors treated as zero events — non-fatal
   }
-  process.stderr.write(`[INFO] Live poll ${horizon} done, ${count} events.\n`);
+  process.stderr.write(`[INFO] Live poll ${horizon} done, ${String(count)} events.\n`);
   return 0;
 }

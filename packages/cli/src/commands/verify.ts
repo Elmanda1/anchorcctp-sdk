@@ -1,31 +1,61 @@
+import { failNotInteger, parseCommandArgs, parseIntegerStrict, parsePositiveInt, type ArgSpec } from '../args.js';
 import { AttestationClient, AnchorCCTPError, assertSupportedDomain } from '@anchor-cctp/core-sdk';
 
-export async function runVerifyCommand(args: string[]): Promise<number> {
-  let txHash: string | undefined;
-  let sourceDomain: number | undefined;
-  let baseUrl: string | undefined;
-  let maxRetries = 30;
-  let pollIntervalMs = 1000;
-  let testnet = false;
+const VERIFY_SPEC: ArgSpec = {
+  command: 'verify',
+  positionals: ['txHash'],
+  requiredPositionals: ['txHash'],
+  flags: {
+    '--source-domain': 'value',
+    '--base-url': 'value',
+    '--max-retries': 'value',
+    '--poll-interval': 'value',
+    '--tx-hash': 'value',
+    '--testnet': 'boolean',
+  },
+};
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--source-domain' && args[i + 1] !== undefined) {
-      sourceDomain = Number.parseInt(args[++i], 10);
-    } else if (arg === '--base-url' && args[i + 1] !== undefined) {
-      baseUrl = args[++i];
-    } else if (arg === '--max-retries' && args[i + 1] !== undefined) {
-      maxRetries = Number.parseInt(args[++i], 10);
-    } else if (arg === '--poll-interval' && args[i + 1] !== undefined) {
-      pollIntervalMs = Number.parseInt(args[++i], 10);
-    } else if (arg === '--tx-hash' && args[i + 1] !== undefined) {
-      txHash = args[++i];
-    } else if (arg === '--testnet') {
-      testnet = true;
-    } else if (!arg.startsWith('-') && !txHash) {
-      txHash = arg;
+export async function runVerifyCommand(args: string[]): Promise<number> {
+  const outcome = parseCommandArgs(VERIFY_SPEC, args);
+  if ('exitCode' in outcome) return outcome.exitCode;
+  const f = outcome.parsed.flags;
+  const str = (k: string): string | undefined => {
+    const v = f[k];
+    return typeof v === 'string' ? v : undefined;
+  };
+  const txHash = str('--tx-hash') ?? outcome.parsed.positionals[0];
+  const baseUrl = str('--base-url');
+  const rawDomain = str('--source-domain');
+  let sourceDomain: number | undefined;
+  if (rawDomain !== undefined) {
+    sourceDomain = parseIntegerStrict(rawDomain);
+    if (sourceDomain === undefined) return failNotInteger('--source-domain', rawDomain);
+  }
+  const positive = (flag: string, dflt: number): number | undefined => {
+    const raw = str(flag);
+    return raw === undefined ? dflt : parsePositiveInt(raw);
+  };
+  const maxRetries = positive('--max-retries', 30);
+  const pollIntervalMs = positive('--poll-interval', 1000);
+  for (const [flag, value] of [['--max-retries', maxRetries], ['--poll-interval', pollIntervalMs]] as const) {
+    if (value === undefined) {
+      const raw = str(flag) ?? '';
+      process.stdout.write(
+        JSON.stringify(
+          {
+            error: `Invalid ${flag} value: "${raw}". Must be a positive integer.`,
+            code: 'INVALID_OPTION_VALUE',
+            remediation: `Pass a positive integer (1 or more) for ${flag}.`,
+          },
+          null,
+          2
+        ) + '\n'
+      );
+      process.stderr.write(`[ERROR] Invalid ${flag}: ${raw}\n`);
+      return 1;
     }
   }
+  const testnet = f['--testnet'] === true;
 
   if (!txHash) {
     process.stdout.write(
@@ -68,7 +98,7 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
     process.stdout.write(
       JSON.stringify(
         {
-          error: `Unsupported source domain: ${resolvedDomain}.`,
+          error: `Unsupported source domain: ${String(resolvedDomain)}.`,
           code: 'INVALID_DOMAIN',
           remediation: 'Provide a supported sourceDomain (e.g. 0 for Ethereum, 6 for Base, 27 for Stellar).',
         },
@@ -76,14 +106,14 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
         2
       ) + '\n'
     );
-    process.stderr.write(`[ERROR] Unsupported source domain: ${resolvedDomain}\n`);
+    process.stderr.write(`[ERROR] Unsupported source domain: ${String(resolvedDomain)}\n`);
     return 1;
   }
 
   // Validate baseUrl: https-only (allow http for localhost)
   if (baseUrl !== undefined) {
     const isLocalhost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(baseUrl);
-    if (!/^https:\/\//.test(baseUrl) && !isLocalhost) {
+    if (!baseUrl.startsWith('https://') && !isLocalhost) {
       process.stdout.write(
         JSON.stringify(
           {
@@ -101,19 +131,19 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
   }
 
   const resolvedBase = baseUrl ?? (testnet ? 'https://iris-api-sandbox.circle.com' : undefined);
-  const client = new AttestationClient({
-    baseUrl: resolvedBase,
-    maxRetries,
-    pollIntervalMs,
-  });
 
   try {
+    const client = new AttestationClient({
+      baseUrl: resolvedBase,
+      maxRetries,
+      pollIntervalMs,
+    });
     process.stderr.write(`[INFO] Polling attestation for ${txHash}...\n`);
     const result = await client.pollAttestationByTx(resolvedDomain, txHash, (attempt, elapsedMs) => {
-      process.stderr.write(`[DEBUG] Attempt ${attempt} (${elapsedMs}ms elapsed)...\n`);
+      process.stderr.write(`[DEBUG] Attempt ${String(attempt)} (${String(elapsedMs)}ms elapsed)...\n`);
     });
 
-    const isVerified = client.verifyAttestation(result.message, result.signature);
+    const isVerified = client.isWellFormedAttestation(result.message, result.signature);
 
     const output = {
       txHash,

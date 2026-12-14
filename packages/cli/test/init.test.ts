@@ -1,6 +1,22 @@
 import { runCli } from './helpers.js';
-import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInitCommand } from '../src/commands/init.js';
+
+describe('init in-process', () => {
+  test('non-integer --domain exits 1 with INVALID_DOMAIN', async () => {
+    const spy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await runInitCommand(['--domain', '6x'])).toBe(1);
+      expect(String(spy.mock.calls[0]?.[0])).toContain('--domain must be an integer, got \\"6x\\".');
+    } finally {
+      spy.mockRestore();
+      err.mockRestore();
+    }
+  });
+});
 
 describe('anchor-cctp init', () => {
   const out = '/tmp/cctp-test-stellar.toml';
@@ -40,6 +56,15 @@ describe('anchor-cctp init', () => {
     expect(o.error).toBeDefined();
     expect(o.code).toBe('INVALID_DOMAIN');
     expect(o.remediation).toBeDefined();
+  });
+
+  test('init says --domain must be an integer, echoing the input', async () => {
+    const { stdout, code } = await runCli(['init', '--domain', 'abc', '--output', out]);
+    expect(code).toBe(1);
+    const o = JSON.parse(stdout);
+    expect(o.code).toBe('INVALID_DOMAIN');
+    expect(o.error).toBe('--domain must be an integer, got "abc".');
+    expect(o.remediation).toContain('integer');
   });
 
   test('init rejects invalid dust collector StrKey', async () => {
@@ -114,11 +139,11 @@ describe('anchor-cctp init', () => {
     let stdoutData = '';
     let stderrData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation((str) => {
-      stderrData += str;
+      stderrData += String(str);
       return true;
     });
 
@@ -151,5 +176,57 @@ describe('anchor-cctp init', () => {
 
     writeStdoutSpy.mockRestore();
     writeStderrSpy.mockRestore();
+  });
+});
+
+describe('anchor-cctp init argument handling', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'anchorcctp-init-args-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('init --help prints init usage to stderr and writes nothing', async () => {
+    const { stdout, stderr, code } = await runCli(['init', '--help'], {}, { cwd: dir });
+    expect(code).toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('anchor-cctp init');
+    expect(stderr).toContain('--output');
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('unknown option is rejected with UNKNOWN_OPTION and writes nothing', async () => {
+    const { stdout, code } = await runCli(['init', '--forse'], {}, { cwd: dir });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout)).toMatchObject({ code: 'UNKNOWN_OPTION', error: 'Unknown option "--forse" for init.' });
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('value flag without a value is rejected with MISSING_OPTION_VALUE and writes nothing', async () => {
+    const { stdout, code } = await runCli(['init', '--domain'], {}, { cwd: dir });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('MISSING_OPTION_VALUE');
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('extra positional is rejected with UNEXPECTED_ARGUMENT', async () => {
+    const { stdout, code } = await runCli(['init', 'extra'], {}, { cwd: dir });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNEXPECTED_ARGUMENT');
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('--output followed by another flag is a missing value and writes nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cctp-init-'));
+    try {
+      const { stdout, code } = await runCli(['init', '--output', '--force'], {}, { cwd: dir });
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout).code).toBe('MISSING_OPTION_VALUE');
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

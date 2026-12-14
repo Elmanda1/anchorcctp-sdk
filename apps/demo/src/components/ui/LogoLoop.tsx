@@ -56,7 +56,7 @@ const INTRO_STAGGER = 0.45;
 const HALF_SQRT_PI = Math.sqrt(Math.PI) / 2;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const toCssLength = (value?: number | string) => (typeof value === 'number' ? `${value}px` : value);
+const toCssLength = (value?: number | string) => (typeof value === 'number' ? `${String(value)}px` : value);
 
 const erf = (x: number) => {
   const a = Math.abs(x);
@@ -92,7 +92,7 @@ export const LogoLoop = memo(function LogoLoop({
   logoHeight = 28,
   gap = 44,
   pauseOnHover,
-  hoverSpeed = 0,
+  hoverSpeed,
   fadeOut = true,
   fadeOutWidth = 0.12,
   scaleOnHover = true,
@@ -120,7 +120,7 @@ export const LogoLoop = memo(function LogoLoop({
   const config = useRef({
     speed,
     dirSign: (vertical ? direction === 'up' : direction !== 'right') ? 1 : -1,
-    hoverValue: hoverSpeed !== undefined ? hoverSpeed : pauseOnHover === false ? undefined : 0,
+    hoverValue: hoverSpeed ?? (pauseOnHover === false ? undefined : 0),
     vertical,
     layout,
     bend,
@@ -137,7 +137,7 @@ export const LogoLoop = memo(function LogoLoop({
   config.current = {
     speed,
     dirSign: (vertical ? direction === 'up' : direction !== 'right') ? 1 : -1,
-    hoverValue: hoverSpeed !== undefined ? hoverSpeed : pauseOnHover === false ? undefined : 0,
+    hoverValue: hoverSpeed ?? (pauseOnHover === false ? undefined : 0),
     vertical,
     layout,
     bend,
@@ -164,7 +164,7 @@ export const LogoLoop = memo(function LogoLoop({
       period: 0,
       length: 0,
       box: [0, 0],
-      items: [] as Array<{ el: HTMLElement; copy: number; center: number; size: number; cross: number }>,
+      items: [] as { el: HTMLElement; copy: number; center: number; size: number; cross: number }[],
       snaps: [] as number[],
       pitch: 0,
       crossMax: 0,
@@ -177,7 +177,7 @@ export const LogoLoop = memo(function LogoLoop({
       mag: 0,
       magU: 0,
       magReady: false,
-      drag: null as { id: number; x: number; y: number; active: boolean; samples: Array<[number, number]>; anchor: number; offset: number } | null,
+      drag: null as { id: number; x: number; y: number; active: boolean; samples: [number, number][]; anchor: number; offset: number } | null,
       glide: false,
       suppressUntil: 0,
       move: null as { from: number; delta: number; t: number; dur: number } | null,
@@ -207,7 +207,8 @@ export const LogoLoop = memo(function LogoLoop({
     const measure = () => {
       const cfg = config.current;
       const lists = track.children;
-      if (!lists.length || !st.items.length) {
+      const firstList = lists[0];
+      if (!firstList || !st.items.length) {
         st.period = 0;
         return;
       }
@@ -226,7 +227,7 @@ export const LogoLoop = memo(function LogoLoop({
         crossMax = Math.max(crossMax, it.cross);
         sizeMax = Math.max(sizeMax, it.size);
       }
-      const a = lists[0].getBoundingClientRect();
+      const a = firstList.getBoundingClientRect();
       const b = lists[1] ? lists[1].getBoundingClientRect() : null;
       st.period = (b ? (cfg.vertical ? b.top - a.top : b.left - a.left) : cfg.vertical ? a.height : a.width) / k;
       const cs = getComputedStyle(root);
@@ -283,6 +284,7 @@ export const LogoLoop = memo(function LogoLoop({
       }
     };
 
+    const isDestroyed = (): boolean => st.destroyed;
     const frame = (now: number) => {
       st.raf = 0;
       if (st.destroyed || st.period <= 0) return;
@@ -332,7 +334,7 @@ export const LogoLoop = memo(function LogoLoop({
         st.offset = ((st.offset % P) + P) % P;
       }
       render(now);
-      if (busy && st.visible && !st.destroyed) st.raf = requestAnimationFrame(frame);
+      if (busy && st.visible && !isDestroyed()) st.raf = requestAnimationFrame(frame);
     };
 
     const wake = () => {
@@ -363,11 +365,11 @@ export const LogoLoop = memo(function LogoLoop({
     };
     const onMove = (e: PointerEvent) => {
       const d = st.drag;
-      if (!d || e.pointerId !== d.id) return;
+      if (d?.id !== e.pointerId) return;
       const [x, y] = local(e);
       const along = config.current.vertical ? y - d.y : x - d.x;
       if (!d.active) {
-        if (Math.abs(along) < DRAG_THRESHOLD) return wake();
+        if (Math.abs(along) < DRAG_THRESHOLD) { wake(); return; }
         d.active = true;
         d.anchor = along;
         d.offset = st.offset;
@@ -381,21 +383,23 @@ export const LogoLoop = memo(function LogoLoop({
       d.offset += st.offset - next;
       const now = performance.now();
       d.samples.push([now, along]);
-      while (d.samples.length > 2 && now - d.samples[0][0] > 100) d.samples.shift();
+      while (d.samples.length > 2 && now - (d.samples[0]?.[0] ?? now) > 100) d.samples.shift();
       wake();
     };
     const endDrag = (e: PointerEvent, cancelled: boolean) => {
       const d = st.drag;
-      if (!d || e.pointerId !== d.id) return;
+      if (d?.id !== e.pointerId) return;
       st.drag = null;
       if (!d.active) return;
       root.removeAttribute('data-dragging');
       const now = performance.now();
       st.suppressUntil = now + 400;
       const s = d.samples;
-      if (!cancelled && s.length > 1) {
-        const [t0, a0] = s[0];
-        const [t1, a1] = s[s.length - 1];
+      const first = s[0];
+      const last = s[s.length - 1];
+      if (!cancelled && s.length > 1 && first && last) {
+        const [t0, a0] = first;
+        const [t1, a1] = last;
         if (t1 > t0 && now - t1 < 80) {
           st.velocity = clamp((-(a1 - a0) / (t1 - t0)) * 1000, -MAX_FLING, MAX_FLING);
           st.glide = Math.abs(st.velocity) > 30;
@@ -404,8 +408,8 @@ export const LogoLoop = memo(function LogoLoop({
       wake();
     };
 
-    const onUp = (e: PointerEvent) => endDrag(e, false);
-    const onCancel = (e: PointerEvent) => endDrag(e, true);
+    const onUp = (e: PointerEvent) => { endDrag(e, false); };
+    const onCancel = (e: PointerEvent) => { endDrag(e, true); };
     const onClick = (e: MouseEvent) => {
       if (performance.now() < st.suppressUntil) {
         e.preventDefault();
@@ -426,7 +430,9 @@ export const LogoLoop = memo(function LogoLoop({
     ro?.observe(root);
     const io = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(entries => {
-          st.visible = entries[entries.length - 1].isIntersecting;
+          const latest = entries[entries.length - 1];
+          if (!latest) return;
+          st.visible = latest.isIntersecting;
           if (st.visible) wake();
         }, { threshold: 0.1 })
       : null;
@@ -458,7 +464,7 @@ export const LogoLoop = memo(function LogoLoop({
         return (
           <ul className="logoloop__list" key={copyIndex} role="list" aria-hidden={isPrimary ? undefined : true}>
             {logos.map((item, itemIndex) => {
-              const key = `${copyIndex}-${itemIndex}`;
+              const key = `${String(copyIndex)}-${String(itemIndex)}`;
               const isNode = 'node' in item && item.node !== undefined;
               const visual = renderItem ? (
                 renderItem(item, key)
@@ -533,8 +539,8 @@ export const LogoLoop = memo(function LogoLoop({
 
   const containerStyle: React.CSSProperties = {
     width: toCssLength(width) ?? '100%',
-    ['--logoloop-gap' as string]: `${gap}px`,
-    ['--logoloop-logoHeight' as string]: `${logoHeight}px`,
+    ['--logoloop-gap' as string]: `${String(gap)}px`,
+    ['--logoloop-logoHeight' as string]: `${String(logoHeight)}px`,
     ...(amount > 0 && {
       ['--logoloop-gray' as string]: Math.min(1, amount * 2).toFixed(3),
       ['--logoloop-dim' as string]: (1 - amount * 0.6).toFixed(3)

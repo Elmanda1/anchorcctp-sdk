@@ -21,7 +21,7 @@ function normalizeKey(h: string): string {
 }
 
 /**
- * @deprecated Production — test-only, data lost on restart. Use FileReplayStore.
+ * Production — test-only, data lost on restart. Use FileReplayStore.
  */
 class InMemoryReplayStore implements IReplayStoreAdapter {
   private readonly store = new Map<string, SettlementRecord>();
@@ -36,7 +36,7 @@ class InMemoryReplayStore implements IReplayStoreAdapter {
   }
 
   getRecord(burnTxHash: string): SettlementRecord | null {
-    return this.store.get(normalizeKey(burnTxHash)) || null;
+    return this.store.get(normalizeKey(burnTxHash)) ?? null;
   }
 }
 
@@ -56,7 +56,7 @@ export class ReplayStore {
   private readonly adapter: IReplayStoreAdapter;
 
   constructor(adapter?: IReplayStoreAdapter) {
-    this.adapter = adapter || new InMemoryReplayStore();
+    this.adapter = adapter ?? new InMemoryReplayStore();
   }
 
   async isProcessed(burnTxHash: string): Promise<boolean> {

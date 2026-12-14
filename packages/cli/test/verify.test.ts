@@ -12,7 +12,7 @@ describe('anchor-cctp verify', () => {
 
   beforeAll((done) => {
     server = createServer((req, res) => {
-      const url = req.url || '';
+      const url = req.url ?? '';
       if (url.includes('/v2/messages/') && url.includes(COMPLETE_HASH)) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
@@ -57,7 +57,7 @@ describe('anchor-cctp verify', () => {
   test('verify returns attestation complete JSON via CLI execution', async () => {
     const { stdout, code } = await runCli(
       ['verify', COMPLETE_HASH, '--source-domain', '0'],
-      { CIRCLE_ATTESTATION_BASE_URL: `http://127.0.0.1:${port}` }
+      { CIRCLE_ATTESTATION_BASE_URL: `http://127.0.0.1:${String(port)}` }
     );
     expect(code).toBe(0);
     const parsed = JSON.parse(stdout);
@@ -85,6 +85,34 @@ describe('anchor-cctp verify', () => {
     expect(o.code).toBe('INVALID_DOMAIN');
   });
 
+  test('verify says --source-domain must be an integer, echoing the input', async () => {
+    const { stdout, code } = await runCli([
+      'verify', '0x' + 'aa'.repeat(32), '--source-domain', 'abc'
+    ]);
+    expect(code).toBe(1);
+    const o = JSON.parse(stdout);
+    expect(o.code).toBe('INVALID_DOMAIN');
+    expect(o.error).toBe('--source-domain must be an integer, got "abc".');
+    expect(o.remediation).toContain('integer');
+  });
+
+  test.each([['--max-retries', '-1'], ['--max-retries', '0'], ['--max-retries', 'abc'], ['--max-retries', '1.5'], ['--poll-interval', '0'], ['--poll-interval', 'abc']])(
+    'verify rejects %s %s before any network call',
+    async (flag, value) => {
+      const started = Date.now();
+      const { stdout, code } = await runCli([
+        'verify', '0x' + 'aa'.repeat(32), flag, value, '--testnet'
+      ]);
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(code).toBe(1);
+      const o = JSON.parse(stdout);
+      expect(o.code).toBe('INVALID_OPTION_VALUE');
+      expect(o.error).toContain(flag);
+      expect(o.remediation).toContain(flag);
+      expect(o.remediation).toContain('positive integer');
+    }
+  );
+
   test('verify rejects unsupported source-domain', async () => {
     const { stdout, code } = await runCli([
       'verify', '0x' + 'aa'.repeat(32), '--source-domain', '9999'
@@ -107,7 +135,7 @@ describe('anchor-cctp verify', () => {
     // http://127.0.0.1 is allowed for local testing — should fail with network error, not INVALID_CONFIG
     let stdoutData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -148,7 +176,7 @@ describe('anchor-cctp verify', () => {
   test('runVerifyCommand direct function execution and error handling', async () => {
     let stdoutData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -163,7 +191,7 @@ describe('anchor-cctp verify', () => {
     const code2 = await runVerifyCommand([
        '--tx-hash', COMPLETE_HASH,
        '--source-domain', '0',
-       '--base-url', `http://127.0.0.1:${port}`,
+       '--base-url', `http://127.0.0.1:${String(port)}`,
        '--max-retries', '2',
        '--poll-interval', '10'
     ]);
@@ -174,7 +202,7 @@ describe('anchor-cctp verify', () => {
     // Direct timeout / not found
     const code3 = await runVerifyCommand([
       PENDING_HASH,
-      '--base-url', `http://127.0.0.1:${port}`,
+      '--base-url', `http://127.0.0.1:${String(port)}`,
       '--max-retries', '1',
       '--poll-interval', '10'
     ]);
@@ -194,5 +222,52 @@ describe('anchor-cctp verify', () => {
 
     writeStdoutSpy.mockRestore();
     writeStderrSpy.mockRestore();
+  });
+});
+
+describe('anchor-cctp verify argument and config handling', () => {
+  const HASH = '0x' + 'ab'.repeat(32);
+
+  test('--help prints usage to stderr, exits 0, no stdout', async () => {
+    const { stdout, stderr, code } = await runCli(['verify', '--help']);
+    expect(code).toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('anchor-cctp verify');
+    expect(stderr).toContain('--source-domain');
+  });
+
+  test('unknown option -> UNKNOWN_OPTION', async () => {
+    const { stdout, code } = await runCli(['verify', HASH, '--bogus']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNKNOWN_OPTION');
+  });
+
+  test('--source-domain without a value -> MISSING_OPTION_VALUE', async () => {
+    const { stdout, code } = await runCli(['verify', HASH, '--source-domain']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('MISSING_OPTION_VALUE');
+  });
+
+  test('second positional -> UNEXPECTED_ARGUMENT', async () => {
+    const { stdout, code } = await runCli(['verify', HASH, HASH]);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNEXPECTED_ARGUMENT');
+  });
+
+  test('without an attestation base URL prints a JSON config error on stdout, fast and offline', async () => {
+    const started = Date.now();
+    const { stdout, code } = await runCli(['verify', HASH], { CIRCLE_ATTESTATION_BASE_URL: '' });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(code).toBe(1);
+    const o = JSON.parse(stdout);
+    expect(o).toHaveProperty('code');
+    expect(o.code).not.toBe('INTERNAL_ERROR');
+    expect(o.error).toContain('attestationBaseUrl');
+    expect(o).toHaveProperty('remediation');
+  });
+
+  test('--help shows the required positional as <txHash>', async () => {
+    const { stderr } = await runCli(['verify', '--help']);
+    expect(stderr).toContain('verify <txHash>');
   });
 });

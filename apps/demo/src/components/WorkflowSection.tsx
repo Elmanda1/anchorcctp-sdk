@@ -1,8 +1,8 @@
 import React, { useRef } from 'react';
 import { motion, useScroll, useSpring, type Variants } from 'framer-motion';
 import {
-  ArrowRight,
-  Check,
+  ArrowRightIcon,
+  CheckIcon,
 } from '@phosphor-icons/react';
 import {
   DomainsOrbitIcon,
@@ -255,7 +255,7 @@ export const WorkflowSection: React.FC = () => {
                       variants={{ inactive: { opacity: 0 }, active: { opacity: 0.65 } }}
                       className="pointer-events-none absolute -inset-3 rounded-full bg-[radial-gradient(circle,rgba(62,107,255,0.45)_0%,transparent_70%)] transition-opacity duration-500"
                     />
-                    {React.cloneElement(feat.icon as React.ReactElement, { className: "w-10 h-10 md:w-12 md:h-12 relative z-10" })}
+                    {React.cloneElement(feat.icon as React.ReactElement<{ className?: string }>, { className: "w-10 h-10 md:w-12 md:h-12 relative z-10" })}
                   </motion.div>
 
                   <div className="space-y-4 flex-grow max-w-full overflow-hidden">
@@ -282,7 +282,7 @@ export const WorkflowSection: React.FC = () => {
                             </>
                           ) : line.kind === 'check' ? (
                             <>
-                              <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" weight="bold" />
+                              <CheckIcon className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" weight="bold" />
                               <span className="text-slate-300">{line.text}</span>
                             </>
                           ) : (
@@ -300,7 +300,7 @@ export const WorkflowSection: React.FC = () => {
                     variants={{ inactive: { opacity: 0, x: -16 }, active: { opacity: 1, x: 0 } }}
                     className="hidden md:flex shrink-0 transition-all duration-500 mt-2"
                   >
-                    <ArrowRight className="w-8 h-8 text-[#3E6BFF]" />
+                    <ArrowRightIcon className="w-8 h-8 text-[#3E6BFF]" />
                   </motion.div>
                 </motion.div>
               ))}

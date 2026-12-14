@@ -17,6 +17,7 @@ export const Reveal: React.FC<RevealProps> = ({ children, className }) => {
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       ([entry]) => {
+        if (!entry) return;
         if (entry.isIntersecting) {
           setDir(entry.boundingClientRect.top < 0 ? 'up' : 'down');
           setShown(true);
@@ -26,7 +27,7 @@ export const Reveal: React.FC<RevealProps> = ({ children, className }) => {
       { threshold: 0, rootMargin: '-4% 0px -4% 0px' },
     );
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); };
   }, []);
 
   return (

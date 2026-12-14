@@ -1,5 +1,5 @@
-import { fetchTransferFee } from '../src/attestation/fees.js';
-import { FeeUnavailableError, InvalidDomainError } from '../src/errors/index.js';
+import { fetchTransferFee } from '../../src/attestation/fees.js';
+import { FeeUnavailableError, InvalidDomainError } from '../../src/errors/index.js';
 
 /**
  * Live sandbox shape for GET /v2/burn/USDC/fees/6/27 (verified 2026-09-25).
@@ -116,12 +116,12 @@ describe('fetchTransferFee', () => {
 
   it('rejects unsupported domains before building the URL (§4)', async () => {
     const fetchSpy = jest.fn();
-    const badSource = await fetchTransferFee(999, 27, { baseUrl: 'https://x', fetch: fetchSpy as unknown as typeof fetch, mode: 'fast' })
+    const badSource = await fetchTransferFee(999, 27, { baseUrl: 'https://x', fetch: fetchSpy, mode: 'fast' })
       .catch((e: unknown) => e);
     expect(badSource).toBeInstanceOf(InvalidDomainError);
     expect(badSource).toMatchObject({ code: 'INVALID_DOMAIN', domainId: 999 });
 
-    const badDest = await fetchTransferFee(6, 999, { baseUrl: 'https://x', fetch: fetchSpy as unknown as typeof fetch, mode: 'fast' })
+    const badDest = await fetchTransferFee(6, 999, { baseUrl: 'https://x', fetch: fetchSpy, mode: 'fast' })
       .catch((e: unknown) => e);
     expect(badDest).toBeInstanceOf(InvalidDomainError);
     expect(badDest).toMatchObject({ code: 'INVALID_DOMAIN', domainId: 999 });
@@ -139,6 +139,7 @@ describe('fetchTransferFee', () => {
     expect((err as FeeUnavailableError).message).toMatch(/ENOTFOUND/);
 
     const nonErrorRejection = (async () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- deliberately rejecting with a non-Error to cover that branch
       throw 'boom';
     }) as unknown as typeof fetch;
     const err2 = await fetchTransferFee(6, 27, { baseUrl: 'https://x', fetch: nonErrorRejection, mode: 'fast' })

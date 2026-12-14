@@ -166,7 +166,7 @@ describe('Security Checklist Invariant Tests (PRD §7 & §8)', () => {
     });
 
     expect(loggedLines.length).toBe(1);
-    const logStr = loggedLines[0];
+    const logStr = loggedLines[0] ?? '';
     expect(logStr).not.toContain('S_SECRET_STELLAR_KEY_123');
     expect(logStr).not.toContain('12-word-secret-seed-here');
     expect(logStr).not.toContain('ED25519_SECRET_KEY');

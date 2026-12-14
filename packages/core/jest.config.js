@@ -8,6 +8,7 @@ module.exports = {
   moduleNameMapper: {
     '^(\\.\\.?/.*)\\.js$': '$1'
   },
+  coverageReporters: ['json', 'lcov', 'text', 'clover', 'json-summary'],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/index.ts'

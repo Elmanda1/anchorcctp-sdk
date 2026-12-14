@@ -75,7 +75,7 @@ export function parseTestnetConfig(json: unknown): TestnetPublicConfig {
     destinationAddress: raw.destinationAddress,
     ...(raw.dustCollectorAddress === undefined
       ? {}
-      : { dustCollectorAddress: raw.dustCollectorAddress as string }),
+      : { dustCollectorAddress: raw.dustCollectorAddress }),
   };
 }
 
@@ -138,7 +138,7 @@ export interface EnvConfigResult {
  * has a hard time budget (e.g. a serverless settle with a 300s function cap).
  */
 export function createAnchorCCTPFromEnv(
-  env: Record<string, string | undefined> = ((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}) as Record<string, string | undefined>,
+  env: Record<string, string | undefined> = ((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}),
   overrides: { maxRetries?: number } = {}
 ): EnvConfigResult {
   if (
@@ -181,11 +181,12 @@ export function createAnchorCCTPFromEnv(
   const signer =
     keypair === undefined
       ? undefined
-      : async (xdr: string): Promise<string> => {
+      : (xdr: string): Promise<string> =>
+        new Promise<string>((resolve) => {
           const tx = TransactionBuilder.fromXDR(xdr, passphrase) as unknown as {
             sign(kp: Keypair): void;
             toXDR(): string;
-            operations: Array<{ type: string; func?: { _value?: { _attributes?: { contractAddress?: { _value?: Buffer } } } } }>;
+            operations: { type: string; func?: { _value?: { _attributes?: { contractAddress?: { _value?: Buffer } } } } }[];
           };
           // O7: structural guard — must be Soroban invokeHostFunction
           const hasInvoke = tx.operations.some((op) => op.type === 'invokeHostFunction');
@@ -196,7 +197,7 @@ export function createAnchorCCTPFromEnv(
           if (forwarder !== undefined) {
             const invokeOp = tx.operations.find((op) => op.type === 'invokeHostFunction');
             const caBuf = invokeOp?.func?._value?._attributes?.contractAddress?._value;
-            if (caBuf && caBuf.length === 32) {
+            if (caBuf?.length === 32) {
               const targetContract = StrKey.encodeContract(caBuf);
               if (targetContract !== forwarder) {
                 throw new InvalidConfigError(
@@ -205,20 +206,20 @@ export function createAnchorCCTPFromEnv(
               }
             }
           }
-          tx.sign(keypair as Keypair);
-          return tx.toXDR();
-        };
+          tx.sign(keypair);
+          resolve(tx.toXDR());
+        });
 
   // O6: https pin for attestation base URL
   const attestationUrl = env.CIRCLE_ATTESTATION_BASE_URL;
-  if (attestationUrl !== undefined && attestationUrl !== '' && !/^https:\/\//.test(attestationUrl)) {
+  if (attestationUrl !== undefined && attestationUrl !== '' && !attestationUrl.startsWith('https://')) {
     throw new InvalidConfigError('CIRCLE_ATTESTATION_BASE_URL must be https');
   }
 
   // O6: hostname allowlist for HORIZON_URL
   const horizonUrl = env.HORIZON_URL;
   if (horizonUrl !== undefined && horizonUrl !== '') {
-    if (!/^https:\/\//.test(horizonUrl)) {
+    if (!horizonUrl.startsWith('https://')) {
       throw new InvalidConfigError('HORIZON_URL must be https');
     }
     try {
@@ -235,7 +236,7 @@ export function createAnchorCCTPFromEnv(
 
   // SOROBAN_RPC_URL: optional, must be https when present
   const sorobanRpcUrl = env.SOROBAN_RPC_URL;
-  if (sorobanRpcUrl !== undefined && sorobanRpcUrl !== '' && !/^https:\/\//.test(sorobanRpcUrl)) {
+  if (sorobanRpcUrl !== undefined && sorobanRpcUrl !== '' && !sorobanRpcUrl.startsWith('https://')) {
     throw new InvalidConfigError('SOROBAN_RPC_URL must be https');
   }
 

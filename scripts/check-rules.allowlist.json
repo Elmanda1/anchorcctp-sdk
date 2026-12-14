@@ -1,0 +1,4 @@
+{
+  "_why": "Core sources whose tests are flat-named instead of mirrored. Stale entries (mirrored test now exists or source removed) fail the check, so this list only shrinks; prune, never add.",
+  "testMirror": []
+}

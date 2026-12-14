@@ -88,12 +88,14 @@ export function createIntentStore(ttlMs = 30 * 60 * 1000) {
     record(hash: string, addr: string, amount: string): void {
       entries.set(key(hash, addr, amount), Date.now() + ttlMs);
     },
-    async has(hash: string, addr: string, amount: string): Promise<boolean> {
-      const k = key(hash, addr, amount);
-      const exp = entries.get(k);
-      if (exp === undefined) return false;
-      if (exp <= Date.now()) { entries.delete(k); return false; }
-      return true;
+    has(hash: string, addr: string, amount: string): Promise<boolean> {
+      return new Promise((resolve) => {
+        const k = key(hash, addr, amount);
+        const exp = entries.get(k);
+        if (exp === undefined) { resolve(false); return; }
+        if (exp <= Date.now()) { entries.delete(k); resolve(false); return; }
+        resolve(true);
+      });
     },
     [Symbol.dispose](): void { clearInterval(sweepInterval); },
   };
@@ -116,11 +118,11 @@ export class RateLimitBuckets {
     private readonly windowMs = 60_000,
     private readonly maxPerIp = 60,
     private readonly maxPerIpAddr = 10,
-    private readonly maxGlobal = 50,
+    _maxGlobal = 50,
     maxPerIpPost?: number,
   ) {
     this.maxPerIpPost = maxPerIpPost ?? 20;
-    this.sweepInterval = setInterval(() => this.sweep(), 30_000);
+    this.sweepInterval = setInterval(() => { this.sweep(); }, 30_000);
   }
 
   private key1(ip: string) { return ip; }
@@ -200,6 +202,23 @@ export function SimTimeline(_burnTxHash: string, _sourceDomain: number): SseEven
   return events;
 }
 
+/**
+ * A request-validation failure (bad/missing client input). Its message keeps the
+ * historical `'400 <remediation>'` shape; callers classify with `instanceof`, never
+ * by sniffing "400" in a message (an upstream "HTTP 400" must not read as bad input).
+ */
+export class ParamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ParamError';
+  }
+}
+
+/** SSE error code for a failure raised while running a receive: bad input vs. upstream/runtime. */
+export function classifyReceiveError(err: unknown): 'INVALID_PARAMS' | 'RECEIVE_FAILED' {
+  return err instanceof ParamError ? 'INVALID_PARAMS' : 'RECEIVE_FAILED';
+}
+
 // ─── Amount Parsing ──────────────────────────────────────────────────────────
 
 const MAX_CCTP = 2n ** 64n - 1n;
@@ -209,11 +228,11 @@ const MAX_CCTP = 2n ** 64n - 1n;
  */
 export function parseAmountBase6(s: string): bigint {
   const t = s.trim();
-  if (!/^\d+(\.\d{1,6})?$/.test(t)) throw new Error('400 Amount must be positive USDC with ≤6 decimals precision');
-  const [w, f = ''] = t.split('.');
+  if (!/^\d+(\.\d{1,6})?$/.test(t)) throw new ParamError('400 Amount must be positive USDC with ≤6 decimals precision');
+  const [w = '0', f = ''] = t.split('.');
   const v = BigInt(w) * 1_000_000n + BigInt((f + '000000').slice(0, 6));
-  if (v <= 0n) throw new Error('400 Amount must be > 0');
-  if (v > MAX_CCTP) throw new Error('400 Amount overflow: too large');
+  if (v <= 0n) throw new ParamError('400 Amount must be > 0');
+  if (v > MAX_CCTP) throw new ParamError('400 Amount overflow: too large');
   return v;
 }
 
@@ -244,7 +263,7 @@ export function validateEventParams(
 ): ValidatedParams {
   // reject array values (query string ambiguity)
   if (Array.isArray(q.address) || Array.isArray(q.burnTxHash) || Array.isArray(q.sourceDomain) || Array.isArray(q.amount)) {
-    throw new Error('400 address, burnTxHash, sourceDomain must not be arrays');
+    throw new ParamError('400 address, burnTxHash, sourceDomain must not be arrays');
   }
 
   const address = typeof q.address === 'string' ? q.address.trim() : '';
@@ -253,16 +272,16 @@ export function validateEventParams(
     : typeof q.sourceDomain === 'number' ? String(q.sourceDomain) : '';
   const amountRaw = typeof q.amount === 'string' ? q.amount.trim() : '';
 
-  if (!address) throw new Error('400 address is required');
-  if (!burnTxHashRaw) throw new Error('400 burnTxHash is required');
-  if (!sourceDomainRaw) throw new Error('400 sourceDomain is required');
-  if (!amountRaw) throw new Error('400 amount is required');
+  if (!address) throw new ParamError('400 address is required');
+  if (!burnTxHashRaw) throw new ParamError('400 burnTxHash is required');
+  if (!sourceDomainRaw) throw new ParamError('400 sourceDomain is required');
+  if (!amountRaw) throw new ParamError('400 amount is required');
 
   const addressOk =
     StrKey.isValidEd25519PublicKey(address) ||
     (opts.allowContractAddress === true && StrKey.isValidContract(address));
   if (!addressOk) {
-    throw new Error(
+    throw new ParamError(
       opts.allowContractAddress === true
         ? '400 address must be a valid G... account or C... contract StrKey'
         : '400 address must be a valid G... StrKey',
@@ -271,7 +290,7 @@ export function validateEventParams(
 
   const sourceDomain = Number(sourceDomainRaw);
   if (!Number.isInteger(sourceDomain)) {
-    throw new Error('400 sourceDomain must be a numeric integer');
+    throw new ParamError('400 sourceDomain must be a numeric integer');
   }
 
   assertSupportedDomain(sourceDomain);
@@ -319,7 +338,11 @@ interface PostReq {
  * Requires valid Origin header in allowlist → 403 otherwise.
  * When ip/buckets/intentStore provided: validates body, records intent, enforces POST rate limit.
  */
-export async function postInitiate(req: PostReq): Promise<{ status: number; body?: unknown }> {
+export function postInitiate(req: PostReq): Promise<{ status: number; body?: unknown }> {
+  return new Promise((resolve) => { resolve(handleInitiate(req)); });
+}
+
+function handleInitiate(req: PostReq): { status: number; body?: unknown } {
   const origin = req.headers.origin;
   const originStr = Array.isArray(origin) ? origin[0] : origin;
 
@@ -449,7 +472,7 @@ export async function collectSseReal(
 
   // Single-flight: normalized triple-key
   const normalized = normalizeBurnTxHash(preNormalizeHash(params.burnTxHash));
-  const flightKey = `${normalized}|${params.address}|${params.amount}`;
+  const flightKey = `${normalized}|${params.address}|${String(params.amount)}`;
 
   const existing = _realFlightMap.get(flightKey);
   if (existing) return existing;
@@ -457,8 +480,11 @@ export async function collectSseReal(
   const promise = _doCollectReal(params, deps);
   _realFlightMap.set(flightKey, promise);
 
-  // Evict on settle (success or failure) so next call re-polls
-  promise.finally(() => _realFlightMap.delete(flightKey));
+  // Evict on settle (success or failure) so next call re-polls. `then(evict, evict)`
+  // handles both outcomes without deriving a promise that re-rejects unhandled;
+  // the caller still receives the original `promise` and its rejection.
+  const evict = (): void => { _realFlightMap.delete(flightKey); };
+  promise.then(evict, evict);
 
   return promise;
 }
@@ -472,9 +498,9 @@ async function _doCollectReal(
 
   // Build capture arrays — these feed SSE frames
   const listeners = {
-    onReceiving: [] as Array<(d: unknown) => void>,
-    onSettled: [] as Array<(d: unknown) => void>,
-    onError: [] as Array<(d: unknown) => void>,
+    onReceiving: [] as ((d: unknown) => void)[],
+    onSettled: [] as ((d: unknown) => void)[],
+    onError: [] as ((d: unknown) => void)[],
   };
 
   // Capture emitter events → SSE frames
@@ -504,7 +530,7 @@ async function _doCollectReal(
   const client = clientFactory(params);
 
   // Wire client.on() if available (real AnchorCCTP); else mock already used ctx.emitter.on()
-  const originalOn = (client as unknown as { on(e: string, cb: (d: unknown) => void): unknown }).on?.bind(client);
+  const originalOn = (client as unknown as { on?(e: string, cb: (d: unknown) => void): unknown }).on?.bind(client);
   if (originalOn) {
     originalOn('onReceiving', (d: unknown) => { for (const cb of listeners.onReceiving) cb(d); });
     originalOn('onSettled', (d: unknown) => { for (const cb of listeners.onSettled) cb(d); });
@@ -597,7 +623,7 @@ export async function collectSse(
   return promise;
 }
 
-async function _doCollectSse(
+function _doCollectSse(
   normalized: string,
   params: ValidatedParams,
   deps: {
@@ -605,6 +631,16 @@ async function _doCollectSse(
     sdkFactory?: SseHandlerDeps['sdkFactory'];
   },
 ): Promise<SseEvent[]> {
+  return new Promise((resolve) => { resolve(buildSimEvents(normalized, params, deps)); });
+}
+
+function buildSimEvents(
+  normalized: string,
+  params: ValidatedParams,
+  deps: {
+    sdkFactory?: SseHandlerDeps['sdkFactory'];
+  },
+): SseEvent[] {
   const events: SseEvent[] = [];
 
   if (deps.sdkFactory) {
@@ -669,7 +705,7 @@ export function createSseHandler(deps: SseHandlerDeps) {
     return state.lastStatus;
   }
 
-  return { mockRequest, lastStatus, dispose: () => buckets.dispose() };
+  return { mockRequest, lastStatus, dispose: () => { buckets.dispose(); } };
 }
 
 // ─── Body Reader ───────────────────────────────────────────────────────────
@@ -683,7 +719,7 @@ export async function readBodyCapped(
 ): Promise<{ body: string } | { error: true }> {
   let body = '';
   for await (const chunk of req) {
-    body += chunk;
+    body += String(chunk);
     if (body.length > MAX_BODY_BYTES) {
       res.writeHead(413, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: { code: 'PAYLOAD_TOO_LARGE', remediation: 'Request body too large.' } }));

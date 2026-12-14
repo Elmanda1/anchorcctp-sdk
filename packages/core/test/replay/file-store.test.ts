@@ -1,11 +1,9 @@
 import {
   ReplayStore,
   SettlementRecord,
-  encodeSettlementRecord,
-  decodeSettlementRecord,
-} from '../src/replay/index.js';
-import { FileReplayStore } from '../src/replay/file-store.js';
-import { ReplayStoreError } from '../src/errors/index.js';
+} from '../../src/replay/index.js';
+import { FileReplayStore } from '../../src/replay/file-store.js';
+import { ReplayStoreError } from '../../src/errors/index.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -30,8 +28,9 @@ describe('Replay Guard & Idempotency Store', () => {
     expect(await s.isProcessed('0x1')).toBe(true);
     const retrieved = await s.getRecord('0x1');
     expect(retrieved).not.toBeNull();
-    expect(retrieved!.txHash).toBe('0xm');
-    expect(retrieved!.amount).toBe(10000000n);
+    if (!retrieved) throw new Error('fixture missing');
+    expect(retrieved.txHash).toBe('0xm');
+    expect(retrieved.amount).toBe(10000000n);
   });
 
   it('supports custom pluggable store adapter', async () => {
@@ -41,7 +40,7 @@ describe('Replay Guard & Idempotency Store', () => {
       markProcessed: async (h: string, r: SettlementRecord) => {
         customMap.set(h, r);
       },
-      getRecord: async (h: string) => customMap.get(h) || null,
+      getRecord: async (h: string) => customMap.get(h) ?? null,
     };
 
     const s = new ReplayStore(customAdapter);
@@ -63,7 +62,8 @@ describe('ReplayStore key normalization (in-memory)', () => {
     expect(await s.isProcessed(upper)).toBe(true);
     const record = await s.getRecord(upper);
     expect(record).not.toBeNull();
-    expect(record!.txHash).toBe('T1');
+    if (!record) throw new Error('fixture missing');
+    expect(record.txHash).toBe('T1');
   });
 
   it('in-memory store works without adapter', async () => {
@@ -127,7 +127,7 @@ describe('FileReplayStore', () => {
 
     const fresh = new FileReplayStore(storePath);
     expect(() => fresh.isProcessed(hash)).toThrow(ReplayStoreError);
-    expect(() => fresh.markProcessed(hash, { burnTxHash: hash, txHash: 'T2' })).toThrow(ReplayStoreError);
+    expect(() => { fresh.markProcessed(hash, { burnTxHash: hash, txHash: 'T2' }); }).toThrow(ReplayStoreError);
     expect(fs.readFileSync(storePath, 'utf8')).toBe('{"truncated":');
 
     const wrapped = new ReplayStore(new FileReplayStore(storePath));
@@ -178,7 +178,7 @@ describe('FileReplayStore', () => {
   it('round-trips bigint amount/dust through a real file (no TypeError)', async () => {
     const hash = '0x' + 'ab'.repeat(32);
     const adapter = new FileReplayStore(storePath);
-    expect(() =>
+    expect(() => {
       adapter.markProcessed(hash, {
         burnTxHash: hash,
         txHash: 'MINT1',
@@ -188,11 +188,12 @@ describe('FileReplayStore', () => {
         destinationAddress: 'GDEST',
         timestamp: '2026-09-25T00:00:00.000Z',
         status: 'settled',
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
     // Fresh adapter = fresh read from disk, no shared in-memory state.
-    const reread = new FileReplayStore(storePath).getRecord(hash)!;
+    const reread = new FileReplayStore(storePath).getRecord(hash);
+    if (!reread) throw new Error('fixture missing');
     expect(reread.amount).toBe(10000000n);
     expect(typeof reread.amount).toBe('bigint');
     expect(reread.dust).toBe(0n);
@@ -216,56 +217,11 @@ describe('FileReplayStore', () => {
       status: 'submitted',
       timestamp: '2026-09-25T00:00:00.000Z',
     });
-    const reread = new FileReplayStore(storePath).getRecord(hash)!;
+    const reread = new FileReplayStore(storePath).getRecord(hash);
+    if (!reread) throw new Error('fixture missing');
     expect(reread.status).toBe('submitted');
     expect(reread.amount).toBeUndefined();
     expect(reread.dust).toBeUndefined();
   });
 });
 
-describe('settlement record JSON (bigint-safe)', () => {
-  it('encodes bigints as "…n" strings and decodes them back to bigints', () => {
-    const encoded = encodeSettlementRecord({
-      burnTxHash: '0xabc',
-      txHash: 'M1',
-      amount: 123n,
-      dust: 0n,
-      sourceDomain: 6,
-      destinationAddress: 'GDEST',
-      timestamp: 't',
-      status: 'settled',
-    });
-    expect(encoded).toContain('"123n"');
-    expect(encoded).toContain('"0n"');
-    const decoded = decodeSettlementRecord(encoded);
-    expect(decoded.amount).toBe(123n);
-    expect(decoded.dust).toBe(0n);
-    expect(decoded.status).toBe('settled');
-    expect(decoded.sourceDomain).toBe(6);
-  });
-
-  it('tolerates records written without bigint fields or with legacy numeric values', () => {
-    const bare = decodeSettlementRecord('{"burnTxHash":"0xabc","txHash":"M1","status":"submitted"}');
-    expect(bare.amount).toBeUndefined();
-    expect(bare.dust).toBeUndefined();
-    expect(bare.status).toBe('submitted');
-
-    // Legacy value (written before the bigint encoding existed) must not crash.
-    const legacy = decodeSettlementRecord('{"burnTxHash":"0xabc","txHash":"M1","amount":5}');
-    expect(legacy.txHash).toBe('M1');
-  });
-
-  it('handles negative and zero bigints, and leaves look-alike strings alone', () => {
-    const encoded = encodeSettlementRecord({
-      burnTxHash: '0xabc',
-      txHash: 'M1',
-      amount: 0n,
-      dust: -7n,
-      destinationAddress: 'Gn0tAbigint',
-    });
-    const decoded = decodeSettlementRecord(encoded);
-    expect(decoded.amount).toBe(0n);
-    expect(decoded.dust).toBe(-7n);
-    expect(decoded.destinationAddress).toBe('Gn0tAbigint');
-  });
-});

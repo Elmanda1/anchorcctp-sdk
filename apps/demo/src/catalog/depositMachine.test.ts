@@ -68,7 +68,7 @@ describe('reduceDeposit', () => {
   });
   it('aborts on address drift', () => {
     const drifted = 'G' + 'A'.repeat(55);
-    expect(() => assertAddressUnchanged(G, drifted)).toThrow(/Network mismatch/i);
+    expect(() => { assertAddressUnchanged(G, drifted); }).toThrow(/Network mismatch/i);
   });
   it('extracts address from getAddress object shape', () => {
     expect(extractLiveAddress({ address: G })).toBe(G);

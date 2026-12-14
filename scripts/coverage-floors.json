@@ -1,0 +1,7 @@
+{
+  "_why": "Floors are a ratchet: raise them when coverage rises, never lower them.",
+  "attestation": { "lines": 99, "branches": 96, "functions": 100, "statements": 99 },
+  "decimals": { "lines": 100, "branches": 100, "functions": 100, "statements": 100 },
+  "forwarder": { "lines": 99, "branches": 95, "functions": 100, "statements": 98 },
+  "trustline": { "lines": 100, "branches": 100, "functions": 100, "statements": 100 }
+}

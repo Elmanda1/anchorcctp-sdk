@@ -8,8 +8,8 @@ import {
   BASE_SEPOLIA_USDC,
   STELLAR_DOMAIN,
   BurnError,
-} from '../src/evm/burn.js';
-import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../src/evm/hook.js';
+} from '../../src/evm/burn.js';
+import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../../src/evm/hook.js';
 
 const FWD = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 const DEST = 'GCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUF3V';
@@ -125,7 +125,7 @@ describe('planBurn', () => {
   });
 
   test('the messenger ABI has no outputs, matching TokenMessengerV2', () => {
-    const entry = MESSENGER_ABI.find((i) => i.type === 'function' && i.name === 'depositForBurnWithHook');
+    const entry = MESSENGER_ABI.find((i: { type: string; name?: string }) => i.type === 'function' && i.name === 'depositForBurnWithHook');
     expect(entry && 'outputs' in entry ? entry.outputs : []).toEqual([]);
   });
 
@@ -144,7 +144,7 @@ describe('planBurn', () => {
 
   test('F3: invalid burnToken throws', () => {
     expect(() =>
-      planBurn({ amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: '0x123' as `0x${string}` }),
+      planBurn({ amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: '0x123' }),
     ).toThrow('Invalid burnToken');
   });
 
@@ -212,7 +212,8 @@ function fakes(overrides?: {
   const walletClient = {
     writeContract: jest.fn(async (args: { functionName: string }) => {
       writes.push(args.functionName);
-      return '0xdeadbeef' as `0x${string}`;
+      const txHash: `0x${string}` = '0xdeadbeef';
+      return txHash;
     }),
   };
   return { publicClient, walletClient, writes };

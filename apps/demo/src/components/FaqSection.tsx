@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, type Variants } from 'framer-motion';
-import { Plus } from '@phosphor-icons/react';
+import { PlusIcon } from '@phosphor-icons/react';
 
 const revealParent: Variants = {
   hidden: {},
@@ -90,7 +90,7 @@ export const FaqSection: React.FC = () => {
                   key={idx}
                   layout
                   transition={{ duration: 0.25, ease: [0.25, 1, 0.5, 1] }}
-                  onClick={() => toggleFaq(idx)}
+                  onClick={() => { toggleFaq(idx); }}
                   className={`group relative flex flex-col transition-all duration-300 ease-out cursor-pointer overflow-hidden border-b lg:border-b-0 lg:border-r border-slate-800 last:border-0 ${isOpen ? 'lg:flex-[3] bg-slate-900/50 h-[500px] lg:h-full' : 'lg:flex-[0.5] hover:bg-slate-800/30 h-[80px] lg:h-full'
                     }`}
                 >
@@ -104,7 +104,7 @@ export const FaqSection: React.FC = () => {
                       </h3>
                     </div>
                     <div className="text-slate-500 group-hover:text-[#3E6BFF] transition-colors">
-                      <Plus className="w-6 h-6" />
+                      <PlusIcon className="w-6 h-6" />
                     </div>
                   </div>
 
@@ -112,7 +112,7 @@ export const FaqSection: React.FC = () => {
                     <h3 className="text-base font-bold text-slate-400 group-hover:text-white transition-colors">
                       {faq.question}
                     </h3>
-                    <Plus className="w-5 h-5 text-slate-500" />
+                    <PlusIcon className="w-5 h-5 text-slate-500" />
                   </div>
 
                   <div className={`w-full h-full flex flex-col justify-between p-8 md:p-12 relative z-10 transition-opacity duration-200 ${isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>

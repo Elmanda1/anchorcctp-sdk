@@ -1,5 +1,5 @@
 import React from 'react';
-import { Stack, ShieldCheck, ArrowRight, BookOpen, Lock, Network, FileCode } from '@phosphor-icons/react';
+import { StackIcon, ShieldCheckIcon, ArrowRightIcon, BookOpenIcon, LockIcon, NetworkIcon, FileCodeIcon } from '@phosphor-icons/react';
 
 export const ArchitectureDocsSection: React.FC = () => {
   return (
@@ -7,7 +7,7 @@ export const ArchitectureDocsSection: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         <div className="text-center space-y-2">
           <div className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-extrabold bg-[#3E6BFF]/15 border border-[#3E6BFF]/30 text-[#3E6BFF] shadow-sm">
-            <BookOpen className="w-3.5 h-3.5 mr-1.5 text-[#3E6BFF]" />
+            <BookOpenIcon className="w-3.5 h-3.5 mr-1.5 text-[#3E6BFF]" />
             SEP-CCTP Protocol Specification
           </div>
           <h2 className="text-3xl font-black text-white tracking-tight sm:text-4xl">
@@ -22,7 +22,7 @@ export const ArchitectureDocsSection: React.FC = () => {
           {/* Transfer Lifecycle Timeline */}
           <div className="lg:col-span-7 arch-card p-6 sm:p-8 rounded-2xl space-y-6 bg-slate-900/80 border border-slate-800">
             <h3 className="text-xl font-extrabold text-white flex items-center border-b border-slate-800 pb-4">
-              <Stack className="w-5 h-5 mr-2.5 text-[#3E6BFF]" />
+              <StackIcon className="w-5 h-5 mr-2.5 text-[#3E6BFF]" />
               4-Stage Inbound Transfer Lifecycle
             </h3>
 
@@ -81,14 +81,14 @@ export const ArchitectureDocsSection: React.FC = () => {
           <div className="lg:col-span-5 arch-card p-6 sm:p-8 rounded-2xl space-y-6 flex flex-col justify-between bg-slate-900/80 border border-slate-800">
             <div className="space-y-6">
               <h3 className="text-xl font-extrabold text-white flex items-center border-b border-slate-800 pb-4">
-                <ShieldCheck className="w-5 h-5 mr-2.5 text-emerald-400" />
+                <ShieldCheckIcon className="w-5 h-5 mr-2.5 text-emerald-400" />
                 Security Guarantees
               </h3>
 
               <div className="space-y-4">
                 <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
                   <div className="flex items-center text-xs font-extrabold text-white">
-                    <Lock className="w-3.5 h-3.5 mr-1.5 text-emerald-400" />
+                    <LockIcon className="w-3.5 h-3.5 mr-1.5 text-emerald-400" />
                     Replay Attack Mitigation
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed font-medium">
@@ -98,7 +98,7 @@ export const ArchitectureDocsSection: React.FC = () => {
 
                 <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
                   <div className="flex items-center text-xs font-extrabold text-white">
-                    <Network className="w-3.5 h-3.5 mr-1.5 text-cyan-400" />
+                    <NetworkIcon className="w-3.5 h-3.5 mr-1.5 text-cyan-400" />
                     Domain Allow-Listing
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed font-medium">
@@ -108,7 +108,7 @@ export const ArchitectureDocsSection: React.FC = () => {
 
                 <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
                   <div className="flex items-center text-xs font-extrabold text-white">
-                    <FileCode className="w-3.5 h-3.5 mr-1.5 text-amber-400" />
+                    <FileCodeIcon className="w-3.5 h-3.5 mr-1.5 text-amber-400" />
                     Trustline Reserve Cap
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed font-medium">
@@ -127,7 +127,7 @@ export const ArchitectureDocsSection: React.FC = () => {
                 className="text-[#3E6BFF] hover:underline font-extrabold flex items-center"
               >
                 <span>docs/SEP-CCTP.md</span>
-                <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                <ArrowRightIcon className="w-3.5 h-3.5 ml-1" />
               </a>
             </div>
           </div>
