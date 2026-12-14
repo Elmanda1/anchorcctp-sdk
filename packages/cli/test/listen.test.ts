@@ -26,13 +26,13 @@ describe('anchor-cctp listen', () => {
     const lines = stdout.trim().split('\n').filter((l) => l.trim().length > 0);
     expect(lines.length).toBeGreaterThanOrEqual(2);
 
-    const event1 = JSON.parse(lines[0]);
+    const event1 = JSON.parse(lines[0] ?? '');
     expect(event1.event).toBe('inbound_burn_detected');
     expect(event1.sourceChain).toBeDefined();
     expect(event1.sourceDomain).toBeDefined();
     expect(event1.amount).toBeDefined();
 
-    const event2 = JSON.parse(lines[1]);
+    const event2 = JSON.parse(lines[1] ?? '');
     expect(event2.event).toBe('settled');
     expect(event2.destination).toBe(validAddress);
     expect(event2.txHash).toBeDefined();
@@ -69,7 +69,7 @@ describe('anchor-cctp listen', () => {
       expect(code).toBe(0);
       const lines = stdoutData.trim().split('\n').filter((l) => l.trim().length > 0);
       expect(lines).toHaveLength(1);
-      const event = JSON.parse(lines[0]);
+      const event = JSON.parse(lines[0] ?? '');
       expect(event.event).toBe('horizon_effect');
       expect(event.type).toBe('payment');
       expect(event.account).toBe(validAddress);
@@ -145,7 +145,7 @@ describe('anchor-cctp listen', () => {
     ]);
     expect(code).toBe(0);
     const lines = stdout.trim().split('\n').filter((l) => l.trim().length > 0);
-    const event2 = JSON.parse(lines[1]);
+    const event2 = JSON.parse(lines[1] ?? '');
     expect(event2.txHash).toMatch(/^0xSIM[0-9a-f]{59}$/);
     expect(event2.simulate).toBe(true);
     expect(event2.amount).toBe('100.0000000');

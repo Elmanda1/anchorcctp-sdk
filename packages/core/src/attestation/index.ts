@@ -312,10 +312,11 @@ export class AttestationClient {
             const narrowed = opts?.expectedDestinationDomain === undefined
               ? complete
               : complete.filter((m) => Number(m.decodedMessage?.destinationDomain) === opts.expectedDestinationDomain);
-            if (opts?.expectedDestinationDomain !== undefined && narrowed.length === 0) {
+            const msg = narrowed[0];
+            if (msg === undefined) {
               throw new AttestationVerificationError(
                 txHash,
-                `no complete message is addressed to destination domain ${String(opts.expectedDestinationDomain)}`
+                `no complete message is addressed to destination domain ${String(opts?.expectedDestinationDomain)}`
               );
             }
             if (narrowed.length > 1) {
@@ -326,7 +327,6 @@ export class AttestationClient {
             }
             // narrowed is never empty here: it is either `complete` (non-empty) or a filtered
             // set that already threw above when empty, so no fallback to complete[0] is needed.
-            const msg = narrowed[0];
             // Tier fields are nested under decodedMessage (verified live 2026-09-25) —
             // the top-level message row leaves them undefined.
             const executed = msg.decodedMessage?.finalityThresholdExecuted;

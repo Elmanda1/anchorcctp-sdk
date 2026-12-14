@@ -109,6 +109,9 @@ export async function runListenCommand(args: string[]): Promise<number> {
   if (options.simulate) {
     // Emit simulated NDJSON stream
     const sourceDomainMeta = CCTP_DOMAINS[0];
+    if (sourceDomainMeta === undefined) {
+      throw new Error('CCTP domain 0 missing from registry');
+    }
     const now = new Date().toISOString();
 
     const event1 = {

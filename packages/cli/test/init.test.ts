@@ -10,7 +10,7 @@ describe('init in-process', () => {
     const err = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       expect(await runInitCommand(['--domain', '6x'])).toBe(1);
-      expect(String(spy.mock.calls[0][0])).toContain('--domain must be an integer, got \\"6x\\".');
+      expect(String(spy.mock.calls[0]?.[0])).toContain('--domain must be an integer, got \\"6x\\".');
     } finally {
       spy.mockRestore();
       err.mockRestore();

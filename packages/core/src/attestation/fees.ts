@@ -118,18 +118,18 @@ export async function fetchTransferFee(
       : tier.finalityThreshold > FAST_FINALITY_THRESHOLD
   );
 
-  if (eligible.length === 0) {
+  // One entry per tier in practice; sort makes the pick deterministic if Iris
+  // ever returns duplicates — Fast takes the lowest eligible, Standard the highest.
+  const sorted = eligible.slice().sort((a, b) => a.finalityThreshold - b.finalityThreshold);
+  const tier = options.mode === 'fast' ? sorted[0] : sorted[sorted.length - 1];
+
+  if (tier === undefined) {
     throw new FeeUnavailableError(
       sourceDomain,
       destDomain,
       `no ${options.mode} tier in Iris fee response for ${url}`
     );
   }
-
-  // One entry per tier in practice; sort makes the pick deterministic if Iris
-  // ever returns duplicates — Fast takes the lowest eligible, Standard the highest.
-  const sorted = eligible.slice().sort((a, b) => a.finalityThreshold - b.finalityThreshold);
-  const tier = options.mode === 'fast' ? sorted[0] : sorted[sorted.length - 1];
 
   return { minimumFeeBps: tier.minimumFeeBps, finalityThreshold: tier.finalityThreshold };
 }

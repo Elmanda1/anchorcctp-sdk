@@ -136,7 +136,7 @@ export function createHorizonTrustlineProvider(
         sign(kp: Keypair): void;
       };
       // O7-equivalent: refuse anything that is not one change-trust on our own account.
-      if (tx.operations.length !== 1 || tx.operations[0].type !== 'changeTrust') {
+      if (tx.operations.length !== 1 || tx.operations[0]?.type !== 'changeTrust') {
         throw new InvalidConfigError(
           'trustline signer refused: XDR is not a single changeTrust operation'
         );

@@ -36,7 +36,7 @@ async function main(): Promise<number> {
   process.stdout.write(
     JSON.stringify(
       {
-        error: `Unknown command: "${command}".`,
+        error: `Unknown command: "${String(command)}".`,
         code: 'UNKNOWN_COMMAND',
         remediation: 'Run one of: init, listen, verify, domains. See anchor-cctp --help.',
       },

@@ -170,7 +170,7 @@ describe('listen argument validation branches (in-process)', () => {
     expect(code).toBe(0);
     const lines = io.stdout.trim().split('\n').filter((line) => line.trim().length > 0);
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0]).event).toBe('inbound_burn_detected');
+    expect(JSON.parse(lines[0] ?? '').event).toBe('inbound_burn_detected');
     expect(io.stderr).toContain('Stream ended after 1 events');
   });
 });

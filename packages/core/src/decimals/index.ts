@@ -69,7 +69,9 @@ export function parseStellarUnits(val: string): bigint {
   }
   const isNegative = trimmed.startsWith('-');
   const unsigned = isNegative ? trimmed.slice(1) : trimmed;
-  const [wholePart, fracPart = ''] = unsigned.split('.');
+  const dot = unsigned.indexOf('.');
+  const wholePart = dot === -1 ? unsigned : unsigned.slice(0, dot);
+  const fracPart = dot === -1 ? '' : unsigned.slice(dot + 1);
 
   // N4: whole digits ≤18 to prevent BigInt DoS via huge allocations
   if (wholePart.length > 18) {

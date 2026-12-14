@@ -5,7 +5,7 @@ describe('Structured JSON Logger', () => {
     const lines: string[] = [];
     const log = createLogger('receive', (s) => lines.push(s));
     log.info('polling', { tx: '0x1' });
-    const o = JSON.parse(lines[0]);
+    const o = JSON.parse(lines[0] ?? '');
     expect(o.level).toBe('info');
     expect(o.ns).toBe('receive');
     expect(o.msg).toBe('polling');
@@ -21,9 +21,9 @@ describe('Structured JSON Logger', () => {
     log.error('error message', { error: 'something broke' });
 
     expect(lines.length).toBe(3);
-    expect(JSON.parse(lines[0]).level).toBe('warn');
-    expect(JSON.parse(lines[1]).level).toBe('debug');
-    expect(JSON.parse(lines[2]).level).toBe('error');
+    expect(JSON.parse(lines[0] ?? '').level).toBe('warn');
+    expect(JSON.parse(lines[1] ?? '').level).toBe('debug');
+    expect(JSON.parse(lines[2] ?? '').level).toBe('error');
   });
 
   it('error log never includes secret-shaped keys (redaction)', () => {
@@ -42,7 +42,7 @@ describe('Structured JSON Logger', () => {
       },
     });
 
-    const parsed = JSON.parse(lines[0]);
+    const parsed = JSON.parse(lines[0] ?? '');
     expect(parsed.tx).toBe('0x1');
     expect(parsed.secret).toBe('[REDACTED]');
     expect(parsed.apiKey).toBe('[REDACTED]');
@@ -60,7 +60,7 @@ describe('Structured JSON Logger', () => {
     const log = createLogger('seed-check', (s) => lines.push(s));
     const seed = 'SAJBHO67X42MCLZ5YRHLN4DIF5VQUYFXGFHKKJ7GQZG3GSZ4TLR6Z3OY';
     log.info('seed value', { owner: seed, customKey: seed });
-    const parsed = JSON.parse(lines[0]);
+    const parsed = JSON.parse(lines[0] ?? '');
     expect(parsed.owner).toBe('[REDACTED]');
     expect(parsed.customKey).toBe('[REDACTED]');
     expect(lines[0]).not.toContain('SAJBHO67X42MCLZ5YRHLN4DIF5VQUYFXGFHKKJ7GQZG3GSZ4TLR6Z3OY');
@@ -95,7 +95,7 @@ describe('Structured JSON Logger', () => {
       str: 'hello',
     });
 
-    const parsed = JSON.parse(lines[0]);
+    const parsed = JSON.parse(lines[0] ?? '');
     expect(parsed.emptyVal).toBeNull();
     expect(parsed.undefVal).toBeUndefined();
     expect(parsed.arr[0]).toBe(1);

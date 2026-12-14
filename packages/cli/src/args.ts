@@ -50,6 +50,7 @@ export function parseCommandArgs(spec: ArgSpec, argv: string[]): ParseOutcome {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === undefined) continue;
     if (arg.startsWith('-') && arg.length > 1) {
       const kind = Object.prototype.hasOwnProperty.call(spec.flags, arg) ? spec.flags[arg] : undefined;
       if (kind === undefined) {
@@ -61,10 +62,12 @@ export function parseCommandArgs(spec: ArgSpec, argv: string[]): ParseOutcome {
         if (i + 1 >= argv.length) {
           return fail(`Option "${arg}" for ${spec.command} requires a value.`, 'MISSING_OPTION_VALUE', help, `Missing value for ${arg}`);
         }
-        if (argv[i + 1].startsWith('--')) {
+        const next = argv[i + 1];
+        if (next === undefined || next.startsWith('--')) {
           return fail(`Option "${arg}" for ${spec.command} requires a value.`, 'MISSING_OPTION_VALUE', help, `Missing value for ${arg}`);
         }
-        flags[arg] = argv[++i];
+        flags[arg] = next;
+        i++;
       }
     } else {
       positionals.push(arg);
@@ -72,7 +75,7 @@ export function parseCommandArgs(spec: ArgSpec, argv: string[]): ParseOutcome {
   }
 
   if (positionals.length > spec.positionals.length) {
-    const extra = positionals[spec.positionals.length];
+    const extra = positionals[spec.positionals.length] ?? '';
     return fail(`Unexpected argument "${extra}" for ${spec.command}.`, 'UNEXPECTED_ARGUMENT', help, `Unexpected argument ${extra}`);
   }
 

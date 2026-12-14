@@ -64,7 +64,11 @@ export function assertSupportedDomain(domainId: number): DomainMeta {
   if (!isSupportedDomain(domainId)) {
     throw new InvalidDomainError(domainId);
   }
-  return CCTP_DOMAINS[domainId];
+  const meta = CCTP_DOMAINS[domainId];
+  if (meta === undefined) {
+    throw new InvalidDomainError(domainId);
+  }
+  return meta;
 }
 
 /**

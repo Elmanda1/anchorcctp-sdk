@@ -452,8 +452,8 @@ describe('receive() Orchestration Engine', () => {
     });
 
     expect(spy).toHaveBeenCalledTimes(1);
-    const callParams = spy.mock.calls[0][0];
-    expect(callParams.sourceSequence).toBe('424242');
+    const callParams = spy.mock.calls[0]?.[0];
+    expect(callParams?.sourceSequence).toBe('424242');
     spy.mockRestore();
   });
 
@@ -998,7 +998,7 @@ describe('receive() Orchestration Engine', () => {
     });
 
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][0].sourceAccount).toBe(sponsor);
+    expect(spy.mock.calls[0]?.[0]?.sourceAccount).toBe(sponsor);
     spy.mockRestore();
   });
 
