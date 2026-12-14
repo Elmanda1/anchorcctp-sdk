@@ -500,3 +500,76 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
   });
 });
 
+
+describe('Attestation branch gaps', () => {
+  const jsonResponse = (body: unknown) =>
+    ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
+  const burn = '0x' + 'be'.repeat(32);
+
+  it('isWellFormedAttestation rejects a well-formed message paired with a too-short signature', () => {
+    const c = new AttestationClient({ baseUrl: IRIS_SANDBOX });
+    expect(c.isWellFormedAttestation('0x' + 'ab'.repeat(32), '0x' + 'cd'.repeat(10))).toBe(false);
+    expect(c.isWellFormedAttestation('0x' + 'ab'.repeat(32), '0x' + 'cd'.repeat(65))).toBe(true);
+  });
+
+  it('v1 poll treats 408 and 425 as retryable and succeeds once complete', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 408, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: false, status: 425, json: async () => ({}) })
+      .mockResolvedValueOnce(jsonResponse({ status: 'complete', attestation: '0xa', message: '0xm' }));
+    const client = new AttestationClient({ baseUrl: IRIS_SANDBOX, fetchImpl, pollIntervalMs: 0, maxRetries: 5 });
+    const res = await client.pollAttestation(burn);
+    expect(res.status).toBe('complete');
+    expect(res.attempts).toBe(3);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('v1 poll terminal 4xx without a Retry-After header reports no retryAfterMs', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status: 400, headers: { get: () => null }, json: async () => ({}) });
+    const client = new AttestationClient({ baseUrl: IRIS_SANDBOX, fetchImpl, pollIntervalMs: 0 });
+    const err = await client.pollAttestation(burn).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AttestationRequestError);
+    expect((err as AttestationRequestError).status).toBe(400);
+    expect((err as AttestationRequestError).retryAfterMs).toBeUndefined();
+  });
+
+  it('v1 poll with an already-aborted signal times out without hitting the network', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetchImpl = jest.fn();
+    const client = new AttestationClient({ baseUrl: IRIS_SANDBOX, fetchImpl, signal: controller.signal });
+    await expect(client.pollAttestation(burn)).rejects.toBeInstanceOf(AttestationTimeoutError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('v1 complete frame with only an attestation mirrors it into signature', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(jsonResponse({ status: 'complete', attestation: '0xonlyatt', message: '0xm' }));
+    const client = new AttestationClient({ baseUrl: IRIS_SANDBOX, fetchImpl });
+    const res = await client.pollAttestation(burn);
+    expect(res.attestation).toBe('0xonlyatt');
+    expect(res.signature).toBe('0xonlyatt');
+  });
+
+  it('v1 complete frame with no payload fields yields empty strings, not undefined', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(jsonResponse({ status: 'complete' }));
+    const client = new AttestationClient({ baseUrl: IRIS_SANDBOX, fetchImpl });
+    const res = await client.pollAttestation(burn);
+    expect(res).toMatchObject({ status: 'complete', attestation: '', message: '', signature: '' });
+  });
+
+  it('pollAttestationByTx keeps polling when the response has no messages field', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({}))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          messages: [{ message: '0xmsg', attestation: '0xatt', status: 'complete', decodedMessage: { destinationDomain: 27 } }],
+        })
+      );
+    const client = new AttestationClient({ baseUrl: IRIS_SANDBOX, fetchImpl, pollIntervalMs: 0, maxRetries: 5 });
+    const res = await client.pollAttestationByTx(6, burn);
+    expect(res.attestation).toBe('0xatt');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});

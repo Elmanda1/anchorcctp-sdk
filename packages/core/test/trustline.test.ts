@@ -211,3 +211,35 @@ describe('Trustline Inspection & Management', () => {
 });
 
 
+
+describe('Trustline branch gaps', () => {
+  const destination = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+
+  it('rejects a fully authorised creation that has no createTrustline callback', async () => {
+    const err = await ensureTrustline({
+      destination,
+      allowCreation: true,
+      spendCapXlm: 2,
+      usdcIssuer: TESTNET_USDC_ISSUER,
+      hasTrustline: async () => false,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'TRUSTLINE_CREATION_FAILED' });
+    expect((err as Error).message).toContain('no createTrustline callback');
+  });
+
+  it('wraps a non-Error rejection from createTrustline by stringifying it', async () => {
+    const err = await ensureTrustline({
+      destination,
+      allowCreation: true,
+      spendCapXlm: 2,
+      usdcIssuer: TESTNET_USDC_ISSUER,
+      hasTrustline: async () => false,
+      createTrustline: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        throw 'horizon exploded';
+      },
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'TRUSTLINE_CREATION_FAILED' });
+    expect((err as Error).message).toContain('horizon exploded');
+  });
+});

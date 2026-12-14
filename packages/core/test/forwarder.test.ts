@@ -654,3 +654,45 @@ describe('B2: mint_and_forward takes exactly [message, attestation]', () => {
     expect(invoked.args()).toHaveLength(2);
   });
 });
+
+describe('branch gaps: unprefixed hex and non-Error / code-less failures', () => {
+  const params = {
+    message: '0x' + 'ab'.repeat(40),
+    signature: '0x' + 'cd'.repeat(70),
+    sourceAccount: SOURCE,
+    sourceSequence: '1',
+    forwarderContractId: TESTNET_FORWARDER,
+    networkPassphrase: Networks.TESTNET,
+  };
+  const fast = { maxAttempts: 1, pollIntervalMs: 0 };
+
+  it('accepts message and signature hex without a 0x prefix and encodes the same bytes', () => {
+    const prefixed = buildMintAndForwardXdr({ ...params, message: '0xabcd', signature: '0x1234' });
+    const bare = buildMintAndForwardXdr({ ...params, message: 'abcd', signature: '1234' });
+    expect(bare).toBe(prefixed);
+  });
+
+  it('a simulation error without a contract code fails with no contractCode and no name suffix', async () => {
+    const rpc = makeRpc({
+      simulateTransaction: async () => ({ error: 'HostError: out of budget' }),
+    });
+    const err = await submitMint(params, async (x) => x, rpc, fast).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MintFailedError);
+    expect((err as MintFailedError).code).toBe('MINT_FAILED');
+    expect((err as MintFailedError).contractCode).toBeUndefined();
+    expect((err as Error).message).toContain('simulate: HostError: out of budget');
+    expect((err as Error).message).not.toContain('(');
+  });
+
+  it('wraps a non-Error simulate rejection by stringifying it', async () => {
+    const rpc = makeRpc({
+      simulateTransaction: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        throw 'plain string failure';
+      },
+    });
+    await expect(submitMint(params, async (x) => x, rpc, fast)).rejects.toThrow(
+      /simulate: plain string failure/
+    );
+  });
+});

@@ -1,8 +1,7 @@
 {
   "_why": "Floors are a ratchet: raise them when coverage rises, never lower them.",
-  "_gaps": "forwarder and trustline branch coverage is below the AGENTS.md 90% target; closing that gap is tracked work.",
-  "attestation": { "lines": 99, "branches": 90, "functions": 100, "statements": 97 },
+  "attestation": { "lines": 99, "branches": 96, "functions": 100, "statements": 99 },
   "decimals": { "lines": 100, "branches": 100, "functions": 100, "statements": 100 },
-  "forwarder": { "lines": 99, "branches": 89, "functions": 100, "statements": 98 },
-  "trustline": { "lines": 96, "branches": 89, "functions": 100, "statements": 96 }
+  "forwarder": { "lines": 99, "branches": 95, "functions": 100, "statements": 98 },
+  "trustline": { "lines": 100, "branches": 100, "functions": 100, "statements": 100 }
 }
