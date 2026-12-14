@@ -1,4 +1,4 @@
-import { parseCommandArgs, type ArgSpec } from '../args.js';
+import { parseCommandArgs, parsePositiveInt, type ArgSpec } from '../args.js';
 import { CCTP_DOMAINS, translateToStellar } from '@anchor-cctp/core-sdk';
 
 export interface ListenOptions {
@@ -37,17 +37,17 @@ export async function runListenCommand(args: string[]): Promise<number> {
   };
 
   const intFlags: [string, 'limit' | 'pollIntervalMs' | 'rateLimitPerSec', string][] = [
-    ['--limit', 'limit', 'Pass a valid integer for --limit.'],
-    ['--poll-interval', 'pollIntervalMs', 'Pass a valid integer (ms) for --poll-interval.'],
-    ['--rate-limit', 'rateLimitPerSec', 'Pass a valid integer for --rate-limit.'],
+    ['--limit', 'limit', 'Pass a positive integer (1 or more) for --limit.'],
+    ['--poll-interval', 'pollIntervalMs', 'Pass a positive integer (ms, 1 or more) for --poll-interval.'],
+    ['--rate-limit', 'rateLimitPerSec', 'Pass a positive integer (1 or more) for --rate-limit.'],
   ];
   for (const [flag, key, remediation] of intFlags) {
     const raw = f[flag];
     if (typeof raw !== 'string') continue;
-    const n = Number.parseInt(raw, 10);
-    if (!Number.isFinite(n)) {
+    const n = parsePositiveInt(raw);
+    if (n === undefined) {
       process.stdout.write(JSON.stringify({
-        error: `Invalid ${flag} value: "${raw}". Must be a finite integer.`,
+        error: `Invalid ${flag} value: "${raw}". Must be a positive integer.`,
         code: 'INVALID_ARGUMENT',
         remediation
       }, null, 2) + '\n');

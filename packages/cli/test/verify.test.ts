@@ -85,6 +85,34 @@ describe('anchor-cctp verify', () => {
     expect(o.code).toBe('INVALID_DOMAIN');
   });
 
+  test('verify says --source-domain must be an integer, echoing the input', async () => {
+    const { stdout, code } = await runCli([
+      'verify', '0x' + 'aa'.repeat(32), '--source-domain', 'abc'
+    ]);
+    expect(code).toBe(1);
+    const o = JSON.parse(stdout);
+    expect(o.code).toBe('INVALID_DOMAIN');
+    expect(o.error).toBe('--source-domain must be an integer, got "abc".');
+    expect(o.remediation).toContain('integer');
+  });
+
+  test.each([['--max-retries', '-1'], ['--max-retries', '0'], ['--max-retries', 'abc'], ['--max-retries', '1.5'], ['--poll-interval', '0'], ['--poll-interval', 'abc']])(
+    'verify rejects %s %s before any network call',
+    async (flag, value) => {
+      const started = Date.now();
+      const { stdout, code } = await runCli([
+        'verify', '0x' + 'aa'.repeat(32), flag, value, '--testnet'
+      ]);
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(code).toBe(1);
+      const o = JSON.parse(stdout);
+      expect(o.code).toBe('INVALID_OPTION_VALUE');
+      expect(o.error).toContain(flag);
+      expect(o.remediation).toContain(flag);
+      expect(o.remediation).toContain('positive integer');
+    }
+  );
+
   test('verify rejects unsupported source-domain', async () => {
     const { stdout, code } = await runCli([
       'verify', '0x' + 'aa'.repeat(32), '--source-domain', '9999'

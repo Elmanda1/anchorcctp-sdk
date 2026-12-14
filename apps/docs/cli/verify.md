@@ -16,6 +16,8 @@ Replace `0x3a4b...` with the full `0x` plus 64 hex burn hash. Use `--source-doma
 | `--max-retries` | Poll attempts before giving up | `30` |
 | `--poll-interval` | Start interval in ms for backoff | `1000` |
 
+`--max-retries` and `--poll-interval` must be positive integers, and `--source-domain` must be an integer. Run `anchor-cctp verify --help` for usage.
+
 Stdout example:
 
 ```json

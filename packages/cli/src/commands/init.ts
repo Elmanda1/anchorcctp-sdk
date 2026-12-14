@@ -2,7 +2,7 @@ import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { CCTP_DOMAINS, getDomainMeta, InvalidDomainError, TESTNET_FORWARDER, TESTNET_USDC_ISSUER } from '@anchor-cctp/core-sdk';
 
-import { parseCommandArgs, type ArgSpec } from '../args.js';
+import { failNotInteger, parseCommandArgs, parseIntegerStrict, type ArgSpec } from '../args.js';
 
 function isValidStrKey(value: string): boolean {
   if (/[\r\n"']/.test(value)) return false;
@@ -36,7 +36,11 @@ export async function runInitCommand(args: string[]): Promise<number> {
   if ('exitCode' in outcome) return outcome.exitCode;
   const f = outcome.parsed.flags;
   const options: InitOptions = {};
-  if (typeof f['--domain'] === 'string') options.domain = Number.parseInt(f['--domain'], 10);
+  if (typeof f['--domain'] === 'string') {
+    const d = parseIntegerStrict(f['--domain']);
+    if (d === undefined) return failNotInteger('--domain', f['--domain']);
+    options.domain = d;
+  }
   if (typeof f['--usdc-issuer'] === 'string') options.usdcIssuer = f['--usdc-issuer'];
   if (typeof f['--forwarder'] === 'string') options.forwarder = f['--forwarder'];
   if (typeof f['--dust-collector'] === 'string') options.dustCollector = f['--dust-collector'];

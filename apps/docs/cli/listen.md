@@ -15,6 +15,8 @@ Replace `GBBD47IF6...` with the full `G...` destination key. The stream stops af
 | `--rate-limit` | Max events shown per second | `5` |
 | `--simulate` | Emit a labeled test lifecycle | `false` |
 
+`--limit`, `--rate-limit` and `--poll-interval` must be positive integers. Run `anchor-cctp listen --help` for usage.
+
 Stdout example, one object per line:
 
 ```json

@@ -4,6 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInitCommand } from '../src/commands/init.js';
 
+describe('init in-process', () => {
+  test('non-integer --domain exits 1 with INVALID_DOMAIN', async () => {
+    const spy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await runInitCommand(['--domain', '6x'])).toBe(1);
+      expect(String(spy.mock.calls[0][0])).toContain('--domain must be an integer, got \\"6x\\".');
+    } finally {
+      spy.mockRestore();
+      err.mockRestore();
+    }
+  });
+});
+
 describe('anchor-cctp init', () => {
   const out = '/tmp/cctp-test-stellar.toml';
 
@@ -42,6 +56,15 @@ describe('anchor-cctp init', () => {
     expect(o.error).toBeDefined();
     expect(o.code).toBe('INVALID_DOMAIN');
     expect(o.remediation).toBeDefined();
+  });
+
+  test('init says --domain must be an integer, echoing the input', async () => {
+    const { stdout, code } = await runCli(['init', '--domain', 'abc', '--output', out]);
+    expect(code).toBe(1);
+    const o = JSON.parse(stdout);
+    expect(o.code).toBe('INVALID_DOMAIN');
+    expect(o.error).toBe('--domain must be an integer, got "abc".');
+    expect(o.remediation).toContain('integer');
   });
 
   test('init rejects invalid dust collector StrKey', async () => {

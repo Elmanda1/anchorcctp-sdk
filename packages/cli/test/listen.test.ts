@@ -107,6 +107,20 @@ describe('anchor-cctp listen', () => {
     expect(o.code).toBe('INVALID_ARGUMENT');
   });
 
+  test.each([
+    ['--limit', '-5'], ['--limit', '0'], ['--limit', '1.5'],
+    ['--poll-interval', '0'], ['--poll-interval', '-1'], ['--rate-limit', '0'], ['--rate-limit', '2.5'],
+  ])('listen rejects %s %s as a non-positive-integer', async (flag, value) => {
+    const { stdout, stderr, code } = await runCli(['listen', validAddress, flag, value, '--simulate']);
+    expect(code).toBe(1);
+    const o = JSON.parse(stdout);
+    expect(o.code).toBe('INVALID_ARGUMENT');
+    expect(o.error).toContain(flag);
+    expect(o.remediation).toContain(flag);
+    expect(o.remediation).toContain('positive integer');
+    expect(stderr).toContain('[ERROR]');
+  });
+
   test('listen rejects non-localhost http horizon-url', async () => {
     const { stdout, code } = await runCli([
       'listen', validAddress, '--horizon-url', 'http://evil.example.com'
@@ -170,12 +184,12 @@ describe('anchor-cctp listen', () => {
     expect(lines.length).toBe(2);
 
     stdoutData = '';
-    // Direct non-simulate live loop with limit 0
+    // Deliberate change (KB-6): --limit 0 is no longer accepted; --limit must be a positive integer.
     const code4 = await runListenCommand([
       '--address', validAddress,
       '--limit', '0'
     ]);
-    expect(code4).toBe(0);
+    expect(code4).toBe(1);
 
     // Direct non-simulate live loop with limit 1
     const code5 = await runListenCommand([

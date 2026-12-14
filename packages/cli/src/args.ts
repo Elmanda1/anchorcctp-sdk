@@ -78,3 +78,34 @@ export function parseCommandArgs(spec: ArgSpec, argv: string[]): ParseOutcome {
 
   return { parsed: { flags, positionals } };
 }
+
+/** Parse a strictly positive safe integer ("5"); returns undefined for 0, negatives, decimals, junk. */
+export function parsePositiveInt(raw: string): number | undefined {
+  if (!/^\d+$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+}
+
+/** Parse a whole integer ("6", "-1"); returns undefined when the text is not purely an integer. */
+export function parseIntegerStrict(raw: string): number | undefined {
+  if (!/^-?\d+$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+/** Emit the shared "must be an integer" INVALID_DOMAIN failure. Returns exit code 1. */
+export function failNotInteger(flag: string, raw: string): number {
+  process.stdout.write(
+    JSON.stringify(
+      {
+        error: `${flag} must be an integer, got "${raw}".`,
+        code: 'INVALID_DOMAIN',
+        remediation: `Pass an integer CCTP domain ID for ${flag} (e.g. 0 for Ethereum, 6 for Base, 27 for Stellar).`,
+      },
+      null,
+      2
+    ) + '\n'
+  );
+  process.stderr.write(`[ERROR] ${flag} must be an integer, got "${raw}"\n`);
+  return 1;
+}

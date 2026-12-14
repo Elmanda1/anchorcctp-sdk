@@ -1,4 +1,4 @@
-import { parseCommandArgs, type ArgSpec } from '../args.js';
+import { failNotInteger, parseCommandArgs, parseIntegerStrict, parsePositiveInt, type ArgSpec } from '../args.js';
 import { AttestationClient, AnchorCCTPError, assertSupportedDomain } from '@anchor-cctp/core-sdk';
 
 const VERIFY_SPEC: ArgSpec = {
@@ -23,15 +23,38 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
     const v = f[k];
     return typeof v === 'string' ? v : undefined;
   };
-  const num = (k: string, dflt: number): number => {
-    const v = str(k);
-    return v !== undefined ? Number.parseInt(v, 10) : dflt;
-  };
   const txHash = str('--tx-hash') ?? outcome.parsed.positionals[0];
-  const sourceDomain = str('--source-domain') !== undefined ? num('--source-domain', 0) : undefined;
   const baseUrl = str('--base-url');
-  const maxRetries = num('--max-retries', 30);
-  const pollIntervalMs = num('--poll-interval', 1000);
+  const rawDomain = str('--source-domain');
+  let sourceDomain: number | undefined;
+  if (rawDomain !== undefined) {
+    sourceDomain = parseIntegerStrict(rawDomain);
+    if (sourceDomain === undefined) return failNotInteger('--source-domain', rawDomain);
+  }
+  const positive = (flag: string, dflt: number): number | undefined => {
+    const raw = str(flag);
+    return raw === undefined ? dflt : parsePositiveInt(raw);
+  };
+  const maxRetries = positive('--max-retries', 30);
+  const pollIntervalMs = positive('--poll-interval', 1000);
+  for (const [flag, value] of [['--max-retries', maxRetries], ['--poll-interval', pollIntervalMs]] as const) {
+    if (value === undefined) {
+      const raw = str(flag) ?? '';
+      process.stdout.write(
+        JSON.stringify(
+          {
+            error: `Invalid ${flag} value: "${raw}". Must be a positive integer.`,
+            code: 'INVALID_OPTION_VALUE',
+            remediation: `Pass a positive integer (1 or more) for ${flag}.`,
+          },
+          null,
+          2
+        ) + '\n'
+      );
+      process.stderr.write(`[ERROR] Invalid ${flag}: ${raw}\n`);
+      return 1;
+    }
+  }
   const testnet = f['--testnet'] === true;
 
   if (!txHash) {

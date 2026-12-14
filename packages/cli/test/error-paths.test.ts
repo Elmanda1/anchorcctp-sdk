@@ -208,6 +208,23 @@ describe('verify validation branches (in-process)', () => {
     expect(parsed.remediation).toContain('sourceDomain');
   });
 
+  test('rejects a non-integer --source-domain, echoing the input', async () => {
+    const code = await runVerifyCommand([VALID_HASH, '--source-domain', 'abc']);
+    expect(code).toBe(1);
+    const parsed = JSON.parse(io.stdout);
+    expect(parsed.code).toBe('INVALID_DOMAIN');
+    expect(parsed.error).toBe('--source-domain must be an integer, got "abc".');
+  });
+
+  test.each(['--max-retries', '--poll-interval'])('rejects a non-positive %s before polling', async (flag) => {
+    const code = await runVerifyCommand([VALID_HASH, flag, '0']);
+    expect(code).toBe(1);
+    const parsed = JSON.parse(io.stdout);
+    expect(parsed.code).toBe('INVALID_OPTION_VALUE');
+    expect(parsed.remediation).toContain('positive integer');
+    expect(io.stderr).toContain(flag);
+  });
+
   test('rejects a non-HTTPS base URL', async () => {
     const code = await runVerifyCommand([VALID_HASH, '--base-url', 'http://evil.example.com']);
     expect(code).toBe(1);

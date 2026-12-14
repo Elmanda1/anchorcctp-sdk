@@ -16,6 +16,8 @@ Replace `GBBD47IF6...` with your full Circle Stellar USDC issuer key starting wi
 | `--dust-collector` | Dust sink account, full `G...` key | none |
 | `--output` | Destination TOML path | `./stellar.toml` |
 
+`--domain` must be an integer. Run `anchor-cctp init --help` for usage.
+
 Stdout example:
 
 ```json

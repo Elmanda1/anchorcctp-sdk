@@ -1,4 +1,4 @@
-import { parseCommandArgs, type ArgSpec } from '../src/args.js';
+import { parseCommandArgs, parsePositiveInt, parseIntegerStrict, type ArgSpec } from '../src/args.js';
 
 const SPEC: ArgSpec = { command: 'demo', positionals: ['thing'], flags: { '--name': 'value', '--on': 'boolean' } };
 
@@ -78,5 +78,23 @@ describe('parseCommandArgs', () => {
     const spec: ArgSpec = { command: 'demo', positionals: ['thing'], requiredPositionals: ['thing'], flags: {} };
     parseCommandArgs(spec, ['--help']);
     expect(err).toContain('demo <thing>');
+  });
+});
+
+describe('parsePositiveInt', () => {
+  test.each([['1', 1], ['30', 30], ['007', 7]])('accepts %s', (raw, n) => {
+    expect(parsePositiveInt(raw)).toBe(n);
+  });
+  test.each(['0', '-5', '1.5', 'abc', '', ' ', '1e3', '5x', '+3', '99999999999999999999'])('rejects %j', (raw) => {
+    expect(parsePositiveInt(raw)).toBeUndefined();
+  });
+});
+
+describe('parseIntegerStrict', () => {
+  test.each([['6', 6], ['0', 0], ['-1', -1]])('accepts %s', (raw, n) => {
+    expect(parseIntegerStrict(raw)).toBe(n);
+  });
+  test.each(['abc', '1.5', '', '6abc', '0x1'])('rejects %j', (raw) => {
+    expect(parseIntegerStrict(raw)).toBeUndefined();
   });
 });
