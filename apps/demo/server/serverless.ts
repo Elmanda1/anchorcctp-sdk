@@ -112,19 +112,27 @@ export function requestIp(request: Request): string {
   return trustedClientIp(Object.fromEntries(request.headers));
 }
 
+/** A body that is not parseable JSON: 400 INVALID_JSON, the same answer as the local server. */
+export const INVALID_JSON: { status: number; body: unknown } = {
+  status: 400,
+  body: { error: { code: 'INVALID_JSON', remediation: 'Request body must be valid JSON.' } },
+};
+
 /**
- * Parsed JSON body, or `{}` when the body is absent/malformed/not an object — the
- * handler then answers 400 INVALID_PARAMS, so field validation stays in one place.
+ * Parsed JSON body: `null` when the body is absent or not parseable JSON (the caller
+ * answers {@link INVALID_JSON}); `{}` when it is valid JSON but not an object, so the
+ * handler answers 400 INVALID_PARAMS and field validation stays in one place.
  */
-export async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
+export async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+  let body: unknown;
   try {
-    const body: unknown = await request.json();
-    return body !== null && typeof body === 'object' && !Array.isArray(body)
-      ? (body as Record<string, unknown>)
-      : {};
+    body = await request.json();
   } catch {
-    return {};
+    return null;
   }
+  return body !== null && typeof body === 'object' && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : {};
 }
 
 /** A request's query string as the flat input the handlers take. */

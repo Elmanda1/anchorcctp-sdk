@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateEventParams, publicConfigBundle, SimTimeline, postInitiate, fileStoreAt, collectSse, createSseHandler, parseAmountBase6, collectSseReal, gateRealStream, createIntentStore, createRealGate, RateLimitBuckets, readBodyCapped } from './events.js';
+import { validateEventParams, publicConfigBundle, SimTimeline, postInitiate, fileStoreAt, collectSse, createSseHandler, parseAmountBase6, collectSseReal, gateRealStream, createIntentStore, createRealGate, RateLimitBuckets, readBodyCapped, ParamError, classifyReceiveError } from './events.js';
 import { DEFAULT_FAST_WINDOW_MS } from './kv.js';
 const tmpPath = () => join(mkdtempSync(join(tmpdir(), 'replay-')), 'replay.json');
 
@@ -311,5 +311,35 @@ describe('readBodyCapped', () => {
     const exact = 'y'.repeat(4096);
     const r = await readBodyCapped(mockReq([exact]), res);
     expect(r).toEqual({ body: exact });
+  });
+});
+
+describe('ParamError / classifyReceiveError', () => {
+  const HASH = '0x' + 'ab'.repeat(32);
+  const base = { address: G, burnTxHash: HASH, sourceDomain: '0', amount: '1.00' };
+
+  it('validators throw ParamError with the unchanged "400 ..." message', () => {
+    const cases: Array<[() => unknown, string]> = [
+      [() => validateEventParams({ ...base, address: '' }), '400 address is required'],
+      [() => validateEventParams({ ...base, sourceDomain: 'abc' }), '400 sourceDomain must be a numeric integer'],
+      [() => validateEventParams({ ...base, address: [G, G] } as never), '400 address, burnTxHash, sourceDomain must not be arrays'],
+      [() => parseAmountBase6('0'), '400 Amount must be > 0'],
+      [() => parseAmountBase6('abc'), '400 Amount must be positive USDC with ≤6 decimals precision'],
+    ];
+    for (const [fn, message] of cases) {
+      let thrown: unknown;
+      try { fn(); } catch (e) { thrown = e; }
+      expect(thrown).toBeInstanceOf(ParamError);
+      expect((thrown as Error).message).toBe(message);
+    }
+  });
+
+  it('classifies a validator failure as INVALID_PARAMS', () => {
+    expect(classifyReceiveError(new ParamError('400 address is required'))).toBe('INVALID_PARAMS');
+  });
+
+  it('classifies a receive failure that merely mentions 400 as RECEIVE_FAILED', () => {
+    expect(classifyReceiveError(new Error('Iris returned HTTP 400 for attestation request'))).toBe('RECEIVE_FAILED');
+    expect(classifyReceiveError('400 plain string')).toBe('RECEIVE_FAILED');
   });
 });

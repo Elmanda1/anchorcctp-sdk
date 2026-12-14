@@ -27,7 +27,7 @@ import type {
   SorobanTransport,
   TransferFee,
 } from '@anchor-cctp/core-sdk';
-import { parseAmountBase6, preNormalizeHash, validateEventParams } from './events.js';
+import { ParamError, parseAmountBase6, preNormalizeHash, validateEventParams } from './events.js';
 import type {
   BucketStore,
   FeeCache,
@@ -239,12 +239,12 @@ function validateStatusParams(input: ApiInput): StatusParams {
   const hashRaw = typeof input.burnTxHash === 'string' ? input.burnTxHash.trim() : '';
   const amountRaw = typeof input.amount === 'string' ? input.amount.trim() : '';
 
-  if (!address) throw new Error('400 address is required');
-  if (!hashRaw) throw new Error('400 burnTxHash is required');
-  if (!amountRaw) throw new Error('400 amount is required');
+  if (!address) throw new ParamError('400 address is required');
+  if (!hashRaw) throw new ParamError('400 burnTxHash is required');
+  if (!amountRaw) throw new ParamError('400 amount is required');
   // Spec §4: the receive contract takes a `G…` account or a `C…` contract recipient.
   if (!StrKey.isValidEd25519PublicKey(address) && !StrKey.isValidContract(address)) {
-    throw new Error('400 address must be a valid G... account or C... contract StrKey');
+    throw new ParamError('400 address must be a valid G... account or C... contract StrKey');
   }
 
   return {

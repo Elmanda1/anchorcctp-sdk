@@ -1629,6 +1629,29 @@ describe('vercel entrypoints', () => {
     expect(await res.json()).toMatchObject({ error: { code: 'INVALID_PARAMS' } });
   });
 
+  it.each([
+    ['initiate', 'not json'],
+    ['initiate', ''],
+    ['settle', 'not json'],
+    ['settle', '{"a":'],
+  ] as const)('%s: an unparseable body (%j) is 400 INVALID_JSON with the deployment headers', async (route, raw) => {
+    const make = route === 'initiate' ? createInitiateRoute : createSettleRoute;
+    const res = await make(fakeDeps(), HEADERS)(
+      new Request(`https://demo.anchorcctp.com/api/receive/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:5173', 'x-real-ip': '9.9.9.9' },
+        body: raw,
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: 'INVALID_JSON', remediation: 'Request body must be valid JSON.' },
+    });
+    expect(res.headers.get('content-security-policy')).toBe(HEADERS['Content-Security-Policy']);
+    expect(res.headers.get('cache-control')).toBe(NO_STORE);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
   it('settle: POST body reaches the handler and the receipt passes through', async () => {
     const settleInput = (extra: Record<string, unknown> = {}) => ({
       burnTxHash: HASH,

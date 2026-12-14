@@ -91,6 +91,16 @@ describe('demo server HTTP: POST body handling', () => {
     await expectInvalidJson(await post('initiate', 'not json'))
   })
 
+  it('POST non-JSON body to the legacy /api/receive:initiate gets a 400 INVALID_JSON', async () => {
+    const res = await fetch(`${base}/api/receive:initiate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://localhost:5173' },
+      body: 'not json',
+      signal: AbortSignal.timeout(3000),
+    })
+    await expectInvalidJson(res)
+  })
+
   it('POST empty body gets a 400 INVALID_JSON', async () => {
     await expectInvalidJson(await post('settle', ''))
   })

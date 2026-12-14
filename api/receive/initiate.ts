@@ -5,6 +5,7 @@
 import { handleInitiate } from '../../apps/demo/server/handlers.js';
 import type { HandlerDeps } from '../../apps/demo/server/handlers.js';
 import {
+  INVALID_JSON,
   methodNotAllowed,
   readJsonObject,
   requestIp,
@@ -19,6 +20,7 @@ export function createHandler(deps: HandlerDeps, headers: SecurityHeaders) {
   return async function fetchInitiate(request: Request): Promise<Response> {
     return respondWith(async () => {
       const body = await readJsonObject(request);
+      if (body === null) return INVALID_JSON;
       const origin = request.headers.get('origin');
       return handleInitiate(
         { ...body, ...(origin === null ? {} : { origin }), ip: requestIp(request) },

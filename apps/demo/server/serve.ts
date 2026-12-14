@@ -5,7 +5,7 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { FileReplayStore, createAnchorCCTPFromEnv } from '@anchor-cctp/core-sdk';
 import type { AnchorCCTP, ReceiveParams, ReceiveResult } from '@anchor-cctp/core-sdk';
-import { validateEventParams, publicConfigBundle, SimTimeline, postInitiate, gateRealStream, createIntentStore, createRealGate, RateLimitBuckets, collectSseReal, readBodyCapped } from './events.js';
+import { validateEventParams, publicConfigBundle, SimTimeline, postInitiate, gateRealStream, createIntentStore, createRealGate, RateLimitBuckets, collectSseReal, readBodyCapped, ParamError, classifyReceiveError } from './events.js';
 import {
   buildCsp,
   handleFees,
@@ -254,10 +254,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   // ─── POST /api/receive:initiate (legacy local route) ─────────────
   if (method === 'POST' && url.startsWith('/api/receive:initiate')) {
     setApiHeaders(res);
-    const bodyResult = await readBodyCapped(req, res);
-    if ('error' in bodyResult) return;
-    let parsed: unknown;
-    try { parsed = JSON.parse(bodyResult.body); } catch { parsed = undefined; }
+    const parsed = await readJsonBody(req, res);
+    if (parsed === undefined) return;
     const postResult = await postInitiate({
       headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, v])),
       body: parsed,
@@ -280,7 +278,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       validated = validateEventParams(q);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'bad request';
-      const code = msg.includes('400') ? 'INVALID_PARAMS' : 'UNKNOWN';
+      const code = e instanceof ParamError ? 'INVALID_PARAMS' : 'UNKNOWN';
       return sseError(res, 400, code, msg.replace(/^400\s*/, ''));
     }
 
@@ -323,8 +321,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
         res.write(`data: ${JSON.stringify(event)}\n\n`);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const code = msg.includes('400') ? 'INVALID_PARAMS' : 'RECEIVE_FAILED';
+      const code = classifyReceiveError(err);
       res.write(`data: ${JSON.stringify({ type: 'error', code, remediation: 'Receive failed. Retry later.' })}\n\n`);
     } finally {
       cleanup();

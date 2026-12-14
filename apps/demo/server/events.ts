@@ -200,6 +200,23 @@ export function SimTimeline(_burnTxHash: string, _sourceDomain: number): SseEven
   return events;
 }
 
+/**
+ * A request-validation failure (bad/missing client input). Its message keeps the
+ * historical `'400 <remediation>'` shape; callers classify with `instanceof`, never
+ * by sniffing "400" in a message (an upstream "HTTP 400" must not read as bad input).
+ */
+export class ParamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ParamError';
+  }
+}
+
+/** SSE error code for a failure raised while running a receive: bad input vs. upstream/runtime. */
+export function classifyReceiveError(err: unknown): 'INVALID_PARAMS' | 'RECEIVE_FAILED' {
+  return err instanceof ParamError ? 'INVALID_PARAMS' : 'RECEIVE_FAILED';
+}
+
 // ─── Amount Parsing ──────────────────────────────────────────────────────────
 
 const MAX_CCTP = 2n ** 64n - 1n;
@@ -209,11 +226,11 @@ const MAX_CCTP = 2n ** 64n - 1n;
  */
 export function parseAmountBase6(s: string): bigint {
   const t = s.trim();
-  if (!/^\d+(\.\d{1,6})?$/.test(t)) throw new Error('400 Amount must be positive USDC with ≤6 decimals precision');
+  if (!/^\d+(\.\d{1,6})?$/.test(t)) throw new ParamError('400 Amount must be positive USDC with ≤6 decimals precision');
   const [w, f = ''] = t.split('.');
   const v = BigInt(w) * 1_000_000n + BigInt((f + '000000').slice(0, 6));
-  if (v <= 0n) throw new Error('400 Amount must be > 0');
-  if (v > MAX_CCTP) throw new Error('400 Amount overflow: too large');
+  if (v <= 0n) throw new ParamError('400 Amount must be > 0');
+  if (v > MAX_CCTP) throw new ParamError('400 Amount overflow: too large');
   return v;
 }
 
@@ -244,7 +261,7 @@ export function validateEventParams(
 ): ValidatedParams {
   // reject array values (query string ambiguity)
   if (Array.isArray(q.address) || Array.isArray(q.burnTxHash) || Array.isArray(q.sourceDomain) || Array.isArray(q.amount)) {
-    throw new Error('400 address, burnTxHash, sourceDomain must not be arrays');
+    throw new ParamError('400 address, burnTxHash, sourceDomain must not be arrays');
   }
 
   const address = typeof q.address === 'string' ? q.address.trim() : '';
@@ -253,16 +270,16 @@ export function validateEventParams(
     : typeof q.sourceDomain === 'number' ? String(q.sourceDomain) : '';
   const amountRaw = typeof q.amount === 'string' ? q.amount.trim() : '';
 
-  if (!address) throw new Error('400 address is required');
-  if (!burnTxHashRaw) throw new Error('400 burnTxHash is required');
-  if (!sourceDomainRaw) throw new Error('400 sourceDomain is required');
-  if (!amountRaw) throw new Error('400 amount is required');
+  if (!address) throw new ParamError('400 address is required');
+  if (!burnTxHashRaw) throw new ParamError('400 burnTxHash is required');
+  if (!sourceDomainRaw) throw new ParamError('400 sourceDomain is required');
+  if (!amountRaw) throw new ParamError('400 amount is required');
 
   const addressOk =
     StrKey.isValidEd25519PublicKey(address) ||
     (opts.allowContractAddress === true && StrKey.isValidContract(address));
   if (!addressOk) {
-    throw new Error(
+    throw new ParamError(
       opts.allowContractAddress === true
         ? '400 address must be a valid G... account or C... contract StrKey'
         : '400 address must be a valid G... StrKey',
@@ -271,7 +288,7 @@ export function validateEventParams(
 
   const sourceDomain = Number(sourceDomainRaw);
   if (!Number.isInteger(sourceDomain)) {
-    throw new Error('400 sourceDomain must be a numeric integer');
+    throw new ParamError('400 sourceDomain must be a numeric integer');
   }
 
   assertSupportedDomain(sourceDomain);
