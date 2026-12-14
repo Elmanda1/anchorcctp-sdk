@@ -184,6 +184,24 @@ describe('collectSseReal', () => {
     await expect(collectSseReal({ address: G, burnTxHash: '0x' + 'AB'.repeat(32), sourceDomain: 0, amount: 1n }, deps)).rejects.toThrow(/iris timeout/);
     expect(calls).toBe(2);
   });
+  it('KB-1 a failed collect leaves no unhandled rejection', async () => {
+    const spy = vi.fn();
+    process.on('unhandledRejection', spy);
+    try {
+      const deps = {
+        store: { isProcessed: async () => false },
+        clientFactory: () => ({
+          receive: async () => { throw new Error('iris timeout'); },
+        }),
+      } as never;
+      await expect(collectSseReal({ address: G, burnTxHash: '0x' + 'ee'.repeat(32), sourceDomain: 0, amount: 1n }, deps)).rejects.toThrow(/iris timeout/);
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', spy);
+    }
+  });
   it('does NOT share flight across different addresses', async () => {
     let calls = 0;
     const deps = {

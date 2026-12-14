@@ -184,7 +184,10 @@ function sendHandlerResult(res: ServerResponse, result: HandlerResult): void {
   jsonRes(res, result.status, result.body);
 }
 
-/** Reads a capped JSON body; returns `undefined` when the cap was hit (already answered). */
+/**
+ * Reads a capped JSON body. Returns `undefined` only when a response was already written
+ * (413 from the cap, 400 INVALID_JSON on a parse failure); `JSON.parse` never yields `undefined`.
+ */
 async function readJsonBody(req: IncomingMessage, res: ServerResponse): Promise<unknown | undefined> {
   // Headers first: a 413 from the cap is a response too (F5).
   setApiHeaders(res);
@@ -193,6 +196,9 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse): Promise<
   try {
     return JSON.parse(bodyResult.body);
   } catch {
+    jsonRes(res, 400, {
+      error: { code: 'INVALID_JSON', remediation: 'Request body must be valid JSON.' },
+    });
     return undefined;
   }
 }

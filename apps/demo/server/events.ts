@@ -457,8 +457,11 @@ export async function collectSseReal(
   const promise = _doCollectReal(params, deps);
   _realFlightMap.set(flightKey, promise);
 
-  // Evict on settle (success or failure) so next call re-polls
-  promise.finally(() => _realFlightMap.delete(flightKey));
+  // Evict on settle (success or failure) so next call re-polls. `then(evict, evict)`
+  // handles both outcomes without deriving a promise that re-rejects unhandled;
+  // the caller still receives the original `promise` and its rejection.
+  const evict = (): void => { _realFlightMap.delete(flightKey); };
+  promise.then(evict, evict);
 
   return promise;
 }

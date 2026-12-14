@@ -1,5 +1,5 @@
-// Expected-failure tests pinning known bugs. See docs/KNOWN-BUGS.md.
-// `it.fails` passes while the bug exists; once fixed, convert to a plain `it`.
+// HTTP tests against the real demo server: esbuild-bundles server/serve.ts, spawns it in
+// SIM_MODE on a free port, and drives it with fetch (request-body handling, error shapes).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildSync } from 'esbuild'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -22,13 +22,13 @@ function freePort(): Promise<number> {
   })
 }
 
-describe('known bugs: demo server (expected failures)', () => {
+describe('demo server HTTP: POST body handling', () => {
   let child: ChildProcess | undefined
   let tmp = ''
   let base = ''
 
   beforeAll(async () => {
-    tmp = mkdtempSync(join(tmpdir(), 'anchorcctp-kb5-'))
+    tmp = mkdtempSync(join(tmpdir(), 'anchorcctp-http-'))
     const outfile = join(tmp, 'serve.cjs')
     buildSync({
       entryPoints: [join(demoRoot, 'server/serve.ts')],
@@ -68,13 +68,44 @@ describe('known bugs: demo server (expected failures)', () => {
     if (tmp) rmSync(tmp, { recursive: true, force: true })
   })
 
-  it.fails('KB-5 POST non-JSON body to /api/receive/settle gets a 400', async () => {
-    const res = await fetch(`${base}/api/receive/settle`, {
+  const post = (route: string, body: string) =>
+    fetch(`${base}/api/receive/${route}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'http://localhost:5173' },
-      body: 'not json',
+      body,
       signal: AbortSignal.timeout(3000),
     })
+
+  async function expectInvalidJson(res: Response) {
     expect(res.status).toBe(400)
+    const body = (await res.json()) as { error: { code: string; remediation: string } }
+    expect(body.error.code).toBe('INVALID_JSON')
+    expect(body.error.remediation).toMatch(/valid JSON/)
+  }
+
+  it('POST non-JSON body to /api/receive/settle gets a 400', async () => {
+    await expectInvalidJson(await post('settle', 'not json'))
+  })
+
+  it('POST non-JSON body to /api/receive/initiate gets a 400', async () => {
+    await expectInvalidJson(await post('initiate', 'not json'))
+  })
+
+  it('POST empty body gets a 400 INVALID_JSON', async () => {
+    await expectInvalidJson(await post('settle', ''))
+  })
+
+  it('POST body over the 4096-byte cap still gets 413 PAYLOAD_TOO_LARGE', async () => {
+    const res = await post('settle', JSON.stringify({ pad: 'x'.repeat(5000) }))
+    expect(res.status).toBe(413)
+    const body = (await res.json()) as { error: { code: string } }
+    expect(body.error.code).toBe('PAYLOAD_TOO_LARGE')
+  })
+
+  it('POST valid JSON {} to /api/receive/settle still gets a JSON response', async () => {
+    const res = await post('settle', '{}')
+    expect(res.status).toBeGreaterThan(0)
+    expect(res.status).not.toBe(0)
+    await expect(res.json()).resolves.toBeTypeOf('object')
   })
 })
