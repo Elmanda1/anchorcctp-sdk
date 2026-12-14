@@ -77,37 +77,6 @@
       "count": 3
     }
   },
-  "packages/core/src/attestation/fees.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 2
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 3
-    }
-  },
-  "packages/core/src/attestation/index.ts": {
-    "@typescript-eslint/array-type": {
-      "count": 1
-    },
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 1
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 7
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 8
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 3
-    }
-  },
   "packages/core/src/cctp-message.ts": {
     "@typescript-eslint/restrict-template-expressions": {
       "count": 2
@@ -119,11 +88,6 @@
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 2
-    }
-  },
-  "packages/core/src/decimals/index.ts": {
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 4
     }
   },
   "packages/core/src/domains/index.ts": {
@@ -155,53 +119,12 @@
       "count": 2
     }
   },
-  "packages/core/src/evm/burn.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
-    },
-    "@typescript-eslint/non-nullable-type-assertion-style": {
-      "count": 2
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 16
-    }
-  },
-  "packages/core/src/forwarder/index.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    }
-  },
   "packages/core/src/logger/index.ts": {
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 4
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
-    }
-  },
-  "packages/core/src/receive.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/non-nullable-type-assertion-style": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 5
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 10
-    }
-  },
-  "packages/core/src/replay/index.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 2
     }
   },
   "packages/core/src/testnet-config.ts": {
@@ -247,17 +170,6 @@
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
-    }
-  },
-  "packages/core/src/trustline/index.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 2
     }
   },
   "packages/core/test/attestation.test.ts": {

@@ -31,10 +31,18 @@ export const MAINNET_USDC_BY_CHAIN_ID: Readonly<Record<number, `0x${string}`>> =
 /** F1-mainnet: mirror of TESTNET_CHAIN_IDS — testnet ids never admitted here. */
 export const MAINNET_CHAIN_IDS = new Set(Object.keys(MAINNET_USDC_BY_CHAIN_ID).map(Number));
 
+/**
+ * Table lookup typed honestly: `Record<number, T>` claims every key exists, but
+ * callers pass arbitrary chain ids / domains, so a miss yields `undefined`.
+ */
+function lookup<T>(table: Readonly<Record<number, T>>, key: number): T | undefined {
+  return table[key];
+}
+
 /** Native mainnet USDC for a chainId, or typed throw naming the chain. */
 export function usdcForChain(chainId: number): `0x${string}` {
-  const usdc = MAINNET_USDC_BY_CHAIN_ID[chainId];
-  if (!usdc) throw new BurnError('INVALID_BURN_AMOUNT', `no known mainnet USDC for chainId=${chainId} — pass burnToken explicitly.`);
+  const usdc = lookup(MAINNET_USDC_BY_CHAIN_ID, chainId);
+  if (!usdc) throw new BurnError('INVALID_BURN_AMOUNT', `no known mainnet USDC for chainId=${String(chainId)} — pass burnToken explicitly.`);
   return usdc;
 }
 
@@ -42,7 +50,7 @@ export function usdcForChain(chainId: number): `0x${string}` {
 export function messengerForChain(chainId: number, network: 'testnet' | 'mainnet'): `0x${string}` {
   if (network === 'mainnet') {
     if (!MAINNET_CHAIN_IDS.has(chainId)) {
-      throw new BurnError('EVM_CHAIN_PIN', `chainId=${chainId} refused (not in mainnet allowlist).`);
+      throw new BurnError('EVM_CHAIN_PIN', `chainId=${String(chainId)} refused (not in mainnet allowlist).`);
     }
     return EVM_MAINNET_MESSENGER;
   }
@@ -113,21 +121,25 @@ export interface PlanBurnParams {
 /** Pure: every EVM arg for a Stellar-bound burn. No network, no keys. */
 export function planBurn(params: PlanBurnParams): BurnPlan {
   if (typeof params.amount !== 'bigint' || params.amount <= 0n) {
-    throw new BurnError('INVALID_BURN_AMOUNT', `Amount must be > 0n, received ${params.amount}.`);
+    throw new BurnError('INVALID_BURN_AMOUNT', `Amount must be > 0n, received ${String(params.amount)}.`);
   }
   if (params.amount > MAX_CCTP_AMOUNT) {
-    throw new BurnError('INVALID_BURN_AMOUNT', `Amount ${params.amount} exceeds MAX_CCTP_AMOUNT (${MAX_CCTP_AMOUNT}).`);
+    throw new BurnError('INVALID_BURN_AMOUNT', `Amount ${String(params.amount)} exceeds MAX_CCTP_AMOUNT (${String(MAX_CCTP_AMOUNT)}).`);
   }
   const network = params.network ?? 'testnet';
   if (network === 'mainnet' && params.chainId === undefined
     && (params.burnToken === undefined || params.messenger === undefined)) {
     throw new BurnError('INVALID_BURN_AMOUNT', 'chainId is required on mainnet unless both burnToken and messenger are explicit.');
   }
+  // Unreachable on mainnet: the guard above guarantees chainId whenever burnToken/messenger is omitted.
+  const requireChainId = (): number => {
+    throw new BurnError('INVALID_BURN_AMOUNT', 'chainId is required on mainnet unless both burnToken and messenger are explicit.');
+  };
   const burnToken = params.burnToken
-    ?? (network === 'mainnet' ? usdcForChain(params.chainId as number) : BASE_SEPOLIA_USDC);
+    ?? (network === 'mainnet' ? usdcForChain(params.chainId ?? requireChainId()) : BASE_SEPOLIA_USDC);
   const messenger = params.messenger
     ?? (network === 'mainnet'
-      ? messengerForChain(params.chainId as number, 'mainnet')
+      ? messengerForChain(params.chainId ?? requireChainId(), 'mainnet')
       : EVM_TESTNET_MESSENGER);
   if (!ADDRESS_RE.test(burnToken) || /^0x0+$/.test(burnToken)) throw new BurnError('INVALID_BURN_AMOUNT', `Invalid burnToken: ${burnToken}`);
   if (!ADDRESS_RE.test(messenger) || /^0x0+$/.test(messenger)) throw new BurnError('INVALID_BURN_AMOUNT', `Invalid messenger: ${messenger}`);
@@ -139,9 +151,10 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
   }
   const maxFee = params.maxFee;
   if (maxFee >= params.amount) {
-    throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${maxFee} >= ${params.amount}`);
+    throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${String(maxFee)} >= ${String(params.amount)}`);
   }
-  const mode = resolveTransferMode(params.sourceChainDomain ?? 6, params.transferMode);
+  // Typed as string: transferMode is caller input and JS callers can pass anything.
+  const mode: string = resolveTransferMode(params.sourceChainDomain ?? 6, params.transferMode);
   if (mode !== 'fast' && mode !== 'standard') {
     throw new BurnError('INVALID_BURN_AMOUNT', `transferMode must be 'fast'|'standard', got ${mode}`);
   }
@@ -169,7 +182,7 @@ export function resolveTransferMode(
   requested?: 'fast' | 'standard'
 ): 'fast' | 'standard' {
   if (requested) return requested;
-  const meta = CCTP_DOMAINS[sourceDomain];
+  const meta = lookup(CCTP_DOMAINS, sourceDomain);
   return meta?.instantFinality ? 'standard' : 'fast';
 }
 
@@ -186,18 +199,18 @@ export function resolveMaxFee(
   opts: { bufferBps?: number } = {}
 ): bigint {
   if (!Number.isFinite(minimumFeeBps) || minimumFeeBps < 0) {
-    throw new BurnError('INVALID_BURN_AMOUNT', `minimumFeeBps must be a non-negative number, got ${minimumFeeBps}`);
+    throw new BurnError('INVALID_BURN_AMOUNT', `minimumFeeBps must be a non-negative number, got ${String(minimumFeeBps)}`);
   }
   const bufferBps = opts.bufferBps ?? 1; // cctp-go: feeWithBuffer := feeBps + 1
   if (!Number.isFinite(bufferBps) || bufferBps < 0) {
-    throw new BurnError('INVALID_BURN_AMOUNT', `bufferBps must be a non-negative number, got ${bufferBps}`);
+    throw new BurnError('INVALID_BURN_AMOUNT', `bufferBps must be a non-negative number, got ${String(bufferBps)}`);
   }
   if (minimumFeeBps === 0) return 0n;
   // Exact integer path: tenths of a bp keeps `1.3` exact (amount * bps / 10000, ceiling).
   const scaled = BigInt(Math.round((minimumFeeBps + bufferBps) * 10));
   if (scaled === 0n) return 0n;
   const result = (amount * scaled + 100_000n - 1n) / 100_000n;
-  if (result >= amount) throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${result} >= ${amount}`);
+  if (result >= amount) throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${String(result)} >= ${String(amount)}`);
   return result === 0n ? 1n : result;
 }
 
@@ -237,7 +250,7 @@ export async function executeBurn(params: ExecuteBurnParams): Promise<{ burnTxHa
   const chainId = await publicClient.getChainId();
   const allowlist = network === 'mainnet' ? MAINNET_CHAIN_IDS : TESTNET_CHAIN_IDS;
   if (chainId !== expectedChainId || !allowlist.has(chainId)) {
-    throw new BurnError('EVM_CHAIN_PIN', `chainId=${chainId} refused (expected ${expectedChainId}, ${network} allowlist only).`);
+    throw new BurnError('EVM_CHAIN_PIN', `chainId=${String(chainId)} refused (expected ${String(expectedChainId)}, ${network} allowlist only).`);
   }
   if ((await publicClient.getBalance({ address: account })) === 0n) {
     throw new BurnError('INSUFFICIENT_GAS', 'EVM account has zero native balance.');
@@ -246,7 +259,7 @@ export async function executeBurn(params: ExecuteBurnParams): Promise<{ burnTxHa
     address: plan.burnToken, abi: ERC20_ABI, functionName: 'balanceOf', args: [account],
   })) as bigint;
   if (balance < plan.amount) {
-    throw new BurnError('INSUFFICIENT_USDC', `balance=${balance} < amount=${plan.amount}.`);
+    throw new BurnError('INSUFFICIENT_USDC', `balance=${String(balance)} < amount=${String(plan.amount)}.`);
   }
   const allowance = (await publicClient.readContract({
     address: plan.burnToken, abi: ERC20_ABI, functionName: 'allowance', args: [account, plan.messenger],

@@ -62,7 +62,7 @@ export async function ensureTrustline(
   }
 
   // C8: spendCapXlm required, finite, >= 0 when allowCreation true
-  if (params.spendCapXlm === undefined || !Number.isFinite(params.spendCapXlm) || (params.spendCapXlm as number) < 0) {
+  if (params.spendCapXlm === undefined || !Number.isFinite(params.spendCapXlm) || params.spendCapXlm < 0) {
     throw new TrustlineCreationError(
       params.destination,
       'spendCapXlm is required, must be finite, and >= 0 when allowCreation is true.'
@@ -71,10 +71,10 @@ export async function ensureTrustline(
 
   // O9: clamp requiredReserve to min 0.5
   const requiredReserve = Math.max(params.requiredReserveXlm ?? 0.5, 0.5);
-  if (requiredReserve > (params.spendCapXlm as number)) {
+  if (requiredReserve > params.spendCapXlm) {
     throw new TrustlineCreationError(
       params.destination,
-      `Required reserve of ${requiredReserve} XLM exceeds configured spendCapXlm of ${params.spendCapXlm} XLM.`
+      `Required reserve of ${String(requiredReserve)} XLM exceeds configured spendCapXlm of ${String(params.spendCapXlm)} XLM.`
     );
   }
 
@@ -97,7 +97,10 @@ export async function ensureTrustline(
     const xdr = buildChangeTrustXdr(
       params.destination,
       params.usdcIssuer,
-      params.networkPassphrase || Networks.TESTNET
+      // Empty passphrase falls back to testnet, as the old `||` did.
+      params.networkPassphrase === undefined || params.networkPassphrase === ''
+        ? Networks.TESTNET
+        : params.networkPassphrase
     );
     await params.createTrustline(xdr);
     return { created: true };

@@ -52,6 +52,35 @@ function isLogger(obj: unknown): obj is Logger {
   return typeof obj === 'object' && obj !== null && 'info' in obj;
 }
 
+interface RawMessage {
+  message?: string;
+  attestation?: string;
+  status?: string;
+  delayReason?: string | null;
+  decodedMessage?: {
+    destinationDomain?: number | string;
+    finalityThresholdExecuted?: number | string | null;
+    delayReason?: string | null;
+  };
+}
+
+type CompleteMessage = RawMessage & { message: string; attestation: string };
+
+/** A row is usable only when it is `complete` with a non-empty message and a non-PENDING attestation. */
+function isCompleteMessage(m: RawMessage | null | undefined): m is CompleteMessage {
+  return !!m?.message && !!m.attestation && m.attestation !== 'PENDING' && m.status === 'complete';
+}
+
+/** Maps '' and undefined to undefined (empty string means "unset"). */
+function nonEmpty(value: string | undefined): string | undefined {
+  return value === undefined || value === '' ? undefined : value;
+}
+
+/** Reads `retry-after` tolerantly: test doubles and odd runtimes may omit `headers` or `get`. */
+function retryAfterHeader(res: { headers?: { get?: Headers['get'] } }): string | null | undefined {
+  return res.headers?.get?.('retry-after');
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(new Error('Aborted'));
@@ -84,10 +113,12 @@ export class AttestationClient {
   private readonly logger: Logger;
 
   constructor(options: AttestationClientOptions = {}) {
+    // Empty strings count as "unset" at every step (kept the original `||` semantics).
+    const env: NodeJS.ProcessEnv | undefined = typeof process !== 'undefined' ? process.env : undefined;
     const explicit =
-      options.baseUrl ||
-      (options.network ? resolveAttestationBaseUrl(options.network) : undefined) ||
-      (typeof process !== 'undefined' ? process.env?.CIRCLE_ATTESTATION_BASE_URL : undefined);
+      nonEmpty(options.baseUrl) ??
+      nonEmpty(options.network ? resolveAttestationBaseUrl(options.network) : undefined) ??
+      nonEmpty(env?.CIRCLE_ATTESTATION_BASE_URL);
     if (!explicit) {
       throw new InvalidConfigError(
         'attestationBaseUrl is required (or CIRCLE_ATTESTATION_BASE_URL). There is no cross-network default: ' +
@@ -96,7 +127,8 @@ export class AttestationClient {
     }
     this.baseUrl = explicit;
 
-    this.fetchImpl = options.fetchImpl || (typeof fetch !== 'undefined' ? fetch : (null as unknown as typeof fetch));
+    // A function is never falsy, so `??` is equivalent to the old `||` here.
+    this.fetchImpl = options.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : (null as unknown as typeof fetch));
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.maxIntervalMs = options.maxIntervalMs ?? 15000;
     this.maxRetries = options.maxRetries ?? 200;
@@ -108,7 +140,9 @@ export class AttestationClient {
       this.logger = options.logger;
     } else if (typeof options.logger === 'function') {
       const sink = options.logger;
-      this.logger = createLogger('attestation', (msg) => sink(msg));
+      this.logger = createLogger('attestation', (msg) => {
+        sink(msg);
+      });
     } else {
       this.logger = createLogger('attestation');
     }
@@ -175,9 +209,10 @@ export class AttestationClient {
           };
 
           if (data.status === 'complete') {
-            const attestation = data.attestation || data.signature || '';
-            const message = data.message || '';
-            const signature = data.signature || data.attestation || '';
+            // Empty strings are treated as missing, exactly as the old `||` chain did.
+            const attestation = nonEmpty(data.attestation) ?? nonEmpty(data.signature) ?? '';
+            const message = nonEmpty(data.message) ?? '';
+            const signature = nonEmpty(data.signature) ?? nonEmpty(data.attestation) ?? '';
 
             this.logger.info('Attestation complete', {
               burnTxHash,
@@ -200,7 +235,7 @@ export class AttestationClient {
         } else {
           consecutive404 = 0;
           if (this.classify(res) === 'terminal') {
-            const header = res.headers?.get?.('retry-after');
+            const header = retryAfterHeader(res);
             throw new AttestationRequestError(res.status, header ? Number(header) * 1000 : undefined);
           }
         }
@@ -246,7 +281,7 @@ export class AttestationClient {
   ): Promise<AttestationResult> {
     const startTime = Date.now();
     const base = this.baseUrl.replace(/\/+$/, '');
-    const url = `${base}/v2/messages/${sourceDomain}?transactionHash=${encodeURIComponent(txHash)}`;
+    const url = `${base}/v2/messages/${String(sourceDomain)}?transactionHash=${encodeURIComponent(txHash)}`;
 
     let consecutive404 = 0;
 
@@ -264,17 +299,7 @@ export class AttestationClient {
         if (res.ok) {
           consecutive404 = 0;
           const data = (await res.json()) as {
-            messages?: Array<{
-              message?: string;
-              attestation?: string;
-              status?: string;
-              delayReason?: string | null;
-              decodedMessage?: {
-                destinationDomain?: number | string;
-                finalityThresholdExecuted?: number | string | null;
-                delayReason?: string | null;
-              };
-            }>;
+            messages?: (RawMessage | null | undefined)[];
           };
           const rawMessages = data.messages ?? [];
           for (const m of rawMessages) {
@@ -282,9 +307,7 @@ export class AttestationClient {
               throw new AttestationVerificationError(txHash, 'attestation status is complete but attestation is empty');
             }
           }
-          const complete = rawMessages.filter(
-            (m) => m?.message && m.attestation && m.attestation !== 'PENDING' && m.status === 'complete'
-          );
+          const complete = rawMessages.filter(isCompleteMessage);
           if (complete.length > 0) {
             const narrowed = opts?.expectedDestinationDomain === undefined
               ? complete
@@ -292,24 +315,26 @@ export class AttestationClient {
             if (opts?.expectedDestinationDomain !== undefined && narrowed.length === 0) {
               throw new AttestationVerificationError(
                 txHash,
-                `no complete message is addressed to destination domain ${opts.expectedDestinationDomain}`
+                `no complete message is addressed to destination domain ${String(opts.expectedDestinationDomain)}`
               );
             }
             if (narrowed.length > 1) {
               throw new AttestationVerificationError(
                 txHash,
-                `ambiguous attestation: ${narrowed.length} complete messages match; pass expectedDestinationDomain`
+                `ambiguous attestation: ${String(narrowed.length)} complete messages match; pass expectedDestinationDomain`
               );
             }
-            const msg = narrowed[0] ?? complete[0];
+            // narrowed is never empty here: it is either `complete` (non-empty) or a filtered
+            // set that already threw above when empty, so no fallback to complete[0] is needed.
+            const msg = narrowed[0];
             // Tier fields are nested under decodedMessage (verified live 2026-09-25) —
             // the top-level message row leaves them undefined.
             const executed = msg.decodedMessage?.finalityThresholdExecuted;
             return {
               status: 'complete',
-              attestation: msg.attestation!,
-              message: msg.message!,
-              signature: msg.attestation!,
+              attestation: msg.attestation,
+              message: msg.message,
+              signature: msg.attestation,
               attempts: attempt,
               elapsedTimeMs: elapsedMs,
               finalityThresholdExecuted: executed === undefined || executed === null ? undefined : Number(executed),
@@ -322,7 +347,7 @@ export class AttestationClient {
         } else {
           consecutive404 = 0;
           if (this.classify(res) === 'terminal') {
-            const header = res.headers?.get?.('retry-after');
+            const header = retryAfterHeader(res);
             throw new AttestationRequestError(res.status, header ? Number(header) * 1000 : undefined);
           }
         }

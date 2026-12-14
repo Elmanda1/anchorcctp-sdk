@@ -93,6 +93,11 @@ export interface ReceiveContext {
   };
 }
 
+/** Returns `fallback` when `v` is undefined or ''. */
+function orDefault<T extends string>(v: T | undefined, fallback: T): T {
+  return v === undefined || v === '' ? fallback : v;
+}
+
 /**
  * Dust-collector precedence: param → cfg → dest.
  */
@@ -101,7 +106,8 @@ export function resolveDustCollector(args: {
   param?: string;
   cfg?: string;
 }): string {
-  return args.param || args.cfg || args.dest;
+  // Empty strings count as unset (kept the original `||` semantics).
+  return orDefault(args.param, orDefault(args.cfg, args.dest));
 }
 
 /**
@@ -130,26 +136,26 @@ function validateInboundFrame(
   },
 ): void {
   if (frame.version !== 1) {
-    throw new AttestationVerificationError('frame', `unsupported message version ${frame.version}`);
+    throw new AttestationVerificationError('frame', `unsupported message version ${String(frame.version)}`);
   }
   if (frame.burnVersion !== 1) {
-    throw new AttestationVerificationError('frame', `unsupported burn version ${frame.burnVersion}`);
+    throw new AttestationVerificationError('frame', `unsupported burn version ${String(frame.burnVersion)}`);
   }
   if (frame.destinationDomain !== STELLAR_DOMAIN_ID) {
-    throw new AttestationVerificationError('frame', `destinationDomain ${frame.destinationDomain} is not Stellar (27)`);
+    throw new AttestationVerificationError('frame', `destinationDomain ${String(frame.destinationDomain)} is not Stellar (27)`);
   }
   if (frame.sourceDomain !== expected.sourceDomain) {
     throw new AttestationVerificationError(
       'frame',
-      `sourceDomain ${frame.sourceDomain} does not match requested ${expected.sourceDomain}`,
+      `sourceDomain ${String(frame.sourceDomain)} does not match requested ${String(expected.sourceDomain)}`,
     );
   }
   if (frame.feeExecuted >= frame.amount) {
-    throw new InvalidAmountError(`feeExecuted ${frame.feeExecuted} must be below amount ${frame.amount}`);
+    throw new InvalidAmountError(`feeExecuted ${String(frame.feeExecuted)} must be below amount ${String(frame.amount)}`);
   }
   if (frame.amount !== expected.amount) {
     throw new InvalidAmountError(
-      `amount mismatch: caller supplied ${expected.amount} but attestation message contains ${frame.amount}`,
+      `amount mismatch: caller supplied ${String(expected.amount)} but attestation message contains ${String(frame.amount)}`,
     );
   }
   const forwarded = contractStrkeyToBytes32(expected.forwarderContractId);
@@ -174,7 +180,7 @@ function validateInboundFrame(
     frame.expirationBlock !== 0n &&
     frame.expirationBlock < BigInt(expected.sourceChainBlockNumber)
   ) {
-    throw new AttestationVerificationError('frame', `message expired at block ${frame.expirationBlock}`);
+    throw new AttestationVerificationError('frame', `message expired at block ${String(frame.expirationBlock)}`);
   }
 }
 
@@ -246,10 +252,10 @@ export async function receive(
   } else if (ctx._test?.attestation) {
     const rawMock = await ctx._test.attestation(burnTxHash);
     attResult = {
-      status: (rawMock.status as AttestationResult['status']) || 'complete',
-      attestation: rawMock.attestation || '0xatt_mock',
-      message: rawMock.message || '0xmsg_mock',
-      signature: rawMock.signature || '0xsig_mock',
+      status: orDefault(rawMock.status, 'complete'),
+      attestation: orDefault(rawMock.attestation, '0xatt_mock'),
+      message: orDefault(rawMock.message, '0xmsg_mock'),
+      signature: orDefault(rawMock.signature, '0xsig_mock'),
       attempts: 1,
       elapsedTimeMs: 10,
     };
