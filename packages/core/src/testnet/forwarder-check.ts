@@ -20,11 +20,11 @@ export function forwarderInstanceKeyB64(contractId: string): string {
       durability: xdr.ContractDataDurability.persistent(),
     })
   );
-  return key.toXDR('base64') as string;
+  return key.toXDR('base64');
 }
 
 async function rpcCall(rpcUrl: string, method: string, params: unknown, fetchImpl: typeof fetch): Promise<unknown> {
-  if (!/^https:\/\//.test(rpcUrl)) {
+  if (!rpcUrl.startsWith('https://')) {
     throw new Error('rpcUrl must be https');
   }
   const res = await fetchImpl(rpcUrl, {
@@ -33,7 +33,7 @@ async function rpcCall(rpcUrl: string, method: string, params: unknown, fetchImp
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!res.ok) throw new Error(`Soroban RPC ${method} failed: ${res.status}`);
+  if (!res.ok) throw new Error(`Soroban RPC ${method} failed: ${String(res.status)}`);
   return ((await res.json()) as { result: unknown }).result;
 }
 
@@ -50,14 +50,16 @@ export async function checkForwarderDeployed(params: CheckForwarderParams): Prom
       fetchImpl
     );
   } catch (err) {
-    if (err instanceof Error && /Soroban RPC/.test(err.message)) {
+    if (err instanceof Error && err.message.includes('Soroban RPC')) {
       throw new Error(`RPC_ERROR: ${err.message}`);
     }
     throw err;
   }
-  const found = Array.isArray((entries as Record<string, unknown>)?.entries) && ((entries as Record<string, unknown>).entries as unknown[]).length > 0;
+  const entriesBody = entries as Record<string, unknown> | null | undefined;
+  const latestBody = latest as Record<string, unknown> | null | undefined;
+  const found = Array.isArray(entriesBody?.entries) && entriesBody.entries.length > 0;
   return {
-    deployed: found === true,
-    ...((latest as Record<string, unknown>)?.latestLedger === undefined ? {} : { latestLedger: (latest as Record<string, unknown>).latestLedger as number }),
+    deployed: found,
+    ...(latestBody?.latestLedger === undefined ? {} : { latestLedger: latestBody.latestLedger as number }),
   };
 }

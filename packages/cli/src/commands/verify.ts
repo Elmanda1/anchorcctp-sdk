@@ -98,7 +98,7 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
     process.stdout.write(
       JSON.stringify(
         {
-          error: `Unsupported source domain: ${resolvedDomain}.`,
+          error: `Unsupported source domain: ${String(resolvedDomain)}.`,
           code: 'INVALID_DOMAIN',
           remediation: 'Provide a supported sourceDomain (e.g. 0 for Ethereum, 6 for Base, 27 for Stellar).',
         },
@@ -106,14 +106,14 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
         2
       ) + '\n'
     );
-    process.stderr.write(`[ERROR] Unsupported source domain: ${resolvedDomain}\n`);
+    process.stderr.write(`[ERROR] Unsupported source domain: ${String(resolvedDomain)}\n`);
     return 1;
   }
 
   // Validate baseUrl: https-only (allow http for localhost)
   if (baseUrl !== undefined) {
     const isLocalhost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(baseUrl);
-    if (!/^https:\/\//.test(baseUrl) && !isLocalhost) {
+    if (!baseUrl.startsWith('https://') && !isLocalhost) {
       process.stdout.write(
         JSON.stringify(
           {
@@ -140,7 +140,7 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
     });
     process.stderr.write(`[INFO] Polling attestation for ${txHash}...\n`);
     const result = await client.pollAttestationByTx(resolvedDomain, txHash, (attempt, elapsedMs) => {
-      process.stderr.write(`[DEBUG] Attempt ${attempt} (${elapsedMs}ms elapsed)...\n`);
+      process.stderr.write(`[DEBUG] Attempt ${String(attempt)} (${String(elapsedMs)}ms elapsed)...\n`);
     });
 
     const isVerified = client.verifyAttestation(result.message, result.signature);

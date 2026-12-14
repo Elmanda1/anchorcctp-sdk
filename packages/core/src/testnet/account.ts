@@ -23,7 +23,7 @@ interface HorizonBalance {
 
 /** Reads funding + USDC trustline/balance state for one Stellar account. 404 = missing. */
 export async function readAccountState(params: ReadAccountStateParams): Promise<AccountState> {
-  if (!/^https:\/\//.test(params.horizonUrl)) {
+  if (!params.horizonUrl.startsWith('https://')) {
     throw new Error('horizonUrl must be https');
   }
   const missing: AccountState = { exists: false, funded: false, hasTrustline: false, usdcBalance: '0' };
@@ -34,7 +34,7 @@ export async function readAccountState(params: ReadAccountStateParams): Promise<
     { signal: AbortSignal.timeout(15000) }
   );
   if (res.status === 404) return missing;
-  if (!res.ok) throw new Error(`Horizon account read failed: ${res.status}`);
+  if (!res.ok) throw new Error(`Horizon account read failed: ${String(res.status)}`);
   const body = (await res.json()) as { balances?: HorizonBalance[] };
   const balances = body.balances ?? [];
   const native = balances.find((b) => b.asset_type === 'native');

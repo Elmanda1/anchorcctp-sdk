@@ -31,7 +31,18 @@ const INIT_SPEC: ArgSpec = {
   },
 };
 
-export async function runInitCommand(args: string[]): Promise<number> {
+export function runInitCommand(args: string[]): Promise<number> {
+  return new Promise<number>((resolve) => {
+    resolve(initSync(args));
+  });
+}
+
+/** Empty string counts as unset (matches the previous `||` behaviour for `--output ''` etc.). */
+function orDefault(value: string | undefined, fallback: string): string {
+  return value === undefined || value === '' ? fallback : value;
+}
+
+function initSync(args: string[]): number {
   const outcome = parseCommandArgs(INIT_SPEC, args);
   if ('exitCode' in outcome) return outcome.exitCode;
   const f = outcome.parsed.flags;
@@ -47,7 +58,7 @@ export async function runInitCommand(args: string[]): Promise<number> {
   if (typeof f['--output'] === 'string') options.output = f['--output'];
   if (f['--force']) options.force = true;
 
-    const domainId = options.domain !== undefined ? options.domain : 27;
+  const domainId = options.domain ?? 27;
 
   try {
     getDomainMeta(domainId);
@@ -64,9 +75,9 @@ export async function runInitCommand(args: string[]): Promise<number> {
     throw err;
   }
 
-  const usdcIssuer = options.usdcIssuer || TESTNET_USDC_ISSUER;
-  const forwarderAddress = options.forwarder || TESTNET_FORWARDER;
-  const outputPath = options.output || './stellar.toml';
+  const usdcIssuer = orDefault(options.usdcIssuer, TESTNET_USDC_ISSUER);
+  const forwarderAddress = orDefault(options.forwarder, TESTNET_FORWARDER);
+  const outputPath = orDefault(options.output, './stellar.toml');
 
   // Validate StrKey for usdcIssuer
   if (!isValidStrKey(usdcIssuer)) {
@@ -135,11 +146,11 @@ export async function runInitCommand(args: string[]): Promise<number> {
     '[[CURRENCIES]]',
     'code = "USDC"',
     `issuer = "${usdcIssuer}"`,
-    `cctp_domain = ${domainId}`,
+    `cctp_domain = ${String(domainId)}`,
     `cctp_forwarder = "${forwarderAddress}"`,
     '',
     '[CCTP]',
-    `CCTP_DOMAIN = ${domainId}`,
+    `CCTP_DOMAIN = ${String(domainId)}`,
     `FORWARDER_ADDRESS = "${forwarderAddress}"`,
     `SUPPORTED_SOURCE_DOMAINS = [${supportedDomains.join(', ')}]`,
     'DUST_HANDLING = "collector_sweep"',

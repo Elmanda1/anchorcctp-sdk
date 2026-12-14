@@ -83,7 +83,7 @@ async function rawTransactionStatus(
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: { hash } }),
     });
     if (!res.ok) return undefined;
-    const body = (await res.json()) as { result?: { status?: unknown } };
+    const body = (await res.json()) as { result?: { status?: unknown } } | null;
     return typeof body?.result?.status === 'string' ? body.result.status : undefined;
   } catch {
     return undefined;
@@ -123,7 +123,7 @@ export function createHorizonTrustlineProvider(
         return false;
       }
       const balances =
-        (account as { balances?: Array<{ asset_code?: string; asset_issuer?: string }> })
+        (account as { balances?: { asset_code?: string; asset_issuer?: string }[] })
           .balances ?? [];
       return balances.some(
         (b) => b.asset_code === 'USDC' && b.asset_issuer === params.issuer
@@ -132,7 +132,7 @@ export function createHorizonTrustlineProvider(
     async createTrustline(xdr: string): Promise<string> {
       const tx = TransactionBuilder.fromXDR(xdr, params.networkPassphrase) as unknown as {
         source: string;
-        operations: Array<{ type: string }>;
+        operations: { type: string }[];
         sign(kp: Keypair): void;
       };
       // O7-equivalent: refuse anything that is not one change-trust on our own account.

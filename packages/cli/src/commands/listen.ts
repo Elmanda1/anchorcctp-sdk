@@ -10,6 +10,11 @@ export interface ListenOptions {
   horizonUrl?: string;
 }
 
+/** Empty string counts as unset (matches the previous `||` behaviour for `--horizon-url ''` and `HORIZON_URL=''`). */
+function orDefault(value: string | undefined, fallback: string): string {
+  return value === undefined || value === '' ? fallback : value;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -96,7 +101,7 @@ export async function runListenCommand(args: string[]): Promise<number> {
   }
 
   process.stderr.write(`[INFO] Streaming inbound CCTP transfers for ${stellarAddress}...\n`);
-  process.stderr.write(`[INFO] Rate limit guardrail: max ${options.rateLimitPerSec} events/sec\n`);
+  process.stderr.write(`[INFO] Rate limit guardrail: max ${String(options.rateLimitPerSec)} events/sec\n`);
 
   let count = 0;
   const maxEvents = options.limit ?? (options.simulate ? 2 : Infinity);
@@ -133,14 +138,14 @@ export async function runListenCommand(args: string[]): Promise<number> {
       count++;
     }
 
-    process.stderr.write(`[INFO] Stream ended after ${count} events.\n`);
+    process.stderr.write(`[INFO] Stream ended after ${String(count)} events.\n`);
     return 0;
   }
 
   // Validate horizon URL: https-only (allow http for localhost)
   if (options.horizonUrl) {
     const isLocalhost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(options.horizonUrl);
-    if (!/^https:\/\//.test(options.horizonUrl) && !isLocalhost) {
+    if (!options.horizonUrl.startsWith('https://') && !isLocalhost) {
       process.stdout.write(JSON.stringify({
         error: `Horizon URL must use HTTPS: "${options.horizonUrl}"`,
         code: 'INVALID_CONFIG',
@@ -152,12 +157,13 @@ export async function runListenCommand(args: string[]): Promise<number> {
   }
 
   // Live mode: one Horizon poll, capped by --limit.
-  const horizon = (options.horizonUrl || process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org').replace(/\/+$/, '');
+  const horizon = orDefault(options.horizonUrl, orDefault(process.env.HORIZON_URL, 'https://horizon-testnet.stellar.org')).replace(/\/+$/, '');
   try {
-    const res = await fetch(`${horizon}/accounts/${stellarAddress}/effects?order=desc&limit=${Math.min(maxEvents - count, 10)}`);
+    const res = await fetch(`${horizon}/accounts/${stellarAddress}/effects?order=desc&limit=${String(Math.min(maxEvents - count, 10))}`);
     if (res.ok) {
-      const data = (await res.json()) as { _embedded?: { records?: unknown[] } };
-      const recs: unknown[] = data?._embedded?.records || [];
+      const data = (await res.json()) as { _embedded?: { records?: unknown } } | null;
+      const records = data?._embedded?.records;
+      const recs: unknown[] = Array.isArray(records) ? records : [];
       for (const r of recs.slice(0, maxEvents - count) as Record<string, unknown>[]) {
         process.stdout.write(
           JSON.stringify({
@@ -173,6 +179,6 @@ export async function runListenCommand(args: string[]): Promise<number> {
   } catch {
     // Network errors treated as zero events — non-fatal
   }
-  process.stderr.write(`[INFO] Live poll ${horizon} done, ${count} events.\n`);
+  process.stderr.write(`[INFO] Live poll ${horizon} done, ${String(count)} events.\n`);
   return 0;
 }

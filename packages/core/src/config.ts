@@ -79,7 +79,9 @@ export function createAnchorCCTP(config: AnchorCCTPConfig): AnchorCCTP {
     logger = config.logger;
   } else if (typeof config.logger === 'function') {
     const sink = config.logger;
-    logger = createLogger('anchor-cctp', (msg) => sink(msg));
+    logger = createLogger('anchor-cctp', (msg) => {
+      sink(msg);
+    });
   } else {
     logger = createLogger('anchor-cctp');
   }
@@ -95,14 +97,14 @@ export function createAnchorCCTP(config: AnchorCCTPConfig): AnchorCCTP {
   const attestationClient = new AttestationClient({
     baseUrl: attestationBaseUrl,
     network: config.network,
-    fetchImpl: config.fetchImpl || (config._test?.fetchImpl as typeof fetch),
+    fetchImpl: config.fetchImpl ?? (config._test?.fetchImpl as typeof fetch),
     pollIntervalMs: config.pollIntervalMs,
     maxRetries: config.maxRetries,
     timeoutMs: config.attestationTimeoutMs,
     logger,
   });
 
-  const replayStore = config.replayStore || new ReplayStore();
+  const replayStore = config.replayStore ?? new ReplayStore();
   const emitter: AnchorCCTPEventEmitter = createEventEmitter(logger.warn.bind(logger));
 
   const defaultForwarderContractId = config.forwarderContractId ?? (config.network ? resolveForwarder(config.network) : undefined);

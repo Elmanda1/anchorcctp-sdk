@@ -3,7 +3,13 @@ import { parseCommandArgs, type ArgSpec } from '../args.js';
 
 const DOMAINS_SPEC: ArgSpec = { command: 'domains', positionals: [], flags: {} };
 
-export async function runDomainsCommand(args: string[] = []): Promise<number> {
+export function runDomainsCommand(args: string[] = []): Promise<number> {
+  return new Promise<number>((resolve) => {
+    resolve(domainsSync(args));
+  });
+}
+
+function domainsSync(args: string[]): number {
   const outcome = parseCommandArgs(DOMAINS_SPEC, args);
   if ('exitCode' in outcome) return outcome.exitCode;
   const domainsList = Object.values(CCTP_DOMAINS);
