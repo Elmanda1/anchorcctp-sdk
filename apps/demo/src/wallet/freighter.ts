@@ -9,7 +9,7 @@ export interface WalletState {
   error?: string;
   isSimulated?: boolean;
   needsInstall?: boolean;
-  balances?: Array<{ asset_type: string; balance: string }>;
+  balances?: { asset_type: string; balance: string }[];
   balancesError?: string;
   networkPassphrase?: string;
 }
@@ -30,7 +30,7 @@ export async function connectFreighter(
     const { isConnected: connected, error } = await freighter.isConnected();
 
     if (error) {
-      throw new Error(error);
+      throw new Error(freighterErrorMessage(error));
     }
 
     if (!connected) {
@@ -80,6 +80,11 @@ export async function connectFreighter(
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+/** Freighter reports errors as `{ code, message }` objects (older builds used plain strings). */
+function freighterErrorMessage(error: { message: string } | string): string {
+  return typeof error === 'string' ? error : error.message;
 }
 
 /** Distinct errors for denial vs empty-account (locked wallet / no account). */
@@ -142,7 +147,7 @@ async function finishConnect(address: string): Promise<WalletState> {
  */
 export async function signWithFreighter(
   xdr: string,
-  networkPassphrase: string = 'Test SDF Network ; September 2015'
+  networkPassphrase = 'Test SDF Network ; September 2015'
 ): Promise<string> {
   const { signTransaction, getNetwork } = await import('@stellar/freighter-api');
 
@@ -159,7 +164,7 @@ export async function signWithFreighter(
   });
 
   if (result.error) {
-    throw new Error(result.error);
+    throw new Error(freighterErrorMessage(result.error));
   }
 
   return result.signedTxXdr;
@@ -202,7 +207,7 @@ export async function verifyAccountFunded(
   }
 }
 
-export async function getAccountBalances(address: string, horizonUrl: string): Promise<Array<{ asset_type: string; asset_code?: string; balance: string }>> {
+export async function getAccountBalances(address: string, horizonUrl: string): Promise<{ asset_type: string; asset_code?: string; balance: string }[]> {
   if (!horizonUrl.startsWith('https://')) {
     throw new Error('Horizon URL must use https');
   }
@@ -211,24 +216,24 @@ export async function getAccountBalances(address: string, horizonUrl: string): P
     throw new Error(`Account unfunded: ${fundingGuidance(horizonUrl)} to ${address}`);
   }
   if (!res.ok) {
-    throw new Error(`Horizon request failed (${res.status})`);
+    throw new Error(`Horizon request failed (${String(res.status)})`);
   }
-  const data = await res.json();
+  const data = (await res.json()) as { balances: { asset_type: string; asset_code?: string; balance: string }[] };
   return data.balances;
 }
 
 /** Throw if wallet's network passphrase doesn't match expected. */
 export async function checkNetworkMatch(expectedPassphrase: string): Promise<void> {
   const { getNetwork } = await import('@stellar/freighter-api');
-  const res = (await getNetwork()) as { networkPassphrase?: string; error?: string };
-  if (res.error) throw new Error(res.error);
+  const res = (await getNetwork()) as { networkPassphrase?: string; error?: { message: string } | string };
+  if (res.error) throw new Error(freighterErrorMessage(res.error));
   if (res.networkPassphrase !== expectedPassphrase) {
     throw new Error(`Network mismatch: wallet on ${res.networkPassphrase ?? 'unknown'}, expected ${expectedPassphrase}`);
   }
 }
 
 /** Fetch account balances from Horizon using configured URL. Validates address first. */
-export async function fetchBalances(address: string): Promise<Array<{ asset_type: string; balance: string }>> {
+export async function fetchBalances(address: string): Promise<{ asset_type: string; balance: string }[]> {
   if (!StrKey.isValidEd25519PublicKey(address.trim())) throw new Error('Invalid address');
   const { horizonUrl } = loadNetworkConfig();
   return getAccountBalances(address.trim(), horizonUrl);
