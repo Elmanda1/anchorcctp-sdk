@@ -1,5 +1,5 @@
-import { fetchTransferFee } from '../src/attestation/fees.js';
-import { FeeUnavailableError, InvalidDomainError } from '../src/errors/index.js';
+import { fetchTransferFee } from '../../src/attestation/fees.js';
+import { FeeUnavailableError, InvalidDomainError } from '../../src/errors/index.js';
 
 /**
  * Live sandbox shape for GET /v2/burn/USDC/fees/6/27 (verified 2026-09-25).

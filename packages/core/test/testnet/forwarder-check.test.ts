@@ -1,4 +1,4 @@
-import { checkForwarderDeployed, forwarderInstanceKeyB64 } from '../src/testnet/forwarder-check.js';
+import { checkForwarderDeployed, forwarderInstanceKeyB64 } from '../../src/testnet/forwarder-check.js';
 
 const CONTRACT = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 

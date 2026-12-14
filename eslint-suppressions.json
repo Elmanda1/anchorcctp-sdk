@@ -271,6 +271,14 @@
       "count": 11
     }
   },
+  "packages/core/test/attestation/fees.test.ts": {
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 2
+    },
+    "@typescript-eslint/only-throw-error": {
+      "count": 1
+    }
+  },
   "packages/core/test/branch-coverage.test.ts": {
     "@typescript-eslint/no-deprecated": {
       "count": 2
@@ -299,20 +307,12 @@
       "count": 1
     }
   },
-  "packages/core/test/evm-burn.test.ts": {
+  "packages/core/test/evm/burn.test.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
-    }
-  },
-  "packages/core/test/fees.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
     }
   },
   "packages/core/test/integration/attestation.test.ts": {
@@ -346,7 +346,7 @@
       "count": 3
     }
   },
-  "packages/core/test/replay.test.ts": {
+  "packages/core/test/replay/file-store.test.ts": {
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 2
     },
@@ -365,7 +365,7 @@
       "count": 15
     }
   },
-  "packages/core/test/testnet-forwarder-check.test.ts": {
+  "packages/core/test/testnet/forwarder-check.test.ts": {
     "@typescript-eslint/no-unnecessary-type-conversion": {
       "count": 1
     }

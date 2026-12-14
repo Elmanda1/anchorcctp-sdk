@@ -1,4 +1,4 @@
-import { readAccountState } from '../src/testnet/account.js';
+import { readAccountState } from '../../src/testnet/account.js';
 
 const ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 const ADDR = 'G' + 'A'.repeat(55);
