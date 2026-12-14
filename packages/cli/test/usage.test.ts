@@ -14,4 +14,22 @@ describe('anchor-cctp usage', () => {
     const { stderr } = await runCli([]);
     expect(stderr).toContain(`AnchorCCTP CLI v${pkg.version}`);
   });
+
+  test.each([['--help'], ['-h'], ['help']])('%s prints usage to stderr and exits 0', async (flag) => {
+    const { stdout, stderr, code } = await runCli([flag]);
+    expect(code).toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('Usage: anchor-cctp');
+  });
+
+  test('unknown command exits 1 with a JSON UNKNOWN_COMMAND error on stdout and usage on stderr', async () => {
+    const { stdout, stderr, code } = await runCli(['bogus']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout)).toEqual({
+      error: 'Unknown command: "bogus".',
+      code: 'UNKNOWN_COMMAND',
+      remediation: 'Run one of: init, listen, verify, domains. See anchor-cctp --help.',
+    });
+    expect(stderr).toContain('Usage: anchor-cctp');
+  });
 });

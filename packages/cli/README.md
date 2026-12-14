@@ -18,6 +18,8 @@ npx @anchor-cctp/cli --help
 - **`stderr`**: Human diagnostics, progress logs, spinners, and debug info.
 - **Exit Codes**: `0` on success, non-zero (`1`) on error.
 - **Errors**: Structured JSON error object with `error`, `code`, and actionable `remediation` message.
+- **Help**: `anchor-cctp --help` and `anchor-cctp <command> --help` (or `-h`) print usage to stderr and exit `0`, with no side effects.
+- **Argument errors** (exit `1`, JSON on stdout): `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `MISSING_OPTION_VALUE` (a value flag with no value), `UNEXPECTED_ARGUMENT` (extra positional). A repeated flag uses its last value. `INTERNAL_ERROR` is emitted for unexpected failures (a bug; please report it).
 
 ---
 

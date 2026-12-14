@@ -196,3 +196,50 @@ describe('anchor-cctp verify', () => {
     writeStderrSpy.mockRestore();
   });
 });
+
+describe('anchor-cctp verify argument and config handling', () => {
+  const HASH = '0x' + 'ab'.repeat(32);
+
+  test('--help prints usage to stderr, exits 0, no stdout', async () => {
+    const { stdout, stderr, code } = await runCli(['verify', '--help']);
+    expect(code).toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('anchor-cctp verify');
+    expect(stderr).toContain('--source-domain');
+  });
+
+  test('unknown option -> UNKNOWN_OPTION', async () => {
+    const { stdout, code } = await runCli(['verify', HASH, '--bogus']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNKNOWN_OPTION');
+  });
+
+  test('--source-domain without a value -> MISSING_OPTION_VALUE', async () => {
+    const { stdout, code } = await runCli(['verify', HASH, '--source-domain']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('MISSING_OPTION_VALUE');
+  });
+
+  test('second positional -> UNEXPECTED_ARGUMENT', async () => {
+    const { stdout, code } = await runCli(['verify', HASH, HASH]);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNEXPECTED_ARGUMENT');
+  });
+
+  test('without an attestation base URL prints a JSON config error on stdout, fast and offline', async () => {
+    const started = Date.now();
+    const { stdout, code } = await runCli(['verify', HASH], { CIRCLE_ATTESTATION_BASE_URL: '' });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(code).toBe(1);
+    const o = JSON.parse(stdout);
+    expect(o).toHaveProperty('code');
+    expect(o.code).not.toBe('INTERNAL_ERROR');
+    expect(o.error).toContain('attestationBaseUrl');
+    expect(o).toHaveProperty('remediation');
+  });
+
+  test('--help shows the required positional as <txHash>', async () => {
+    const { stderr } = await runCli(['verify', '--help']);
+    expect(stderr).toContain('verify <txHash>');
+  });
+});

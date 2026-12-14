@@ -1,3 +1,4 @@
+import { parseCommandArgs, type ArgSpec } from '../args.js';
 import { CCTP_DOMAINS, translateToStellar } from '@anchor-cctp/core-sdk';
 
 export interface ListenOptions {
@@ -13,62 +14,51 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const LISTEN_SPEC: ArgSpec = {
+  command: 'listen',
+  positionals: ['address'],
+  requiredPositionals: ['address'],
+  flags: {
+    '--address': 'value',
+    '--limit': 'value',
+    '--poll-interval': 'value',
+    '--rate-limit': 'value',
+    '--simulate': 'boolean',
+    '--horizon-url': 'value',
+  },
+};
+
 export async function runListenCommand(args: string[]): Promise<number> {
+  const outcome = parseCommandArgs(LISTEN_SPEC, args);
+  if ('exitCode' in outcome) return outcome.exitCode;
+  const f = outcome.parsed.flags;
   const options: ListenOptions = {
     rateLimitPerSec: 5,
   };
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--address' && args[i + 1] !== undefined) {
-      options.address = args[++i];
-    } else if (arg === '--limit' && args[i + 1] !== undefined) {
-      const raw = args[++i];
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n)) {
-        process.stdout.write(JSON.stringify({
-          error: `Invalid --limit value: "${raw}". Must be a finite integer.`,
-          code: 'INVALID_ARGUMENT',
-          remediation: 'Pass a valid integer for --limit.'
-        }, null, 2) + '\n');
-        process.stderr.write(`[ERROR] Invalid --limit: ${raw}\n`);
-        return 1;
-      }
-      options.limit = n;
-    } else if (arg === '--poll-interval' && args[i + 1] !== undefined) {
-      const raw = args[++i];
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n)) {
-        process.stdout.write(JSON.stringify({
-          error: `Invalid --poll-interval value: "${raw}". Must be a finite integer.`,
-          code: 'INVALID_ARGUMENT',
-          remediation: 'Pass a valid integer (ms) for --poll-interval.'
-        }, null, 2) + '\n');
-        process.stderr.write(`[ERROR] Invalid --poll-interval: ${raw}\n`);
-        return 1;
-      }
-      options.pollIntervalMs = n;
-    } else if (arg === '--rate-limit' && args[i + 1] !== undefined) {
-      const raw = args[++i];
-      const n = Number.parseInt(raw, 10);
-      if (!Number.isFinite(n)) {
-        process.stdout.write(JSON.stringify({
-          error: `Invalid --rate-limit value: "${raw}". Must be a finite integer.`,
-          code: 'INVALID_ARGUMENT',
-          remediation: 'Pass a valid integer for --rate-limit.'
-        }, null, 2) + '\n');
-        process.stderr.write(`[ERROR] Invalid --rate-limit: ${raw}\n`);
-        return 1;
-      }
-      options.rateLimitPerSec = n;
-    } else if (arg === '--simulate') {
-      options.simulate = true;
-    } else if (arg === '--horizon-url' && args[i + 1] !== undefined) {
-      options.horizonUrl = args[++i];
-    } else if (!arg.startsWith('-') && !options.address) {
-      options.address = arg;
+  const intFlags: [string, 'limit' | 'pollIntervalMs' | 'rateLimitPerSec', string][] = [
+    ['--limit', 'limit', 'Pass a valid integer for --limit.'],
+    ['--poll-interval', 'pollIntervalMs', 'Pass a valid integer (ms) for --poll-interval.'],
+    ['--rate-limit', 'rateLimitPerSec', 'Pass a valid integer for --rate-limit.'],
+  ];
+  for (const [flag, key, remediation] of intFlags) {
+    const raw = f[flag];
+    if (typeof raw !== 'string') continue;
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) {
+      process.stdout.write(JSON.stringify({
+        error: `Invalid ${flag} value: "${raw}". Must be a finite integer.`,
+        code: 'INVALID_ARGUMENT',
+        remediation
+      }, null, 2) + '\n');
+      process.stderr.write(`[ERROR] Invalid ${flag}: ${raw}\n`);
+      return 1;
     }
+    options[key] = n;
   }
+  if (f['--simulate']) options.simulate = true;
+  if (typeof f['--horizon-url'] === 'string') options.horizonUrl = f['--horizon-url'];
+  options.address = (typeof f['--address'] === 'string' ? f['--address'] : undefined) ?? outcome.parsed.positionals[0];
 
   if (!options.address) {
     process.stdout.write(

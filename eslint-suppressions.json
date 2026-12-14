@@ -5,9 +5,6 @@
     }
   },
   "packages/cli/src/commands/init.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 5
-    },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 4
     },
@@ -20,7 +17,7 @@
   },
   "packages/cli/src/commands/listen.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 6
+      "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 3
@@ -36,19 +33,11 @@
     "@typescript-eslint/no-deprecated": {
       "count": 1
     },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 5
-    },
     "@typescript-eslint/prefer-string-starts-ends-with": {
       "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 4
-    }
-  },
-  "packages/cli/src/index.ts": {
-    "@typescript-eslint/use-unknown-in-catch-callback-variable": {
-      "count": 1
     }
   },
   "packages/cli/test/domains.test.ts": {

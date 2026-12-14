@@ -2,6 +2,8 @@ import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { CCTP_DOMAINS, getDomainMeta, InvalidDomainError, TESTNET_FORWARDER, TESTNET_USDC_ISSUER } from '@anchor-cctp/core-sdk';
 
+import { parseCommandArgs, type ArgSpec } from '../args.js';
+
 function isValidStrKey(value: string): boolean {
   if (/[\r\n"']/.test(value)) return false;
   return /^(G[A-Z2-7]{55}|C[A-Z2-7]{55})$/.test(value);
@@ -16,27 +18,32 @@ export interface InitOptions {
   force?: boolean;
 }
 
+const INIT_SPEC: ArgSpec = {
+  command: 'init',
+  positionals: [],
+  flags: {
+    '--domain': 'value',
+    '--usdc-issuer': 'value',
+    '--forwarder': 'value',
+    '--dust-collector': 'value',
+    '--output': 'value',
+    '--force': 'boolean',
+  },
+};
+
 export async function runInitCommand(args: string[]): Promise<number> {
+  const outcome = parseCommandArgs(INIT_SPEC, args);
+  if ('exitCode' in outcome) return outcome.exitCode;
+  const f = outcome.parsed.flags;
   const options: InitOptions = {};
+  if (typeof f['--domain'] === 'string') options.domain = Number.parseInt(f['--domain'], 10);
+  if (typeof f['--usdc-issuer'] === 'string') options.usdcIssuer = f['--usdc-issuer'];
+  if (typeof f['--forwarder'] === 'string') options.forwarder = f['--forwarder'];
+  if (typeof f['--dust-collector'] === 'string') options.dustCollector = f['--dust-collector'];
+  if (typeof f['--output'] === 'string') options.output = f['--output'];
+  if (f['--force']) options.force = true;
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--domain' && args[i + 1] !== undefined) {
-      options.domain = Number.parseInt(args[++i], 10);
-    } else if (arg === '--usdc-issuer' && args[i + 1] !== undefined) {
-      options.usdcIssuer = args[++i];
-    } else if (arg === '--forwarder' && args[i + 1] !== undefined) {
-      options.forwarder = args[++i];
-    } else if (arg === '--dust-collector' && args[i + 1] !== undefined) {
-      options.dustCollector = args[++i];
-    } else if (arg === '--output' && args[i + 1] !== undefined) {
-      options.output = args[++i];
-    } else if (arg === '--force') {
-      options.force = true;
-    }
-  }
-
-  const domainId = options.domain !== undefined ? options.domain : 27;
+    const domainId = options.domain !== undefined ? options.domain : 27;
 
   try {
     getDomainMeta(domainId);

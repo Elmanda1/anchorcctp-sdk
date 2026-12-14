@@ -189,3 +189,35 @@ describe('anchor-cctp listen', () => {
     writeStderrSpy.mockRestore();
   });
 });
+
+describe('anchor-cctp listen argument handling', () => {
+  test('--help prints usage to stderr, exits 0, no stdout', async () => {
+    const { stdout, stderr, code } = await runCli(['listen', '--help']);
+    expect(code).toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('anchor-cctp listen');
+  });
+
+  test('unknown option -> UNKNOWN_OPTION', async () => {
+    const { stdout, code } = await runCli(['listen', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', '--bogus']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNKNOWN_OPTION');
+  });
+
+  test('extra positional -> UNEXPECTED_ARGUMENT', async () => {
+    const { stdout, code } = await runCli(['listen', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 'a', 'b']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNEXPECTED_ARGUMENT');
+  });
+
+  test('--limit without a value -> MISSING_OPTION_VALUE', async () => {
+    const { stdout, code } = await runCli(['listen', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', '--limit']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('MISSING_OPTION_VALUE');
+  });
+
+  test('--help shows the required positional as <address>', async () => {
+    const { stderr } = await runCli(['listen', '--help']);
+    expect(stderr).toContain('listen <address>');
+  });
+});

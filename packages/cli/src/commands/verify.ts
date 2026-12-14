@@ -1,31 +1,38 @@
+import { parseCommandArgs, type ArgSpec } from '../args.js';
 import { AttestationClient, AnchorCCTPError, assertSupportedDomain } from '@anchor-cctp/core-sdk';
 
-export async function runVerifyCommand(args: string[]): Promise<number> {
-  let txHash: string | undefined;
-  let sourceDomain: number | undefined;
-  let baseUrl: string | undefined;
-  let maxRetries = 30;
-  let pollIntervalMs = 1000;
-  let testnet = false;
+const VERIFY_SPEC: ArgSpec = {
+  command: 'verify',
+  positionals: ['txHash'],
+  requiredPositionals: ['txHash'],
+  flags: {
+    '--source-domain': 'value',
+    '--base-url': 'value',
+    '--max-retries': 'value',
+    '--poll-interval': 'value',
+    '--tx-hash': 'value',
+    '--testnet': 'boolean',
+  },
+};
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--source-domain' && args[i + 1] !== undefined) {
-      sourceDomain = Number.parseInt(args[++i], 10);
-    } else if (arg === '--base-url' && args[i + 1] !== undefined) {
-      baseUrl = args[++i];
-    } else if (arg === '--max-retries' && args[i + 1] !== undefined) {
-      maxRetries = Number.parseInt(args[++i], 10);
-    } else if (arg === '--poll-interval' && args[i + 1] !== undefined) {
-      pollIntervalMs = Number.parseInt(args[++i], 10);
-    } else if (arg === '--tx-hash' && args[i + 1] !== undefined) {
-      txHash = args[++i];
-    } else if (arg === '--testnet') {
-      testnet = true;
-    } else if (!arg.startsWith('-') && !txHash) {
-      txHash = arg;
-    }
-  }
+export async function runVerifyCommand(args: string[]): Promise<number> {
+  const outcome = parseCommandArgs(VERIFY_SPEC, args);
+  if ('exitCode' in outcome) return outcome.exitCode;
+  const f = outcome.parsed.flags;
+  const str = (k: string): string | undefined => {
+    const v = f[k];
+    return typeof v === 'string' ? v : undefined;
+  };
+  const num = (k: string, dflt: number): number => {
+    const v = str(k);
+    return v !== undefined ? Number.parseInt(v, 10) : dflt;
+  };
+  const txHash = str('--tx-hash') ?? outcome.parsed.positionals[0];
+  const sourceDomain = str('--source-domain') !== undefined ? num('--source-domain', 0) : undefined;
+  const baseUrl = str('--base-url');
+  const maxRetries = num('--max-retries', 30);
+  const pollIntervalMs = num('--poll-interval', 1000);
+  const testnet = f['--testnet'] === true;
 
   if (!txHash) {
     process.stdout.write(
@@ -101,13 +108,13 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
   }
 
   const resolvedBase = baseUrl ?? (testnet ? 'https://iris-api-sandbox.circle.com' : undefined);
-  const client = new AttestationClient({
-    baseUrl: resolvedBase,
-    maxRetries,
-    pollIntervalMs,
-  });
 
   try {
+    const client = new AttestationClient({
+      baseUrl: resolvedBase,
+      maxRetries,
+      pollIntervalMs,
+    });
     process.stderr.write(`[INFO] Polling attestation for ${txHash}...\n`);
     const result = await client.pollAttestationByTx(resolvedDomain, txHash, (attempt, elapsedMs) => {
       process.stderr.write(`[DEBUG] Attempt ${attempt} (${elapsedMs}ms elapsed)...\n`);

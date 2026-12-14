@@ -1,5 +1,7 @@
 import { runCli } from './helpers.js';
-import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInitCommand } from '../src/commands/init.js';
 
 describe('anchor-cctp init', () => {
@@ -151,5 +153,57 @@ describe('anchor-cctp init', () => {
 
     writeStdoutSpy.mockRestore();
     writeStderrSpy.mockRestore();
+  });
+});
+
+describe('anchor-cctp init argument handling', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'anchorcctp-init-args-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('init --help prints init usage to stderr and writes nothing', async () => {
+    const { stdout, stderr, code } = await runCli(['init', '--help'], {}, { cwd: dir });
+    expect(code).toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('anchor-cctp init');
+    expect(stderr).toContain('--output');
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('unknown option is rejected with UNKNOWN_OPTION and writes nothing', async () => {
+    const { stdout, code } = await runCli(['init', '--forse'], {}, { cwd: dir });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout)).toMatchObject({ code: 'UNKNOWN_OPTION', error: 'Unknown option "--forse" for init.' });
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('value flag without a value is rejected with MISSING_OPTION_VALUE and writes nothing', async () => {
+    const { stdout, code } = await runCli(['init', '--domain'], {}, { cwd: dir });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('MISSING_OPTION_VALUE');
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('extra positional is rejected with UNEXPECTED_ARGUMENT', async () => {
+    const { stdout, code } = await runCli(['init', 'extra'], {}, { cwd: dir });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNEXPECTED_ARGUMENT');
+    expect(existsSync(join(dir, 'stellar.toml'))).toBe(false);
+  });
+
+  test('--output followed by another flag is a missing value and writes nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cctp-init-'));
+    try {
+      const { stdout, code } = await runCli(['init', '--output', '--force'], {}, { cwd: dir });
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout).code).toBe('MISSING_OPTION_VALUE');
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

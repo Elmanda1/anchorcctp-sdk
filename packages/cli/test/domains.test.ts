@@ -30,3 +30,24 @@ describe('anchor-cctp domains', () => {
     writeSpy.mockRestore();
   });
 });
+
+describe('anchor-cctp domains argument handling', () => {
+  test('--help prints usage to stderr, exits 0, no stdout', async () => {
+    const { stdout, stderr, code } = await runCli(['domains', '--help']);
+    expect(code).toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('anchor-cctp domains');
+  });
+
+  test('unknown option -> UNKNOWN_OPTION', async () => {
+    const { stdout, code } = await runCli(['domains', '--bogus']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNKNOWN_OPTION');
+  });
+
+  test('extra positional -> UNEXPECTED_ARGUMENT', async () => {
+    const { stdout, code } = await runCli(['domains', 'a', 'b']);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('UNEXPECTED_ARGUMENT');
+  });
+});
