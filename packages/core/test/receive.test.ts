@@ -1206,20 +1206,20 @@ describe('networkPassphrase threading (mainnet XDRs must be built for PUBLIC)', 
 
   it('accepts an explicit per-call networkPassphrase', async () => {
     const { sdk, seen } = sdkWith();
-    const res = await sdk.receive(params({ networkPassphrase: Networks.PUBLIC }) as never);
+    const res = await sdk.receive(params({ networkPassphrase: Networks.PUBLIC }));
     expect(res.settled).toBe(true);
     expect(seen).toHaveLength(1);
   });
 
   it('derives PUBLIC from config.network = mainnet', async () => {
     const { sdk, seen } = sdkWith('mainnet');
-    await sdk.receive(params() as never);
+    await sdk.receive(params());
     expect(seen).toHaveLength(1);
   });
 
   it('derives TESTNET from config.network = testnet', async () => {
     const { sdk, seen } = sdkWith('testnet');
-    await sdk.receive(params() as never);
+    await sdk.receive(params());
     expect(seen).toHaveLength(1);
   });
 });

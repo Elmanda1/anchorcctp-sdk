@@ -93,7 +93,7 @@ describe('createSorobanTransport', () => {
     const original = globalThis.fetch;
     globalThis.fetch = jest.fn(async () => {
       throw new Error('network down');
-    }) as unknown as typeof fetch;
+    });
     try {
       await expect(transport.getTransaction('abc123')).rejects.toThrow('Bad union switch: 4');
     } finally {
@@ -109,7 +109,7 @@ describe('createSorobanTransport', () => {
     );
     // Real rpc.assembleTransaction needs a genuine simulation result; the point here
     // is that the adapter parses the XDR before assembling it.
-    expect(() => transport.assembleTransaction(changeTrustXdr(kp.secret()), {} as never)).toThrow();
+    expect(() => transport.assembleTransaction(changeTrustXdr(kp.secret()), {})).toThrow();
   });
 
   it('threads the deployment passphrase into every parsed transaction', async () => {
@@ -176,11 +176,11 @@ describe('createHorizonTrustlineProvider', () => {
   });
 
   it('signs and submits the change-trust built by core', async () => {
-    const submitted: Array<{ type: string; signed: boolean }> = [];
+    const submitted: { type: string; signed: boolean }[] = [];
     const p = provider({
       loadAccount: async () => ({ balances: [] }),
       submitTransaction: async (tx: unknown) => {
-        const t = tx as { operations: Array<{ type: string }>; signatures: unknown[] };
+        const t = tx as { operations: { type: string }[]; signatures: unknown[] };
         submitted.push({ type: t.operations[0].type, signed: t.signatures.length > 0 });
         return { hash: 'TRUSTLINE_HASH' };
       },

@@ -54,7 +54,7 @@ describe('anchor-cctp listen', () => {
 
     let stdoutData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -63,7 +63,7 @@ describe('anchor-cctp listen', () => {
       const code = await runListenCommand([
         validAddress,
         '--limit', '1',
-        '--horizon-url', `http://127.0.0.1:${port}`,
+        '--horizon-url', `http://127.0.0.1:${String(port)}`,
       ]);
 
       expect(code).toBe(0);
@@ -76,7 +76,7 @@ describe('anchor-cctp listen', () => {
     } finally {
       writeStdoutSpy.mockRestore();
       writeStderrSpy.mockRestore();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => server.close(() => { resolve(); }));
     }
   }, 15000);
 
@@ -154,7 +154,7 @@ describe('anchor-cctp listen', () => {
   test('runListenCommand direct function execution and address validation', async () => {
     let stdoutData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);

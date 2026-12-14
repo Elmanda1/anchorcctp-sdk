@@ -245,7 +245,8 @@ describe('verify validation branches (in-process)', () => {
           message: '0x' + 'ab'.repeat(40),
         }) as never;
       });
-    jest.spyOn(AttestationClient.prototype, 'verifyAttestation').mockReturnValue(true);
+    // verify.ts now calls isWellFormedAttestation (verifyAttestation is its deprecated alias).
+    jest.spyOn(AttestationClient.prototype, 'isWellFormedAttestation').mockReturnValue(true);
 
     const code = await runVerifyCommand([VALID_HASH, '--testnet']);
     expect(code).toBe(0);

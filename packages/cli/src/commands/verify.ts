@@ -143,7 +143,7 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
       process.stderr.write(`[DEBUG] Attempt ${String(attempt)} (${String(elapsedMs)}ms elapsed)...\n`);
     });
 
-    const isVerified = client.verifyAttestation(result.message, result.signature);
+    const isVerified = client.isWellFormedAttestation(result.message, result.signature);
 
     const output = {
       txHash,

@@ -12,7 +12,7 @@ describe('anchor-cctp verify', () => {
 
   beforeAll((done) => {
     server = createServer((req, res) => {
-      const url = req.url || '';
+      const url = req.url ?? '';
       if (url.includes('/v2/messages/') && url.includes(COMPLETE_HASH)) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
@@ -57,7 +57,7 @@ describe('anchor-cctp verify', () => {
   test('verify returns attestation complete JSON via CLI execution', async () => {
     const { stdout, code } = await runCli(
       ['verify', COMPLETE_HASH, '--source-domain', '0'],
-      { CIRCLE_ATTESTATION_BASE_URL: `http://127.0.0.1:${port}` }
+      { CIRCLE_ATTESTATION_BASE_URL: `http://127.0.0.1:${String(port)}` }
     );
     expect(code).toBe(0);
     const parsed = JSON.parse(stdout);
@@ -135,7 +135,7 @@ describe('anchor-cctp verify', () => {
     // http://127.0.0.1 is allowed for local testing — should fail with network error, not INVALID_CONFIG
     let stdoutData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -176,7 +176,7 @@ describe('anchor-cctp verify', () => {
   test('runVerifyCommand direct function execution and error handling', async () => {
     let stdoutData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -191,7 +191,7 @@ describe('anchor-cctp verify', () => {
     const code2 = await runVerifyCommand([
        '--tx-hash', COMPLETE_HASH,
        '--source-domain', '0',
-       '--base-url', `http://127.0.0.1:${port}`,
+       '--base-url', `http://127.0.0.1:${String(port)}`,
        '--max-retries', '2',
        '--poll-interval', '10'
     ]);
@@ -202,7 +202,7 @@ describe('anchor-cctp verify', () => {
     // Direct timeout / not found
     const code3 = await runVerifyCommand([
       PENDING_HASH,
-      '--base-url', `http://127.0.0.1:${port}`,
+      '--base-url', `http://127.0.0.1:${String(port)}`,
       '--max-retries', '1',
       '--poll-interval', '10'
     ]);

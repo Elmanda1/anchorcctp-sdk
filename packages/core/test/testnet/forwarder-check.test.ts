@@ -6,7 +6,7 @@ function mockRpc(responses: unknown[]) {
   const calls: unknown[] = [];
   const queue = [...responses];
   const fetchImpl = jest.fn(async (_url: unknown, init: unknown) => {
-    calls.push(JSON.parse(String((init as { body: string }).body)).method);
+    calls.push(JSON.parse((init as { body: string }).body).method);
     const result = queue.shift();
     return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, result }) };
   }) as unknown as typeof fetch;

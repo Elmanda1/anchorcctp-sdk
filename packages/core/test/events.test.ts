@@ -61,7 +61,7 @@ describe('Typed Lifecycle Event Emitter', () => {
     const ee = createEventEmitter();
     const original = new Error('original');
     ee.on('onError', () => { throw new Error('handler boom'); });
-    ee.on('onError', (p) => expect(p.error).toBe(original));
+    ee.on('onError', (p) => { expect(p.error).toBe(original); });
     ee.emit('onError', { error: original, burnTxHash: '0x1' });
   });
 

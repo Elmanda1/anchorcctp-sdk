@@ -1,46 +1,4 @@
 {
-  "packages/cli/src/commands/verify.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    }
-  },
-  "packages/cli/test/domains.test.ts": {
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 1
-    }
-  },
-  "packages/cli/test/helpers.ts": {
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 2
-    }
-  },
-  "packages/cli/test/init.test.ts": {
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 2
-    }
-  },
-  "packages/cli/test/listen.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 1
-    },
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 2
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    }
-  },
-  "packages/cli/test/verify.test.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 2
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 3
-    }
-  },
   "packages/core/src/domains/index.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 4
@@ -52,22 +10,8 @@
     }
   },
   "packages/core/test/attestation.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 2
-    },
     "@typescript-eslint/no-deprecated": {
       "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 11
-    }
-  },
-  "packages/core/test/attestation/fees.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
     }
   },
   "packages/core/test/branch-coverage.test.ts": {
@@ -78,87 +22,6 @@
   "packages/core/test/cctp-message.test.ts": {
     "@typescript-eslint/no-deprecated": {
       "count": 6
-    }
-  },
-  "packages/core/test/decimals.test.ts": {
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    }
-  },
-  "packages/core/test/env-rpc.test.ts": {
-    "@typescript-eslint/array-type": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "packages/core/test/events.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 1
-    }
-  },
-  "packages/core/test/evm/burn.test.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "packages/core/test/integration/attestation.test.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/core/test/integration/testnet-gated.test.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    }
-  },
-  "packages/core/test/logger.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 1
-    }
-  },
-  "packages/core/test/mainnet-guards.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "packages/core/test/receive.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "packages/core/test/replay/file-store.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 2
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    }
-  },
-  "packages/core/test/testnet-config.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 15
-    }
-  },
-  "packages/core/test/testnet/forwarder-check.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-conversion": {
-      "count": 1
     }
   }
 }

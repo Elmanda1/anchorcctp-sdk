@@ -28,8 +28,9 @@ describe('Replay Guard & Idempotency Store', () => {
     expect(await s.isProcessed('0x1')).toBe(true);
     const retrieved = await s.getRecord('0x1');
     expect(retrieved).not.toBeNull();
-    expect(retrieved!.txHash).toBe('0xm');
-    expect(retrieved!.amount).toBe(10000000n);
+    if (!retrieved) throw new Error('fixture missing');
+    expect(retrieved.txHash).toBe('0xm');
+    expect(retrieved.amount).toBe(10000000n);
   });
 
   it('supports custom pluggable store adapter', async () => {
@@ -39,7 +40,7 @@ describe('Replay Guard & Idempotency Store', () => {
       markProcessed: async (h: string, r: SettlementRecord) => {
         customMap.set(h, r);
       },
-      getRecord: async (h: string) => customMap.get(h) || null,
+      getRecord: async (h: string) => customMap.get(h) ?? null,
     };
 
     const s = new ReplayStore(customAdapter);
@@ -61,7 +62,8 @@ describe('ReplayStore key normalization (in-memory)', () => {
     expect(await s.isProcessed(upper)).toBe(true);
     const record = await s.getRecord(upper);
     expect(record).not.toBeNull();
-    expect(record!.txHash).toBe('T1');
+    if (!record) throw new Error('fixture missing');
+    expect(record.txHash).toBe('T1');
   });
 
   it('in-memory store works without adapter', async () => {
@@ -125,7 +127,7 @@ describe('FileReplayStore', () => {
 
     const fresh = new FileReplayStore(storePath);
     expect(() => fresh.isProcessed(hash)).toThrow(ReplayStoreError);
-    expect(() => fresh.markProcessed(hash, { burnTxHash: hash, txHash: 'T2' })).toThrow(ReplayStoreError);
+    expect(() => { fresh.markProcessed(hash, { burnTxHash: hash, txHash: 'T2' }); }).toThrow(ReplayStoreError);
     expect(fs.readFileSync(storePath, 'utf8')).toBe('{"truncated":');
 
     const wrapped = new ReplayStore(new FileReplayStore(storePath));
@@ -176,7 +178,7 @@ describe('FileReplayStore', () => {
   it('round-trips bigint amount/dust through a real file (no TypeError)', async () => {
     const hash = '0x' + 'ab'.repeat(32);
     const adapter = new FileReplayStore(storePath);
-    expect(() =>
+    expect(() => {
       adapter.markProcessed(hash, {
         burnTxHash: hash,
         txHash: 'MINT1',
@@ -186,11 +188,12 @@ describe('FileReplayStore', () => {
         destinationAddress: 'GDEST',
         timestamp: '2026-09-25T00:00:00.000Z',
         status: 'settled',
-      }),
-    ).not.toThrow();
+      });
+    }).not.toThrow();
 
     // Fresh adapter = fresh read from disk, no shared in-memory state.
-    const reread = new FileReplayStore(storePath).getRecord(hash)!;
+    const reread = new FileReplayStore(storePath).getRecord(hash);
+    if (!reread) throw new Error('fixture missing');
     expect(reread.amount).toBe(10000000n);
     expect(typeof reread.amount).toBe('bigint');
     expect(reread.dust).toBe(0n);
@@ -214,7 +217,8 @@ describe('FileReplayStore', () => {
       status: 'submitted',
       timestamp: '2026-09-25T00:00:00.000Z',
     });
-    const reread = new FileReplayStore(storePath).getRecord(hash)!;
+    const reread = new FileReplayStore(storePath).getRecord(hash);
+    if (!reread) throw new Error('fixture missing');
     expect(reread.status).toBe('submitted');
     expect(reread.amount).toBeUndefined();
     expect(reread.dust).toBeUndefined();

@@ -119,7 +119,7 @@ describe('Decimal Conversion & Dust Math', () => {
       const tooManyStroops = maxStroops + 1n;
       const whole = tooManyStroops / 10_000_000n;
       const frac = tooManyStroops % 10_000_000n;
-      const str = `${whole}.${frac.toString().padStart(7, '0')}`;
+      const str = `${String(whole)}.${frac.toString().padStart(7, '0')}`;
       expect(() => parseStellarUnits(str)).toThrow(InvalidAmountError);
     });
   });

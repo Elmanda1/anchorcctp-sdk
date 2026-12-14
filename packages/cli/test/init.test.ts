@@ -139,11 +139,11 @@ describe('anchor-cctp init', () => {
     let stdoutData = '';
     let stderrData = '';
     const writeStdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
     const writeStderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation((str) => {
-      stderrData += str;
+      stderrData += String(str);
       return true;
     });
 

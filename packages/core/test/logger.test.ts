@@ -71,7 +71,7 @@ describe('Structured JSON Logger', () => {
     try {
       (globalThis as any).process = undefined;
       const log = createLogger('browser-safe');
-      expect(() => log.info('no crash')).not.toThrow();
+      expect(() => { log.info('no crash'); }).not.toThrow();
     } finally {
       (globalThis as any).process = orig;
     }

@@ -21,10 +21,10 @@ export function runCli(
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => {
-      stdout += d.toString();
+      stdout += String(d);
     });
     child.stderr.on('data', (d) => {
-      stderr += d.toString();
+      stderr += String(d);
     });
     child.on('close', (code) => {
       res({ stdout, stderr, code: code ?? 0 });

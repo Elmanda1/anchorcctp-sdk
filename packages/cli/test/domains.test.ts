@@ -17,7 +17,7 @@ describe('anchor-cctp domains', () => {
   test('runDomainsCommand direct function execution', async () => {
     let stdoutData = '';
     const writeSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {
-      stdoutData += str;
+      stdoutData += String(str);
       return true;
     });
 
