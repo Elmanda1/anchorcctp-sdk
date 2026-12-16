@@ -81,7 +81,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `bash tasks/plan_verify.sh P4 P5 P6 P7` all PASS, and core coverage ≥90%
 
 ### P8: Fast-source registry flag (Dev B, XS)
-- [ ] Every `DomainMeta` defines `fastSource`, and domain 27 is `false`
+- [x] Every `DomainMeta` defines `fastSource`, and domain 27 is `false`
 
 **Files:** `core/src/domains/index.ts`, `core/test/domains.test.ts` · **Deps:** none
 

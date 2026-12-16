@@ -136,6 +136,18 @@ describe('planBurn', () => {
     expect(resolveTransferMode(0, undefined)).toBe('fast');
   });
 
+  // Source: https://developers.circle.com/cctp/concepts/supported-chains-and-domains
+  // ("Source (Fast transfer)" column), read 2026-12-16.
+  test('defaults to standard for sources without Circle Fast Transfer', () => {
+    for (const id of [9, 15, 17, 29, 31, 32, 33, 1, 7, 8, 13, 16, 18, 19, 26]) {
+      expect(resolveTransferMode(id, undefined)).toBe('standard');
+    }
+    for (const id of [0, 2, 3, 5, 6, 10, 11, 12, 14, 21, 22, 25, 28, 30, 37]) {
+      expect(resolveTransferMode(id, undefined)).toBe('fast');
+    }
+    expect(resolveTransferMode(15, 'fast')).toBe('fast');
+  });
+
   test('planBurn derives the default tier from sourceChainDomain', () => {
     expect(planBurn({ ...base, sourceChainDomain: 1 }).minFinalityThreshold).toBe(2000);
     expect(planBurn({ ...base, sourceChainDomain: 6 }).minFinalityThreshold).toBe(1000);

@@ -22,6 +22,24 @@ describe('CCTP Domain ID Registry', () => {
     expect(isSupportedDomain(8)).toBe(true);
   });
 
+  it('marks Stellar as not a fast source', () => {
+    expect(CCTP_DOMAINS[27]?.fastSource).toBe(false);
+    expect(getDomainMeta(27).fastSource).toBe(false);
+  });
+
+  it("fastSource matches Circle's Fast Transfer source list", () => {
+    // Source: https://developers.circle.com/cctp/concepts/supported-chains-and-domains
+    // "Source (Fast transfer)" column, read 2026-12-16.
+    const expected = [0, 2, 3, 5, 6, 10, 11, 12, 14, 21, 22, 25, 28, 30, 37];
+    const actual: number[] = [];
+    for (const key of Object.keys(CCTP_DOMAINS)) {
+      const meta = CCTP_DOMAINS[Number(key)];
+      expect(typeof meta?.fastSource).toBe('boolean');
+      if (meta?.fastSource === true) actual.push(Number(key));
+    }
+    expect(actual.sort((a, b) => a - b)).toEqual(expected);
+  });
+
   it('Starknet is not classified as EVM', () => {
     expect(CCTP_DOMAINS[25]).toBeDefined();
     expect(CCTP_DOMAINS[25]?.networkType).not.toBe('EVM');
