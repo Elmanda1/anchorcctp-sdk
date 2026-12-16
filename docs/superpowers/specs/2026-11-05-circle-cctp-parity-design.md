@@ -4,8 +4,8 @@ Status: proposed | Date: 2026-11-05 | Scope: CCTP V2 USDC parity on Stellar (Dom
 > **Status note (2026-12).** The current contract is `tasks/SPEC-phase2.md`; this document is
 > background. Implemented so far: P2 (source tx hashes), P3 (non-EVM receive), P4 (hookData
 > envelope), P5 (hook metadata on `receive()`), P6 (finality, fee and degraded reporting), P7
-> (exact Fast fee sizing and Fast allowance), P8 (Fast-source flag) and P10 (`hook` CLI command).
-> P9 (CLI `verify`/`listen` parity) is not built yet. User docs: `docs/api-reference.md` and `apps/docs`.
+> (exact Fast fee sizing and Fast allowance), P8 (Fast-source flag), P9 (CLI `verify` takes non-EVM hashes and prints finality, fee
+> and hook; `listen` unchanged) and P10 (`hook` CLI command). User docs: `docs/api-reference.md` and `apps/docs`.
 
 
 ## 1. Scope and Goals
