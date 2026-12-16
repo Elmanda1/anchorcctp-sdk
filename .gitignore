@@ -27,3 +27,6 @@ apps/docs/.vitepress/dist/
 graphify-out/
 
 apps/demo/*.mp4
+apps/demo/playwright-report/
+apps/demo/test-results/
+apps/demo/blob-report/

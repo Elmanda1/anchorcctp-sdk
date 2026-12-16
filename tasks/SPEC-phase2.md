@@ -242,6 +242,7 @@ Tests sit only at these public seams. Boundary fakes return data recorded from t
 | S4 | CLI process: argv in, stdout/stderr/exit code out | the JSON contract, secret handling, actionable errors | SDK internals |
 | S5 | `createRelay` with a local HTTP receiver | signing, retries, dead-letter, routing, the SEP body, URL safety, log persistence | the real Anchor Platform |
 | S6 | Testnet scripts (`testnet:send`, `e2e-phase2`) | real contract, Iris and EVM behaviour; this is the SOW evidence | regressions between runs (not run in CI) |
+| S7 | Browser E2E (`apps/demo/e2e/*.spec.ts`, Playwright Chromium) | real Vite UI + `serve.cjs` API + Freighter bridge + Relay SSE panel + error states | live mainnet wallet signing |
 
 ## 8. Definition of Done (project-wide, reused unchanged)
 

@@ -26,11 +26,28 @@ export interface ErrorPayload {
   burnTxHash?: string;
 }
 
+export interface SendBurnedPayload {
+  idempotencyKey: string;
+  burnTxHash: string;
+  destinationDomain: number;
+  cctpAmount: bigint;
+  dustStroops: bigint;
+}
+
+export interface SendAttestedPayload {
+  idempotencyKey: string;
+  burnTxHash: string;
+  destinationDomain: number;
+  message: string;
+}
+
 export interface AnchorCCTPEvents {
   onReceiving: ReceivingPayload;
   onSettled: SettledPayload;
   onDustCollected: DustCollectedPayload;
   onError: ErrorPayload;
+  'send.burned': SendBurnedPayload;
+  'send.attested': SendAttestedPayload;
 }
 
 export type EventKey = keyof AnchorCCTPEvents;

@@ -229,4 +229,12 @@ export default defineConfig({
       },
     },
   },
+  preview: {
+    proxy: {
+      '/api': {
+        target: `http://localhost:${process.env.E2E_API_PORT ?? '3001'}`,
+        changeOrigin: true,
+      },
+    },
+  },
 })

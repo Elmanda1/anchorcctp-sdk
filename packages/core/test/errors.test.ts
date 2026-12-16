@@ -12,6 +12,11 @@ import {
   AttestationRequestError,
   ForwarderContractError,
   InvalidConfigError,
+  FastTransferUnsupportedError,
+  DestinationNotSupportedError,
+  BurnFailedError,
+  IdempotencyConflictError,
+  DestinationMintError,
 } from '../src/index';
 import type { SorobanTransport } from '../src/index';
 
@@ -145,6 +150,29 @@ describe('Typed Error Classes', () => {
     expect(err.storePath).toBe('/var/lib/anchor/replay.json');
     expect(err.message).toContain('corrupt JSON');
     expect(err.remediation).toContain('do not clear');
+  });
+
+  it('outbound errors expose stable codes', () => {
+    const cases = [
+      new FastTransferUnsupportedError(27),
+      new DestinationNotSupportedError(27, 'cannot send to Stellar'),
+      new BurnFailedError('key-1', 'simulate failed', 'InvalidAmount', 7100),
+      new IdempotencyConflictError('key-1'),
+      new DestinationMintError(6, 'reverted'),
+    ];
+    expect(cases.map((e) => e.code)).toEqual([
+      'FAST_TRANSFER_UNSUPPORTED',
+      'DESTINATION_NOT_SUPPORTED',
+      'BURN_FAILED',
+      'IDEMPOTENCY_CONFLICT',
+      'DESTINATION_MINT_FAILED',
+    ]);
+    for (const err of cases) {
+      expect(err.remediation.length).toBeGreaterThan(0);
+    }
+    const burnErr = cases[2] as BurnFailedError;
+    expect(burnErr.sorobanErrorName).toBe('InvalidAmount');
+    expect(burnErr.contractCode).toBe(7100);
   });
 });
 

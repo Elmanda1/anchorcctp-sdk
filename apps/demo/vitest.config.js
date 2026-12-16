@@ -12,5 +12,8 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     envDir: emptyEnvDir,
+    test: {
+      exclude: ['**/node_modules/**', '**/dist/**', 'e2e/**'],
+    },
   }),
 )

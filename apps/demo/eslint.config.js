@@ -15,7 +15,7 @@ const unusedVars = [
 ]
 
 export default defineConfig([
-  globalIgnores(['dist', 'dist-server']),
+  globalIgnores(['dist', 'dist-server', 'playwright-report', 'test-results', 'blob-report']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -43,7 +43,9 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
       parserOptions: {
-        projectService: true,
+        projectService: {
+          allowDefaultProject: ['playwright.config.ts', 'e2e/*.ts'],
+        },
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -53,7 +55,7 @@ export default defineConfig([
   },
   {
     // Server code and tests run in Node / vitest.
-    files: ['server/**/*.ts', 'src/**/*.test.{ts,tsx}'],
+    files: ['server/**/*.ts', 'src/**/*.test.{ts,tsx}', 'e2e/**/*.ts', 'playwright.config.ts'],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
   {

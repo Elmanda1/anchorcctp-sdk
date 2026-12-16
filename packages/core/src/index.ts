@@ -87,3 +87,13 @@ export * from './testnet/forwarder-check.js';
 export * from './evm/hook.js';
 export * from './evm/burn.js';
 
+/**
+ * Outbound CCTP (Stellar -> EVM/Solana) burn planner, XDR builder, and idempotent send().
+ */
+export * from './send/addresses.js';
+export * from './send/store.js';
+export * from './send/file-store.js';
+export * from './send/plan.js';
+export * from './send/xdr.js';
+export * from './send/index.js';
+

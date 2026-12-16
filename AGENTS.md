@@ -34,6 +34,15 @@ re-run `--suppress-all`; after fixing suppressed violations run `npm run lint:pr
 `core` coverage must stay ≥ 90% lines. If a change drops it, add tests before requesting review,
 don't lower the threshold in `jest.config`.
 
+### Legit Testing Standard (4 Tiers, Mandatory)
+
+Unit mocks alone are never sufficient for user-facing or boundary-crossing code. Every deliverable must satisfy the applicable tiers:
+
+1. **Tier 1 — Unit & Security Invariants (Jest / Vitest):** Pure `BigInt` math, frame/hook encoding, error codes, ≥ 90% coverage across `branches`, `functions`, `lines`, `statements`, plus per-module ratchet floors (`scripts/coverage-floors.json`).
+2. **Tier 2 — Real Process, Filesystem & Built-Artifact Tests:** Spawned compiled CLI binary (`packages/cli/dist/index.js`), crash/atomic persistence tests on `FileReplayStore`/`FileOutboundStore`, and CJS+ESM `dist/` import smoke checks.
+3. **Tier 3 — Real HTTP / SSE / Socket Integration:** Spawned `@anchor-cctp/relay` server against real `node:http` webhook/SEP receivers, testing real HMAC signatures, `401` bearer auth, `3xx` redirect refusal, SSE `/deliveries/stream`, and `SIGKILL`/restart recovery.
+4. **Tier 4 — Real Browser E2E (Playwright Chromium):** `npm run test:e2e` (`apps/demo/e2e/*.spec.ts`) driving the live demo server (`SIM_MODE=true`) and Vite UI in headless Chromium (zero console/page errors, inbound/outbound/relay UI flows, error states). Runs in CI (`e2e-browser` job).
+
 ## 2. Security Checklist (verify before every PR touching money-moving logic)
 
 Money-moving logic = anything in `attestation/`, `decimals/`, `forwarder/`, `trustline/`, `send/`, `hooks/`, `relay/src/dispatch/`.
