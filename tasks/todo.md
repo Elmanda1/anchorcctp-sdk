@@ -35,9 +35,9 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Deps:** none
 
 ### P2: Normalise non-EVM burn hashes (Dev A, M)
-- [ ] `normalizeSourceTxHash` matches every row of spec §4.1, and a wrong length per type throws `InvalidSourceTxHashError`
-- [ ] Base58 is decoded internally, with no new dependency
-- [ ] `normalizeBurnTxHash` is still exported, unchanged, and marked deprecated
+- [x] `normalizeSourceTxHash` matches every row of spec §4.1, and a wrong length per type throws `InvalidSourceTxHashError`
+- [x] Base58 is decoded internally, with no new dependency
+- [x] `normalizeBurnTxHash` is still exported, unchanged, and marked deprecated
 
 **Files:** `core/src/source-tx.ts`, `core/src/internal/base58.ts`, `core/src/errors/index.ts`, `core/test/source-tx.test.ts`, `core/test/internal/base58.test.ts`, `core/src/index.ts` · **Deps:** P1
 

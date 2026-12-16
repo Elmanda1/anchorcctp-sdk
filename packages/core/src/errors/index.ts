@@ -24,6 +24,19 @@ export class InvalidDomainError extends AnchorCCTPError {
 }
 
 /**
+ * Thrown when a burn transaction hash is not valid for its source chain's native format.
+ */
+export class InvalidSourceTxHashError extends AnchorCCTPError {
+  readonly code = 'INVALID_SOURCE_TX_HASH';
+  readonly remediation =
+    'Pass the burn transaction hash in its source chain\'s native form: 0x+64 hex for EVM, base58 signature for Solana, base58 digest for Sui, 0x hex for Aptos/Starknet.';
+
+  constructor(public readonly sourceDomain: number, public readonly hash: string, reason: string) {
+    super(`Invalid burn tx hash for domain ${String(sourceDomain)}: ${reason}.`);
+  }
+}
+
+/**
  * Thrown when an invalid or non-positive amount is passed for token conversion.
  */
 export class InvalidAmountError extends AnchorCCTPError {

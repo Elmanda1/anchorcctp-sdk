@@ -1,5 +1,6 @@
 import {
   InvalidDomainError,
+  InvalidSourceTxHashError,
   InvalidAmountError,
   AttestationTimeoutError,
   TrustlineMissingError,
@@ -22,6 +23,15 @@ describe('Typed Error Classes', () => {
     expect(err.domainId).toBe(999);
     expect(err.remediation).toContain('supported sourceDomain');
     expect(err.message).toContain('999');
+  });
+
+  it('InvalidSourceTxHashError stores domain, hash and reason', () => {
+    const err = new InvalidSourceTxHashError(5, 'abc', 'expected 64 bytes');
+    expect(err.code).toBe('INVALID_SOURCE_TX_HASH');
+    expect(err.sourceDomain).toBe(5);
+    expect(err.hash).toBe('abc');
+    expect(err.remediation).toContain('base58 signature for Solana');
+    expect(err.message).toBe('Invalid burn tx hash for domain 5: expected 64 bytes.');
   });
 
   it('InvalidAmountError stores code and remediation', () => {
