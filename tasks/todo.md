@@ -98,8 +98,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `cli/src/commands/hook.ts`, `cli/src/index.ts`, `cli/test/hook.test.ts` · **Deps:** P4
 
 ### P11: Parity docs (Dev B, M)
-- [ ] `docs/SEP-CCTP.md` documents the `ACTP` envelope and the trust rule
-- [ ] The parity spec, `docs/api-reference.md` and the `apps/docs` pages cover non-EVM sources, Fast reporting and hooks
+- [x] `docs/SEP-CCTP.md` documents the `ACTP` envelope and the trust rule
+- [x] The parity spec, `docs/api-reference.md` and the `apps/docs` pages cover non-EVM sources, Fast reporting and hooks
 
 **Deps:** P2–P10
 

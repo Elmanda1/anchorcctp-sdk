@@ -175,6 +175,60 @@ Source registry (authoritative in `@anchor-cctp/core-sdk` `CCTP_DOMAINS`,
 - Never silent, never unbounded. Refusal MUST surface an actionable error, not a
   hung transfer.
 
+### AnchorCCTP hookData metadata envelope (ACTP)
+
+Circle's `CctpForwarder` reads the start of the CCTP `hookData` and ignores any bytes after it.
+AnchorCCTP uses those trailing bytes for an optional metadata envelope, so a burner can attach
+a memo, an anchor transaction ID or a route ID without changing what the forwarder does. A
+standalone envelope with no forwarder segment is also valid, for EVM destinations.
+
+Circle forwarder segment (unchanged):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 24 | Not checked on-chain |
+| 24 | 4 | Version, u32 big-endian, must be `0` |
+| 28 | 4 | Recipient length `L`, u32 big-endian |
+| 32 | `L` | Recipient StrKey (`G`, `C` or `M`), UTF-8 |
+
+AnchorCCTP envelope (starts at offset `32 + L`, or at offset 0 when standalone):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `"ACTP"` (`0x41435450`) |
+| 4 | 1 | Envelope version, `1` |
+| 5 | n | TLV entries: u8 type, u16 big-endian length, value |
+
+| Type | Field | Value |
+|---|---|---|
+| `0x01` | `memo` | First byte is the subtype: `0` text (1..28 bytes UTF-8), `1` id (u64 big-endian, 8 bytes), `2` hash (32 bytes) |
+| `0x02` | `anchorTransactionId` | 1..64 bytes, valid UTF-8 |
+| `0x03` | `routeId` | 1..32 ASCII characters matching `[a-z0-9-]` |
+| `0x04` | `opaque` | 1..256 bytes |
+
+Rules:
+
+- The envelope is at most 1024 bytes.
+- Each known type may appear once. Types outside `0x01`..`0x04` are not errors. Decoders return them as `unknownEntries` and keep their bytes.
+- A decoder never throws on a foreign or malformed envelope. It returns no `metadata` instead. It throws only when the input is not hex.
+
+Worked example. A standalone envelope with `routeId` `demo`:
+
+```
+0x414354500103000464656d6f
+  41435450  magic "ACTP"
+  01        envelope version
+  03        type routeId
+  0004      length 4
+  64656d6f  "demo"
+```
+
+`decodeHookData('0x414354500103000464656d6f')` returns `metadata: { routeId: 'demo' }`.
+
+Trust rule: the burner chose the hookData, so treat it as a routing hint only. Never use it as
+authority for an amount or a recipient. The amount comes from the attested burn message, and the
+mint recipient comes from the attested frame and the forwarder.
+
 ## Design Rationale
 
 - **`stellar.toml` over a new registry.** Wallets already resolve anchors via

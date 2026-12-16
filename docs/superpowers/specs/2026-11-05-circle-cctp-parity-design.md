@@ -1,6 +1,13 @@
 # Circle CCTP Official-Parity Specification for Stellar
 Status: proposed | Date: 2026-11-05 | Scope: CCTP V2 USDC parity on Stellar (Domain 27) | Reviewer: user
 
+> **Status note (2026-12).** The current contract is `tasks/SPEC-phase2.md`; this document is
+> background. Implemented so far: P2 (source tx hashes), P3 (non-EVM receive), P4 (hookData
+> envelope), P5 (hook metadata on `receive()`), P6 (finality, fee and degraded reporting), P7
+> (exact Fast fee sizing and Fast allowance), P8 (Fast-source flag) and P10 (`hook` CLI command).
+> P9 (CLI `verify`/`listen` parity) is not built yet. User docs: `docs/api-reference.md` and `apps/docs`.
+
+
 ## 1. Scope and Goals
 Define normative mappings from Circle CCTP V2 protocols to AnchorCCTP on Stellar.
 Enforce inbound burn/attest/mint (EVM → Stellar), forwarder contract rules, and decimal

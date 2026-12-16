@@ -16,6 +16,7 @@ Comprehensive reference documentation for `@anchor-cctp/core` and `@anchor-cctp/
 9. [Lifecycle Events](#9-lifecycle-events)
 10. [Error Classes & Codes](#10-error-classes--codes)
 11. [CLI Commands](#11-cli-commands)
+12. [Source Hashes, Hooks and Fast Transfers](#12-source-hashes-hooks-and-fast-transfers)
 
 ---
 
@@ -180,7 +181,10 @@ client.on('onReceiving', ({ burnTxHash, status, attempt, sourceDomain }) => { ..
 client.on('onSettled', ({ amount, dust, txHash, destinationAddress, timestamp }) => { ... });
 client.on('onDustCollected', ({ amount, collector, burnTxHash }) => { ... });
 client.on('onError', ({ error, burnTxHash }) => { ... });
+client.on('onDegraded', ({ burnTxHash, sourceDomain, reason }) => { ... });
 ```
+
+`onDegraded` is the spec's `transfer.degraded` event. It fires once per `receive()` when Iris reports `delayReason: 'insufficient_fee'`: a Fast burn whose `maxFee` was too low was downgraded to Standard. Polling continues within the existing deadline.
 
 ---
 
@@ -197,6 +201,9 @@ All errors inherit from `AnchorCCTPError` and include structured `code` and `rem
 | `MintFailedError` | `MINT_FAILED` | Verify forwarder contract deployment, destination account status, or retry mint transaction. |
 | `TrustlineCreationError` | `TRUSTLINE_CREATION_FAILED` | Ensure destination account is funded with sufficient XLM to cover base reserves or increase spendCapXlm. |
 | `ReplayTransferError` | `REPLAY_TRANSFER` | This burn transaction has already been processed and settled. Check existing settlement records. |
+| `InvalidSourceTxHashError` | `INVALID_SOURCE_TX_HASH` | Pass the burn hash in its source chain's native form: `0x` + 64 hex for EVM, base58 for Solana and Sui, `0x` hex for Aptos and Starknet. |
+| `HookDataError` | `INVALID_HOOK_DATA` | Check hookData limits: memo text up to 28 bytes, `anchorTransactionId` up to 64 bytes, `routeId` `[a-z0-9-]` up to 32, `opaque` up to 256 bytes, and a valid G/C/M forward recipient. |
+| `FastTransferUnavailableError` | `FAST_TRANSFER_UNAVAILABLE` | Circle's Fast allowance could not be read or is too low. Lower the amount or request `'standard'`. The SDK never downgrades silently. |
 
 ---
 
@@ -208,3 +215,96 @@ All errors inherit from `AnchorCCTPError` and include structured `code` and `rem
 | `anchor-cctp init` | Generates standard `stellar.toml` CCTP block. | JSON config summary to `stdout` |
 | `anchor-cctp verify <txHash>` | Queries and verifies Circle Iris attestation status. | JSON attestation status to `stdout` |
 | `anchor-cctp listen <address>` | Streams inbound CCTP transfers for a Stellar address. | NDJSON event stream to `stdout` |
+
+---
+
+## 12. Source Hashes, Hooks and Fast Transfers
+
+### `normalizeSourceTxHash(sourceDomain, hash)`
+
+Returns the canonical burn hash for a source domain. Throws `InvalidDomainError` or `InvalidSourceTxHashError`.
+
+| Source | Accepted form | Canonical form |
+|---|---|---|
+| EVM | `0x` + 64 hex | lowercase |
+| Solana (5) | base58, 64-byte signature | unchanged, case-sensitive |
+| Sui (8) | base58, 32-byte digest | unchanged, case-sensitive |
+| Aptos (9), Starknet (25) | `0x` + 1..64 hex | lowercase, left-padded to 64 hex |
+
+```ts
+import { normalizeSourceTxHash } from '@anchor-cctp/core-sdk';
+
+normalizeSourceTxHash(9, '0xABC'); // '0x000...0abc' (64 hex digits)
+```
+
+Replay keys: EVM keeps the v1 lowercased `0x` key. Non-EVM sources use `${sourceDomain}:${canonicalHash}`. For Aptos and Starknet the legacy v1 key is also checked, so an upgrade never credits a transfer twice.
+
+### `encodeHookData(input)` and `decodeHookData(hex)`
+
+`encodeHookData({ forwardRecipient?, metadata? })` returns `0x` hookData. It throws `HookDataError` on invalid input or when both fields are missing. `decodeHookData(hex)` returns `DecodedHookData`. It never throws on a foreign or malformed envelope, only on non-hex input. Byte layout: see `docs/SEP-CCTP.md`.
+
+Types: `Memo` (`{ type: 'text'; value: string } | { type: 'id'; value: bigint } | { type: 'hash'; value: Uint8Array }`), `HookMetadata` (`memo?`, `anchorTransactionId?`, `routeId?`, `opaque?`) and `DecodedHookData` (`forwardRecipient?`, `metadata?`, `unknownEntries`, `raw`).
+
+```ts
+import { encodeHookData, decodeHookData } from '@anchor-cctp/core-sdk';
+
+const hookData = encodeHookData({ metadata: { routeId: 'demo' } });
+// '0x414354500103000464656d6f'
+decodeHookData(hookData).metadata; // { routeId: 'demo' }
+```
+
+The hookData is chosen by the burner. Treat it as a routing hint, never as authority for an amount or a recipient.
+
+### `ReceiveResult.hook`, `finality` and `fee`
+
+`receive()` returns these extra fields:
+
+- `hook: DecodedHookData`: the decoded hookData of the attested burn.
+- `finality: { requested: number; executed: number; mode: 'fast' | 'standard' }`: `requested` is the `minFinalityThreshold` of the burn, `executed` is `finalityThresholdExecuted` from the attested frame, and `mode` is `'fast'` when `executed <= 1000`.
+- `fee: { max: bigint; executed: bigint }`: the burn's `maxFee` and the fee actually charged, in 6-decimal base units.
+
+```ts
+const result = await cctp.receive({ burnTxHash, sourceDomain: 5, destinationAddress });
+console.log(result.finality.mode, result.fee.executed, result.hook.metadata?.routeId);
+```
+
+### `DomainMeta.fastSource`
+
+`CCTP_DOMAINS[id].fastSource` is `true` when Circle supports Fast Transfer from that source. Stellar (27) is `false`. `instantFinality` is informational only. The default transfer mode is `'standard'` for sources where `fastSource` is `false`.
+
+```ts
+import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk';
+
+CCTP_DOMAINS[6]?.fastSource; // true (Base)
+```
+
+### `resolveMaxFee(amount, minimumFeeBps, opts?)`
+
+Converts Circle's `minimumFee` (basis points, a ratio such as `1.3`) to a `maxFee` in base units. Exact integer math, rounds up, adds a `1` bp buffer by default. `opts.bufferBps` replaces the buffer. A zero quote returns `0n`. Throws `BurnError` (`INVALID_BURN_AMOUNT`) when the fee is not below the amount.
+
+```ts
+import { resolveMaxFee } from '@anchor-cctp/core-sdk';
+
+resolveMaxFee(1_000_000n, 1.3); // 230n (1.3 bps + 1 bp buffer)
+resolveMaxFee(1_000_000n, 1.3, { bufferBps: 0 }); // 130n
+```
+
+### `fetchFastBurnAllowance(options?)`
+
+Reads Circle's remaining Fast allowance (`GET /v2/fastBurn/USDC/allowance`) into `{ allowance: bigint; lastUpdated: string }`, in 6-decimal base units, without floats. It fails closed with `FastTransferUnavailableError`; it never falls back to Standard. Options: `baseUrl`, `fetch`.
+
+```ts
+import { fetchFastBurnAllowance } from '@anchor-cctp/core-sdk';
+
+const { allowance } = await fetchFastBurnAllowance();
+```
+
+### `assertWithinFastAllowance(amount, allowance)`
+
+Throws `FastTransferUnavailableError` when `amount` is above `allowance`. `planBurn` applies the same check when you pass `fastAllowance` and the mode is `'fast'`.
+
+```ts
+import { assertWithinFastAllowance } from '@anchor-cctp/core-sdk';
+
+assertWithinFastAllowance(5_000_000n, 10_000_000n); // passes
+```
