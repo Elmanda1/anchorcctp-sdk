@@ -80,14 +80,14 @@ No existing tool solves this at the anchor-integration layer: Anchor Platform (S
 
 ### 4.2 Out of Scope
 
-- SEP-6/24 auto-deposit triggering (separate project: "Hook Relay")
+- ~~SEP-6/24 auto-deposit triggering (separate project: "Hook Relay")~~ — admitted in §14 (Phase 2)
 - Anchor Platform plugin (Phase 2, post-SEP-adoption)
-- Outbound CCTP (fiat withdrawal / CCTP-out) SDK
+- ~~Outbound CCTP (fiat withdrawal / CCTP-out) SDK~~ — admitted in §14 (Phase 2)
 - Soroban smart contract for CCTP routing
 - Full observability/APM dashboard (basic error logging only)
 - Multi-sig / institutional custody integration
 - KYC/AML, fiat settlement, regulatory compliance logic
-- CCTP Hooks (arbitrary metadata) — documented as future extension only
+- ~~CCTP Hooks (arbitrary metadata) — documented as future extension only~~ — admitted in §14 (Phase 2)
 - Native mobile app; non-Freighter wallets (Rabby, MetaMask Snap, etc.)
 - On-chain CCTP event indexer
 - Formal security audit / formal verification of the SDK
@@ -275,6 +275,5 @@ Approved by the Phase 2 Instawards Statement of Work (30-day scoped engagement, 
 - Full APM / observability analytics dashboard UI
 - Multi-sig or institutional custody integrations
 - KYC/AML, fiat banking rails, or regulatory compliance logic
-- Custom on-chain protocol launches outside CCTP
 - Mobile native apps beyond responsive web
 - Formal security audit, guaranteed production SLA, or paid support tier

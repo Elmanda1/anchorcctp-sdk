@@ -45,7 +45,7 @@ both() { # status status -> combined
 # ---------- Phase Z ----------
 Z1() { report Z1 "$(ok bash -c 'grep -q "^## 14. Phase 2" docs/PRD.md && grep -q "send/" AGENTS.md')" "PRD Phase 2 section + AGENTS.md lists send/"; }
 Z2() { report Z2 "$(ok bash -c 'grep -qi "lines" docs/evidence/phase2/00-baseline.md && ! grep -q "_Not yet run" tasks/plan.md')" "baseline recorded"; }
-Z3() { report Z3 "$(ok grep -Eq 'Z3.*(Approved|approved) 20' tasks/SPEC-phase2.md)" "Juen confirms spec §7 test seams"; }
+Z3() { report Z3 "$(ok grep -Eq 'Z3.*Approved 20[0-9-]+ by Juen' tasks/SPEC-phase2.md)" "Juen confirms spec §7 test seams"; }
 
 # ---------- Phase P ----------
 P1() { report P1 "$(ok grep -q 'Iris-confirmed 20' tasks/SPEC-phase2.md)" "spec §4.1 Iris-confirmed note"; }
@@ -59,6 +59,7 @@ P8() { report P8 "$(test_named 'marks Stellar as not a fast source')" "fastSourc
 P9() { report P9 "$(test_named 'verify accepts a Solana signature and prints finality fee and hook')" "CLI verify parity"; }
 P10() { report P10 "$(test_named 'hook decode prints metadata as JSON')" "CLI hook command"; }
 P11() { report P11 "$(ok grep -q 'ACTP' docs/SEP-CCTP.md)" "SEP-CCTP documents ACTP envelope"; }
+X0() { report X0 "$(both "$(npm_version_is @anchor-cctp/core-sdk 1.1.0)" "$(npm_version_is @anchor-cctp/cli 1.1.0)")" "npm 1.1.0 baseline core-sdk + cli"; }
 X1() { report X1 "$(both "$(npm_version_is @anchor-cctp/core-sdk 1.2.0)" "$(npm_version_is @anchor-cctp/cli 1.2.0)")" "npm 1.2.0 core-sdk + cli"; }
 
 # ---------- Phase S ----------
@@ -110,7 +111,7 @@ X4() {
 }
 X5() { report X5 "$(ok bash -c 'f=docs/evidence/phase2/README.md; grep -q "Deliverable 1" $f && grep -q "Deliverable 2" $f && grep -q "Deliverable 3" $f && grep -Eqi "video.*https?://" $f')" "evidence pack + video link"; }
 
-ALL="Z1 Z2 Z3 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 X1 S1 S2 S3 S4 S5 S6 S7 S8 S9 X2 R0 R1 R2 R3 R4 R5 R6 R7 R8 R9 X3 D1 D2 D3 D4 D5 X4 X5"
+ALL="Z1 Z2 Z3 X0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 X1 S1 S2 S3 S4 S5 S6 S7 S8 S9 X2 R0 R1 R2 R3 R4 R5 R6 R7 R8 R9 X3 D1 D2 D3 D4 D5 X4 X5"
 for id in ${*:-$ALL}; do "$id"; done
 echo "---"
 echo "PASS $pass  FAIL $fail  BLOCKED $blocked  MANUAL $manual  SKIP $skip"

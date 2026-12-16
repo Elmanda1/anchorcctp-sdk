@@ -44,6 +44,7 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 - Z3 Confirm the test seams (spec §7) with Juen
 
 ### Phase P: CCTP v2 parity (W1, D1–D5)
+- X0 Publish the already-tagged `v1.1.0` baseline (`core-sdk@1.1.0`, `cli@1.1.0`) so Phase 2 versions start from a published base
 - P1 Spike: Iris hash format for domains 5 and 8
 - P2 An anchor can normalise Solana, Sui, Aptos and Starknet burn hashes
 - P3 An anchor can receive a Solana-sourced transfer without breaking v1 replay keys
@@ -109,6 +110,7 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 | Z1 | PRD has a Phase 2 section, and AGENTS.md §2 lists `send/` | grep |
 | Z2 | Baseline file records coverage and test count | grep |
 | Z3 | Seams confirmed | MANUAL |
+| X0 | npm shows 1.1.0 for core-sdk and cli | npm view |
 | P1 | Spec §4.1 carries an Iris-confirmed note | grep |
 | P2 | `normalizes base58 Solana signatures and Sui digests` | jest -t |
 | P3 | `receives a Solana-sourced transfer and refuses its replay` + `keeps v1 replay keys for EVM sources` | jest -t |

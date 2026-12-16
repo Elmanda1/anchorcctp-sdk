@@ -22,6 +22,12 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 
 ## Phase P: CCTP v2 parity (W1)
 
+### X0: Publish the v1.1.0 baseline (both, by D5, before X1)
+- [ ] From tag `v1.1.0` (`3e23e2d`): run the full gate, then `npm publish` for `@anchor-cctp/core-sdk` and `@anchor-cctp/cli`
+- [ ] `npm view` shows `1.1.0` for both
+
+**Deps:** none · **Note:** publishing is outward-facing; a person runs it
+
 ### P1: Spike: Iris hash format, domains 5 and 8 (Dev A, ≤2 h)
 - [ ] Iris sandbox queried with a real Solana Devnet signature and a real Sui testnet digest
 - [ ] Spec §4.1 gets a line `Iris-confirmed YYYY-MM-DD: …`, and the recorded responses are saved as fixtures under `packages/core/test/fixtures/iris/`

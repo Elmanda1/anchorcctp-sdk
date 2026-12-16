@@ -110,7 +110,7 @@ interface ReceiveResult {           // existing fields unchanged
 
 - New event: `transfer.degraded` fires when Iris reports `delayReason: 'insufficient_fee'`. Polling continues within the existing deadline.
 - `DomainMeta` gains `fastSource: boolean`. It is false for domain 27, because Circle lists Fast as N/A with Stellar as the source.
-- New pure helper: `resolveMaxFee(amount: bigint, minimumFeeBps: number, optsOrBuffer?: number | { bufferBps?: number }): bigint` (extending the existing `evm/burn.ts` signature backward-compatibly). It rounds up, and it scales bps to an integer before the multiply so no float touches an amount.
+- New pure helper: `resolveMaxFee(amount: bigint, minimumFeeBps: number, opts?: { bufferBps?: number }): bigint` (extending the existing `evm/burn.ts` signature backward-compatibly). It rounds up, and it scales bps to an integer before the multiply so no float touches an amount.
 - New Iris read: `fetchFastBurnAllowance()` calls `GET /v2/fastBurn/USDC/allowance`. A Fast burn above the allowance throws `FastTransferUnavailableError`. It never quietly downgrades to Standard.
 
 ### 4.4 `send()`
@@ -266,7 +266,7 @@ A task is done when its acceptance criteria are met **and** all of the following
 | Q2 | Testnet or mainnet for the outbound receipt | **Decided 2026-12-16:** Testnet (`Stellar -> Base Sepolia`) as the W2 gate, then one small mainnet send for the W4 E2E demo. Confirm with Chapter Lead (Kenny) that SOW "EVM/Solana" is satisfied via Stellar→Solana burn support + EVM live receipt + `DestinationMinter` interface. |
 | Q3 | Sprint start date (blank in the SOW) | **Decided 2026-12-16:** `D1 = 2026-12-16` (using relative D1–D20 workdays inside the 30-day window). |
 | Q4 | `.gitignore` vs `docs/` evidence | **Resolved 2026-12-16:** Verified `.gitignore` only ignores `docs/superpowers/*` (except `plans`/`specs`), not `docs/evidence/phase2/`. |
-| Z3 | Test seams S1–S6 approval | **Approved 2026-12-16:** Seams S1–S6 confirmed. |
+| Z3 | Test seams S1–S6 approval | **Approved 2026-12-16 by Juen:** Seams S1–S6 confirmed. |
 
 ## 10. Sources
 
