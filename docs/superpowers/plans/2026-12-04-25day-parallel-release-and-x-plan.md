@@ -1,3 +1,5 @@
+> **Status:** Superseded (2026-12-16). Active Phase 2 roadmap & schedule now live in `tasks/SPEC-phase2.md`, `tasks/plan.md`, and `tasks/todo.md` (D1 = 2026-12-16).
+
 # 25-Day Parallel Execution, npm Release & X Post Plan
 
 **Window:** 2026-12-04 (H+0) to 2026-12-29 (H+25)  

@@ -45,7 +45,7 @@ both() { # status status -> combined
 # ---------- Phase Z ----------
 Z1() { report Z1 "$(ok bash -c 'grep -q "^## 14. Phase 2" docs/PRD.md && grep -q "send/" AGENTS.md')" "PRD Phase 2 section + AGENTS.md lists send/"; }
 Z2() { report Z2 "$(ok bash -c 'grep -qi "lines" docs/evidence/phase2/00-baseline.md && ! grep -q "_Not yet run" tasks/plan.md')" "baseline recorded"; }
-Z3() { report Z3 MANUAL "Juen confirms spec §7 test seams"; }
+Z3() { report Z3 "$(ok grep -Eq 'Z3.*(Approved|approved) 20' tasks/SPEC-phase2.md)" "Juen confirms spec §7 test seams"; }
 
 # ---------- Phase P ----------
 P1() { report P1 "$(ok grep -q 'Iris-confirmed 20' tasks/SPEC-phase2.md)" "spec §4.1 Iris-confirmed note"; }
@@ -59,7 +59,7 @@ P8() { report P8 "$(test_named 'marks Stellar as not a fast source')" "fastSourc
 P9() { report P9 "$(test_named 'verify accepts a Solana signature and prints finality fee and hook')" "CLI verify parity"; }
 P10() { report P10 "$(test_named 'hook decode prints metadata as JSON')" "CLI hook command"; }
 P11() { report P11 "$(ok grep -q 'ACTP' docs/SEP-CCTP.md)" "SEP-CCTP documents ACTP envelope"; }
-X1() { report X1 "$(both "$(npm_version_is @anchor-cctp/core-sdk 1.1.0)" "$(npm_version_is @anchor-cctp/cli 1.1.0)")" "npm 1.1.0 core-sdk + cli"; }
+X1() { report X1 "$(both "$(npm_version_is @anchor-cctp/core-sdk 1.2.0)" "$(npm_version_is @anchor-cctp/cli 1.2.0)")" "npm 1.2.0 core-sdk + cli"; }
 
 # ---------- Phase S ----------
 S1() { report S1 "$(ok bash -c 'grep -q "TOKEN_MESSENGER_MINTER" packages/core/src/send/addresses.ts && grep -q "developers.circle.com" packages/core/src/send/addresses.ts')" "pinned outbound addresses with source"; }
@@ -74,7 +74,7 @@ S8() {
   report S8 "$(ok bash -c "grep -Eq '\b[0-9a-f]{64}\b' $f && grep -Eq '0x[0-9a-fA-F]{64}' $f")" "receipt has Stellar burn + EVM mint hash"
 }
 S9() { report S9 "$(ok grep -q 'send(' packages/core/README.md)" "core README send() example"; }
-X2() { report X2 "$(both "$(npm_version_is @anchor-cctp/core-sdk 1.2.0)" "$(npm_version_is @anchor-cctp/cli 1.2.0)")" "npm 1.2.0 core-sdk + cli"; }
+X2() { report X2 "$(both "$(npm_version_is @anchor-cctp/core-sdk 1.3.0)" "$(npm_version_is @anchor-cctp/cli 1.3.0)")" "npm 1.3.0 core-sdk + cli"; }
 
 # ---------- Phase R ----------
 R0() { report R0 "$(ok grep -Eq 'Q1.*(Decided|decided) 20' tasks/SPEC-phase2.md)" "hosting decision recorded"; }

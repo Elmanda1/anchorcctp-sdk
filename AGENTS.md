@@ -36,7 +36,7 @@ don't lower the threshold in `jest.config`.
 
 ## 2. Security Checklist (verify before every PR touching money-moving logic)
 
-Money-moving logic = anything in `attestation/`, `decimals/`, `forwarder/`, `trustline/`.
+Money-moving logic = anything in `attestation/`, `decimals/`, `forwarder/`, `trustline/`, `send/`, `hooks/`, `relay/src/dispatch/`.
 
 - [ ] No private key or secret is accepted, stored, or logged by this code path.
 - [ ] Any signing is delegated to a caller-supplied callback or explicit sponsor-key env var —

@@ -258,3 +258,23 @@ anchorcctp/
 ## 13. Next Step After This Instaward
 
 Primary path: apply to SCF Build Award for Phase 2 (Anchor Platform plugin, SEP-6/24 auto-deposit integration via the separate "Hook Relay" project).
+
+---
+
+## 14. Phase 2 (Instaward 2)
+
+Approved by the Phase 2 Instawards Statement of Work (30-day scoped engagement, `tasks/SPEC-phase2.md`). This section amends §4.2 to admit the following capabilities into active scope:
+
+1. **Full Circle CCTP v2 Protocol Parity** (`@anchor-cctp/core-sdk`, `@anchor-cctp/cli`): non-EVM source-chain burn hash normalization (Solana, Sui, Aptos, Starknet), arbitrary `hookData` anchor metadata envelope (`ACTP` trailing TLV bytes after the forwarder segment), executed finality/fee reporting and degradation events (`transfer.degraded`), Fast Transfer allowance checks, and `fastSource` domain metadata.
+2. **Outbound CCTP (`send()`)** (`@anchor-cctp/core-sdk`, `@anchor-cctp/cli`): Soroban `deposit_for_burn` invocation for Stellar → EVM/Solana burns, 7-to-6 BigInt decimal scaling with sub-stroop dust retention, Iris v2 outbound attestation polling, EVM `DestinationMinter` (`createEvmMinter`) + interface for non-EVM minters, and `anchor-cctp send` CLI command.
+3. **SEP-6/24 Anchor Hook Relay & E2E Demo** (`@anchor-cctp/relay`, `apps/demo`): authenticated Standard Webhooks HMAC dispatch, retry/backoff with persistent delivery logs, SEP-6/24 Anchor Platform callbacks, and live outbound + hookData + relay logs on `anchorcctp.dev`.
+
+**Explicitly Out of Scope (Phase 2 SOW):**
+- Full Java/Kotlin Anchor Platform plugin (the relay calls Anchor Platform's RPC/callback API externally)
+- Custom Soroban smart contract for CCTP routing
+- Full APM / observability analytics dashboard UI
+- Multi-sig or institutional custody integrations
+- KYC/AML, fiat banking rails, or regulatory compliance logic
+- Custom on-chain protocol launches outside CCTP
+- Mobile native apps beyond responsive web
+- Formal security audit, guaranteed production SLA, or paid support tier

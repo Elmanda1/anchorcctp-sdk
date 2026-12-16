@@ -6,19 +6,19 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 ## Phase Z: Scope and baseline (D1)
 
 ### Z1: Amend PRD for Phase 2 scope (Dev B, XS)
-- [ ] `docs/PRD.md` gains `## 14. Phase 2 (Instaward 2)`, which moves outbound, Hook Relay and CCTP Hooks out of §4.2 and carries the SOW out-of-scope list
-- [ ] AGENTS.md §2 money-moving dirs include `send/`, `hooks/` and `relay/src/dispatch/`
+- [x] `docs/PRD.md` gains `## 14. Phase 2 (Instaward 2)`, which moves outbound, Hook Relay and CCTP Hooks out of §4.2 and carries the SOW out-of-scope list
+- [x] AGENTS.md §2 money-moving dirs include `send/`, `hooks/` and `relay/src/dispatch/`
 
 **Files:** `docs/PRD.md`, `AGENTS.md` · **Deps:** none
 
 ### Z2: Record the baseline (Dev A, XS)
-- [ ] `docs/evidence/phase2/00-baseline.md` has the commit, core `Lines` % and test count from `npm run test -- --coverage`
-- [ ] `tasks/plan.md` Baseline section filled
+- [x] `docs/evidence/phase2/00-baseline.md` has the commit, core `Lines` % and test count from `npm run test -- --coverage`
+- [x] `tasks/plan.md` Baseline section filled
 
 **Deps:** Q4 resolved
 
 ### Z3: Confirm test seams (both, MANUAL)
-- [ ] Juen approves spec §7 seams S1–S6, or edits them
+- [x] Juen approves spec §7 seams S1–S6, or edits them (Approved 2026-12-16)
 
 ## Phase P: CCTP v2 parity (W1)
 
@@ -33,7 +33,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] Base58 is decoded internally, with no new dependency
 - [ ] `normalizeBurnTxHash` is still exported, unchanged, and marked deprecated
 
-**Files:** `core/src/source-tx.ts`, `core/src/internal/base58.ts`, `core/src/errors/index.ts`, `core/test/source-tx.test.ts`, `core/src/index.ts` · **Deps:** P1
+**Files:** `core/src/source-tx.ts`, `core/src/internal/base58.ts`, `core/src/errors/index.ts`, `core/test/source-tx.test.ts`, `core/test/internal/base58.test.ts`, `core/src/index.ts` · **Deps:** P1
 
 ### P3: Receive a Solana-sourced transfer (Dev A, M)
 - [ ] `receive()` with a source-5 burn and the recorded Iris fixture settles
@@ -69,7 +69,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `fetchFastBurnAllowance` parses the recorded response and fails closed on bad data
 - [ ] A Fast plan above the allowance throws `FastTransferUnavailableError`
 
-**Files:** `core/src/attestation/fees.ts`, `core/src/errors/index.ts`, `core/test/fees.test.ts`, `core/src/index.ts` · **Deps:** none · **Note:** P4 and P7 both touch `errors/index.ts`, so do them in sequence
+**Files:** `core/src/evm/burn.ts`, `core/src/attestation/fees.ts`, `core/src/errors/index.ts`, `core/test/evm/burn.test.ts`, `core/test/attestation/fees.test.ts`, `core/src/index.ts` · **Deps:** none · **Note:** Keep `resolveMaxFee` backward-compatible with `opts?: { bufferBps?: number }`. P4 and P7 both touch `errors/index.ts`, so do them in sequence
 
 ### Checkpoint P-b
 - [ ] `bash tasks/plan_verify.sh P4 P5 P6 P7` all PASS, and core coverage ≥90%
@@ -97,9 +97,9 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 
 **Deps:** P2–P10
 
-### X1: Release 1.1.0 (both, D5)
-- [ ] The full gate is green, the coverage report is saved to `docs/evidence/phase2/d1-coverage.txt`, and the CHANGELOG is updated
-- [ ] `npm view` shows `1.1.0` for `@anchor-cctp/core-sdk` and `@anchor-cctp/cli`
+### X1: Release 1.2.0 (both, D5)
+- [ ] The full gate is green, the coverage report is saved to `docs/evidence/phase2/d1-coverage.txt`, and `CHANGELOG.md` is created/updated (with `1.1.0` published as baseline)
+- [ ] `npm view` shows `1.2.0` for `@anchor-cctp/core-sdk` and `@anchor-cctp/cli`
 
 ### Checkpoint P-c (W1 exit)
 - [ ] P1–P11 and X1 all PASS. Review with Juen before W2
@@ -110,7 +110,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] The Stellar testnet and mainnet `TokenMessengerMinterV2` IDs, the USDC SAC and the EVM `MessageTransmitterV2` addresses are pinned, each with its source URL and date
 - [ ] The Iris query for a source-27 hash is confirmed and a recorded response is saved as a fixture
 
-**Files:** `core/src/send/addresses.ts`, `core/test/fixtures/iris/` · **Deps:** none
+**Files:** `core/src/send/addresses.ts`, `core/test/send/addresses.test.ts`, `core/test/fixtures/iris/` · **Deps:** none
 
 ### S2: Outbound errors (Dev A, S)
 - [ ] The six outbound errors from spec §4.5 have stable `code` values and a non-empty `remediation`
@@ -121,7 +121,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] The states run pending → burned → attested → minted, and a reused key with a different param fingerprint throws `IdempotencyConflictError`
 - [ ] An unreadable store throws `ReplayStoreError`, and a killed write leaves the last good state readable
 
-**Files:** `core/src/send/store.ts`, `core/src/send/file-store.ts`, `core/test/send-store.test.ts` · **Deps:** S2
+**Files:** `core/src/send/store.ts`, `core/src/send/file-store.ts`, `core/test/send/store.test.ts`, `core/test/send/file-store.test.ts` · **Deps:** S2
 
 ### Checkpoint S-a
 - [ ] `bash tasks/plan_verify.sh S1 S2 S3` all PASS
@@ -131,7 +131,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] The XDR invokes the pinned contract with args in Circle's order and `min_finality_threshold` 2000. EVM and base58 recipients become bytes32, and a zero recipient is refused
 - [ ] Destination 27, unknown domains, zero, negative or overflow amounts, and `maxFee >= cctpAmount` all throw typed errors
 
-**Files:** `core/src/send/plan.ts`, `core/src/send/xdr.ts`, `core/test/send-plan.test.ts` · **Deps:** S1, S2
+**Files:** `core/src/send/plan.ts`, `core/src/send/xdr.ts`, `core/test/send/plan.test.ts`, `core/test/send/xdr.test.ts` · **Deps:** S1, S2
 
 ### S5: `send()` orchestration (Dev A, M)
 - [ ] With recorded Soroban and Iris fakes, `send()` returns `status: 'attested'` with the message and attestation, and fires `send.burned` then `send.attested`
@@ -167,8 +167,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 
 **Deps:** S5–S7
 
-### X2: Release 1.2.0 (both, D10)
-- [ ] The full gate is green and the coverage is saved. `npm view` shows `1.2.0` for core-sdk and cli
+### X2: Release 1.3.0 (both, D10)
+- [ ] The full gate is green and the coverage is saved. `npm view` shows `1.3.0` for core-sdk and cli
 
 ### Checkpoint S-c (W2 exit)
 - [ ] S1–S9 and X2 all PASS. Review with Juen
@@ -176,7 +176,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 ## Phase R: Hook Relay (W3)
 
 ### R0: Decide relay hosting (Juen, by D10)
-- [ ] Spec Q1 records the host
+- [x] Spec Q1 records the host (Decided 2026-12-16: DomaiNesia Cloud VPS Lite 1GB, 1 year)
 
 ### R1: Spike: Anchor Platform RPC (Dev A, ≤2 h)
 - [ ] Spec §4.7 names the AP version and confirmed method params, and an example request/response is saved as a fixture

@@ -57,7 +57,7 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 - P9 CLI `verify`/`listen` handle non-EVM hashes and print finality, fee and hook
 - P10 CLI `hook encode|decode`
 - P11 Parity docs updated
-- X1 Publish `core-sdk@1.1.0` and `cli@1.1.0`
+- X1 Publish `core-sdk@1.2.0` and `cli@1.2.0` (after baseline `1.1.0` npm publish)
 - **Checkpoint P-c (W1 exit)**
 
 ### Phase S: Outbound `send()` (W2, D6–D10)
@@ -72,7 +72,7 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 - S7 CLI `anchor-cctp send`
 - S8 A testnet Stellar → Base Sepolia receipt saved as evidence
 - S9 Outbound docs and runnable README example
-- X2 Publish `core-sdk@1.2.0` and `cli@1.2.0`
+- X2 Publish `core-sdk@1.3.0` and `cli@1.3.0`
 - **Checkpoint S-c (W2 exit)**
 
 ### Phase R: Hook Relay (W3, D11–D15)
@@ -120,7 +120,7 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 | P9 | `verify accepts a Solana signature and prints finality fee and hook` | jest -t |
 | P10 | `hook decode prints metadata as JSON` | jest -t |
 | P11 | `docs/SEP-CCTP.md` documents the `ACTP` envelope | grep |
-| X1 | npm shows 1.1.0 for core-sdk and cli | npm view |
+| X1 | npm shows 1.2.0 for core-sdk and cli | npm view |
 | S1 | Pinned TokenMessengerMinterV2 constant with a source comment | grep |
 | S2 | `outbound errors expose stable codes` | jest -t |
 | S3 | `rejects a reused idempotency key with different params` + `fails closed when the outbound store is unreadable` | jest -t |
@@ -130,7 +130,7 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 | S7 | `send prints SendResult JSON on stdout` + `send refuses a secret passed as a flag` | jest -t |
 | S8 | Receipt file has a Stellar burn hash and an EVM mint hash | grep |
 | S9 | Core README has a `send(` example | grep |
-| X2 | npm shows 1.2.0 for core-sdk and cli | npm view |
+| X2 | npm shows 1.3.0 for core-sdk and cli | npm view |
 | R0 | Spec Q1 records the hosting decision | grep |
 | R1 | Spec §4.7 names the confirmed AP version | grep |
 | R2 | jest projects include relay, and core never imports relay | grep |
@@ -162,12 +162,16 @@ Executor briefs, per `~/.claude/CLAUDE.md`: give the task ID, its files and acce
 
 ## Baseline
 
-_Not yet run. Fill in at Z2: the commit, then the `plan_verify.sh` summary line._
+- Commit `26272cd` (Phase Z sync, 2026-12-16, Node `v24.23.0`):
+  - `core-sdk`: 27 suites, 404 passed / 2 skipped / 406 total, **96.78% Lines** (96.24% Stmts, 92.41% Branches, 93.29% Funcs); coverage floors PASS
+  - `cli`: 10 suites, 137 passed / 137 total, **99.63% Lines**
+  - `check:rules` PASS, `typecheck` PASS, `build` PASS; `demo` Vitest has 2 Windows-specific test failures (6 tests) and `demo` ESLint flags 3 errors in untracked `apps/demo/src/components/StudioBackground.tsx` (see `docs/evidence/phase2/00-baseline.md`).
 
 ## Progress
 
 | Date | Commit | Summary line |
 |---|---|---|
+| 2026-12-16 | `26272cd` (+Phase Z) | `Z1 Z2 Z3 R0` PASS; `core` 96.78% lines (404/406, 2 skipped), `cli` 99.63% lines (137/137) |
 
 ## Risks and Mitigations
 
@@ -182,8 +186,8 @@ _Not yet run. Fill in at Z2: the commit, then the `plan_verify.sh` summary line.
 
 ## Open Questions
 
-- Q1: relay host. Needed by D10.
-- Q2: testnet only, or also mainnet, for the outbound receipt?
-- Q3: sprint start date.
-- Q4: the `docs/` ignore rule versus committed evidence and doc updates.
-- Z3: are the spec §7 test seams right?
+- Q1: **Decided 2026-12-16** — DomaiNesia Cloud VPS Lite 1GB (1 year, `relay.anchorcctp.dev`).
+- Q2: **Decided 2026-12-16** — Testnet (`Stellar -> Base Sepolia`) for W2 gate, small mainnet send for W4 E2E demo.
+- Q3: **Decided 2026-12-16** — Sprint start date `D1 = 2026-12-16`.
+- Q4: **Resolved 2026-12-16** — `.gitignore` does not block `docs/evidence/phase2/`.
+- Z3: **Approved 2026-12-16** — spec §7 test seams S1–S6 confirmed.

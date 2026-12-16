@@ -1,6 +1,6 @@
 # Spec: AnchorCCTP Phase 2 (Instaward 2)
 
-Status: proposed, 2026-12-12 · Source: *AnchorCCTP SDK 2 — Instawards SOW* (30 days, $5,000, 2 devs × 20 dev-days)
+Status: approved (Phase Z), 2026-12-16 · Source: *AnchorCCTP SDK 2 — Instawards SOW* (30 days, $5,000, 2 devs × 20 dev-days)
 Plan: `tasks/plan.md` · Tasks: `tasks/todo.md` · Checks: `tasks/plan_verify.sh`
 
 ## 1. Goals
@@ -9,8 +9,8 @@ Each goal is stated as something a user or reviewer can observe. All three match
 
 | ID | Goal | Observable when |
 |---|---|---|
-| G1 | CCTP v2 parity | An anchor can receive from a Solana or Sui source. `receive()` reports the finality and fee that actually executed. hookData can carry anchor metadata. `core-sdk@1.1.0` and `cli@1.1.0` are on npm with core coverage ≥90%. |
-| G2 | Outbound `send()` | `cctp.send()` and `anchor-cctp send` move USDC from Stellar to an EVM chain. A saved receipt holds a real burn hash and a real mint hash. `1.2.0` is on npm. |
+| G1 | CCTP v2 parity | An anchor can receive from a Solana or Sui source. `receive()` reports the finality and fee that actually executed. hookData can carry anchor metadata. `core-sdk@1.2.0` and `cli@1.2.0` are on npm with core coverage ≥90%. |
+| G2 | Outbound `send()` | `cctp.send()` and `anchor-cctp send` move USDC from Stellar to an EVM chain. A saved receipt holds a real burn hash and a real mint hash. `1.3.0` is on npm. |
 | G3 | Hook Relay and E2E | A transfer carrying hookData produces a signed webhook and a SEP-6/24 callback. The persistent delivery log records each attempt. anchorcctp.dev shows inbound, outbound and relay state. `relay@1.0.0` is on npm, and a runbook and a video exist. |
 
 ## 2. Scope
@@ -26,7 +26,7 @@ Each goal is stated as something a user or reviewer can observe. All three match
 - native mobile apps
 - a formal audit, an SLA or paid support
 
-## 3. Baseline (tree at `10a7323`)
+## 3. Baseline (`main` at `26272cd`, `v1.1.0` tagged at `3e23e2d`)
 
 **Already shipped:**
 - the full 376-byte `MessageV2`/`BurnMessageV2` decode (`cctp-message.ts`)
@@ -41,7 +41,7 @@ Each goal is stated as something a user or reviewer can observe. All three match
 3. `receive()` hides the finality executed, the fee executed and Fast→Standard degradation.
 4. There is no outbound path.
 5. There is no relay.
-6. The v1.1 work is merged but unpublished (`core-sdk@1.0.1`, `cli@1.0.2`).
+6. The v1.1.0 bump (`3e23e2d`, tag `v1.1.0`) is merged on `main` but unpublished (`core-sdk@1.0.1`, `cli@1.0.2` on npm). Option A: publish `1.1.0` as the v1 inbound parity baseline, then target `1.2.0` (W1) and `1.3.0` (W2) for Phase 2.
 
 ## 4. Contracts (interface first)
 
@@ -110,7 +110,7 @@ interface ReceiveResult {           // existing fields unchanged
 
 - New event: `transfer.degraded` fires when Iris reports `delayReason: 'insufficient_fee'`. Polling continues within the existing deadline.
 - `DomainMeta` gains `fastSource: boolean`. It is false for domain 27, because Circle lists Fast as N/A with Stellar as the source.
-- New pure helper: `resolveMaxFee(amount: bigint, minimumFeeBps: number, bufferBps?: number): bigint`. It rounds up, and it scales bps to an integer before the multiply so no float touches an amount.
+- New pure helper: `resolveMaxFee(amount: bigint, minimumFeeBps: number, optsOrBuffer?: number | { bufferBps?: number }): bigint` (extending the existing `evm/burn.ts` signature backward-compatibly). It rounds up, and it scales bps to an integer before the multiply so no float touches an amount.
 - New Iris read: `fetchFastBurnAllowance()` calls `GET /v2/fastBurn/USDC/allowance`. A Fast burn above the allowance throws `FastTransferUnavailableError`. It never quietly downgrades to Standard.
 
 ### 4.4 `send()`
@@ -230,7 +230,7 @@ Validation, narrowing and error mapping happen only at these edges. Code inside 
 5. **Delivery log.** It stores status, timing and HTTP code, and never stores headers, secrets or raw attestation.
 6. **Receivers.** The runbook tells receivers to dedupe on `webhook-id` and to check the amount and transaction id against their own pending transaction before crediting.
 
-## 7. Test Seams (need your confirmation before tests are written)
+## 7. Test Seams (Approved 2026-12-16 in Z3)
 
 Tests sit only at these public seams. Boundary fakes return data recorded from the real service (Iris sandbox responses, Soroban simulate results, Anchor Platform docs examples). They never return hand-invented shapes, which avoids mock drift.
 
@@ -262,10 +262,11 @@ A task is done when its acceptance criteria are met **and** all of the following
 | R1 | The Iris `transactionHash` format for domains 5, 8 and 27 is unconfirmed | Spikes P1 and S1 run before the dependent code |
 | R2 | Anchor Platform RPC names change between versions | Version-pinned adapter, with `callback` as the fallback |
 | R3 | A Solana destination mint needs Solana deps | Interface only. The SOW needs one EVM *or* Solana receipt; the target is EVM (Base Sepolia) |
-| Q1 | **Where does the live relay run?** Vercel cannot hold a poller | Recommend a small always-on Node host. Decide by D10 (task R0) |
-| Q2 | Testnet or mainnet for the outbound receipt | Recommend testnet as the W2 gate, then one small mainnet send for the demo |
-| Q3 | Sprint start date (blank in the SOW) | The plan uses D1–D20 |
-| Q4 | The uncommitted `.gitignore` ignores `docs/`, but SOW evidence and doc updates live there | Narrow the rule or `git add -f` the evidence. Decide before Z2 |
+| Q1 | **Where does the live relay run?** Vercel cannot hold a poller | **Decided 2026-12-16:** DomaiNesia Cloud VPS Lite 1GB (1 Core, 1 GB RAM, 20 GB SSD NVMe, 1 year, Ubuntu + Caddy + Node.js 20.19+), keeping JSONL file persistence (`R4`/`R7`). |
+| Q2 | Testnet or mainnet for the outbound receipt | **Decided 2026-12-16:** Testnet (`Stellar -> Base Sepolia`) as the W2 gate, then one small mainnet send for the W4 E2E demo. Confirm with Chapter Lead (Kenny) that SOW "EVM/Solana" is satisfied via Stellar→Solana burn support + EVM live receipt + `DestinationMinter` interface. |
+| Q3 | Sprint start date (blank in the SOW) | **Decided 2026-12-16:** `D1 = 2026-12-16` (using relative D1–D20 workdays inside the 30-day window). |
+| Q4 | `.gitignore` vs `docs/` evidence | **Resolved 2026-12-16:** Verified `.gitignore` only ignores `docs/superpowers/*` (except `plans`/`specs`), not `docs/evidence/phase2/`. |
+| Z3 | Test seams S1–S6 approval | **Approved 2026-12-16:** Seams S1–S6 confirmed. |
 
 ## 10. Sources
 
