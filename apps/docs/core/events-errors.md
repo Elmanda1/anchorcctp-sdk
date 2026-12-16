@@ -9,7 +9,10 @@ cctp.on('onReceiving', ({ burnTxHash, status, attempt, sourceDomain }) => {});
 cctp.on('onSettled', ({ amount, dust, txHash, destinationAddress, timestamp }) => {});
 cctp.on('onDustCollected', ({ amount, collector, burnTxHash }) => {});
 cctp.on('onError', ({ error, burnTxHash }) => {});
+cctp.on('onDegraded', ({ burnTxHash, sourceDomain, reason }) => {});
 ```
+
+`onDegraded` fires once per `receive()` when a Fast burn was downgraded to Standard because its `maxFee` was too low. See [Fast transfers](./fast-transfers).
 
 Each listener runs isolated. A throwing handler logs but cannot break settlement. Handlers run synchronously, so keep them short and move heavy work to a queue.
 
@@ -22,6 +25,9 @@ Each listener runs isolated. A throwing handler logs but cannot break settlement
 | `TrustlineCreationError` | `TRUSTLINE_CREATION_FAILED` | Fund the sponsor with XLM or raise `spendCapXlm`. |
 | `MintFailedError` | `MINT_FAILED` | Check forwarder deployment, destination status, and signer wiring. |
 | `ReplayTransferError` | `REPLAY_TRANSFER` | Already settled. Read settlement records instead of resubmitting. |
+| `InvalidSourceTxHashError` | `INVALID_SOURCE_TX_HASH` | Pass the hash in the source chain's own form. See [Non-EVM sources](./non-evm-sources). |
+| `HookDataError` | `INVALID_HOOK_DATA` | Keep each hookData field inside its limit. See [Hooks](./hooks). |
+| `FastTransferUnavailableError` | `FAST_TRANSFER_UNAVAILABLE` | Lower the amount or choose Standard. The SDK never downgrades silently. |
 
 Every error carries `message`, `code`, and `remediation`. Show `remediation` to operators. Log to stderr and keep stdout JSON clean for scripts.
 
