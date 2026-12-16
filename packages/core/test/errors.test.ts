@@ -14,6 +14,7 @@ import {
   AttestationRequestError,
   ForwarderContractError,
   InvalidConfigError,
+  FastTransferUnavailableError,
 } from '../src/index';
 import type { SorobanTransport } from '../src/index';
 
@@ -156,6 +157,13 @@ describe('Typed Error Classes', () => {
     expect(err.storePath).toBe('/var/lib/anchor/replay.json');
     expect(err.message).toContain('corrupt JSON');
     expect(err.remediation).toContain('do not clear');
+  });
+
+  it('FastTransferUnavailableError stores code, remediation and reason', () => {
+    const err = new FastTransferUnavailableError('allowance exhausted');
+    expect(err.code).toBe('FAST_TRANSFER_UNAVAILABLE');
+    expect(err.remediation).toContain('mode standard');
+    expect(err.message).toBe('Fast Transfer unavailable: allowance exhausted.');
   });
 
   it('HookDataError pins the code, message, and remediation', () => {

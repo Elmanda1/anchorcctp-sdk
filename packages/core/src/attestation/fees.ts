@@ -1,5 +1,5 @@
 import { assertSupportedDomain } from '../domains/index.js';
-import { FeeUnavailableError } from '../errors/index.js';
+import { FeeUnavailableError, FastTransferUnavailableError } from '../errors/index.js';
 
 /** Circle CCTP transfer mode. Fast = `finalityThreshold <= 1000`, Standard = the higher tier. */
 export type TransferMode = 'fast' | 'standard';
@@ -37,6 +37,17 @@ interface RawTier {
   minimumFee?: number | string;
 }
 
+/** Explicit option, then CIRCLE_ATTESTATION_BASE_URL, then the public API; empty string means unset. */
+function resolveBaseUrl(explicit: string | undefined): string {
+  const env: NodeJS.ProcessEnv | undefined = typeof process !== 'undefined' ? process.env : undefined;
+  const envBase = env?.CIRCLE_ATTESTATION_BASE_URL;
+  return (
+    (explicit === undefined || explicit === '' ? undefined : explicit) ??
+    (envBase === undefined || envBase === '' ? undefined : envBase) ??
+    DEFAULT_BASE_URL
+  ).replace(/\/+$/, '');
+}
+
 function describeCause(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
@@ -60,14 +71,7 @@ export async function fetchTransferFee(
   assertSupportedDomain(sourceDomain);
   assertSupportedDomain(destDomain);
 
-  // Empty string means "unset" for both the option and the env var (kept `||` semantics).
-  const env: NodeJS.ProcessEnv | undefined = typeof process !== 'undefined' ? process.env : undefined;
-  const envBase = env?.CIRCLE_ATTESTATION_BASE_URL;
-  const base = (
-    (options.baseUrl === undefined || options.baseUrl === '' ? undefined : options.baseUrl) ??
-    (envBase === undefined || envBase === '' ? undefined : envBase) ??
-    DEFAULT_BASE_URL
-  ).replace(/\/+$/, '');
+  const base = resolveBaseUrl(options.baseUrl);
   const url = `${base}/v2/burn/USDC/fees/${String(sourceDomain)}/${String(destDomain)}`;
   const doFetch = options.fetch ?? fetch;
 
@@ -132,4 +136,47 @@ export async function fetchTransferFee(
   }
 
   return { minimumFeeBps: tier.minimumFeeBps, finalityThreshold: tier.finalityThreshold };
+}
+
+export interface FastBurnAllowance {
+  /** Remaining Fast Transfer allowance in USDC base units (6 decimals). */
+  allowance: bigint;
+  lastUpdated: string;
+}
+
+const ALLOWANCE_RE = /"allowance"\s*:\s*(-?)(\d+)(?:\.(\d+))?\s*[,}]/;
+
+/** Reads Circle's remaining Fast Transfer allowance (GET /v2/fastBurn/USDC/allowance) without passing amounts through floats. */
+export async function fetchFastBurnAllowance(
+  options: { baseUrl?: string; fetch?: typeof fetch } = {}
+): Promise<FastBurnAllowance> {
+  const base = resolveBaseUrl(options.baseUrl);
+  const url = `${base}/v2/fastBurn/USDC/allowance`;
+  const doFetch = options.fetch ?? fetch;
+
+  let text: string;
+  try {
+    const res = await doFetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
+    text = await res.text();
+  } catch (cause) {
+    throw new FastTransferUnavailableError(`Iris allowance request failed for ${url} (${describeCause(cause)})`);
+  }
+
+  const match = ALLOWANCE_RE.exec(text);
+  const [, sign, int, frac = ''] = match ?? [];
+  if (int === undefined || sign === '-') {
+    throw new FastTransferUnavailableError('Iris allowance response has no valid non-negative allowance');
+  }
+  let lastUpdated: unknown;
+  try {
+    lastUpdated = (JSON.parse(text) as { lastUpdated?: unknown }).lastUpdated;
+  } catch {
+    throw new FastTransferUnavailableError('Iris allowance response was not valid JSON');
+  }
+  if (typeof lastUpdated !== 'string') {
+    throw new FastTransferUnavailableError('Iris allowance response has no lastUpdated');
+  }
+  const allowance = BigInt(int + frac.slice(0, 6).padEnd(6, '0'));
+  return { allowance, lastUpdated };
 }
