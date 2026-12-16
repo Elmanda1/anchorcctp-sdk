@@ -128,4 +128,25 @@ describe('encodeHookData / decodeHookData', () => {
     expect(() => decodeHookData('0xzz')).toThrow(HookDataError);
     expect(() => decodeHookData('0xabc')).toThrow(HookDataError);
   });
+
+  it("detects the forwarder segment the way Circle's forwarder does", () => {
+    const buf = Buffer.from(buildCctpForwarderHookData(G).slice(2), 'hex');
+    buf.fill(0xff, 0, 24);
+    expect(decodeHookData(`0x${buf.toString('hex')}`).forwardRecipient).toBe(G);
+  });
+
+  it('never reads envelope metadata from bytes Circle treats as a forwarder segment', () => {
+    const key = Buffer.from(G, 'utf8');
+    const buf = Buffer.alloc(32 + key.length); // total 88 bytes
+    Buffer.from('ACTP', 'utf8').copy(buf, 0); // 0..3 magic
+    buf[4] = 0x01; // 4 envelope version
+    buf[5] = 0x7f; // 5 unknown TLV type
+    buf.writeUInt16BE(buf.length - 8, 6); // 6..7 TLV length: value covers 8..end
+    buf.writeUInt32BE(0, 24); // 24..27 hook version
+    buf.writeUInt32BE(key.length, 28); // 28..31 strkey length L
+    key.copy(buf, 32); // 32..32+L strkey (tail of the TLV value)
+    const out = decodeHookData(`0x${buf.toString('hex')}`);
+    expect(out.forwardRecipient).toBe(G);
+    expect(out.metadata).toBeUndefined();
+  });
 });

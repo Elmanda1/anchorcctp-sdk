@@ -178,7 +178,8 @@ export function decodeHookData(hex: string): DecodedHookData {
 
   let forwardRecipient: string | undefined;
   let rem: Buffer = bytes;
-  if (bytes.length >= 32 && bytes.subarray(0, 24).every((b) => b === 0) && bytes.readUInt32BE(24) === 0) {
+  // Mirrors Circle's validate_hook_data (stellar-cctp cctp-forwarder message.rs): bytes 0..23 are not checked on-chain.
+  if (bytes.length >= 32 && bytes.readUInt32BE(24) === 0) {
     const len = bytes.readUInt32BE(28);
     if (32 + len <= bytes.length) {
       const s = bytes.subarray(32, 32 + len).toString('utf8');
