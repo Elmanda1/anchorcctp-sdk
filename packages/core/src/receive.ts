@@ -6,6 +6,7 @@ import { ensureTrustline, TESTNET_USDC_ISSUER, TrustlineProvider, isClassicAccou
 import { ReplayStore, SettlementRecord } from './replay/index.js';
 import { AttestationClient, AttestationResult } from './attestation/index.js';
 import { decodeCctpMessage, DecodedCctpMessage } from './cctp-message.js';
+import { decodeHookData, DecodedHookData } from './hooks/index.js';
 import { contractStrkeyToBytes32 } from './evm/hook.js';
 import { AnchorCCTPEventEmitter } from './events/index.js';
 import { Logger } from './logger/index.js';
@@ -60,6 +61,8 @@ export interface ReceiveResult {
   dust: bigint;
   txHash: string;
   settled: boolean;
+  /** hookData decoded from the attested frame: forwarder recipient and optional AnchorCCTP metadata (a routing hint, never an authority for amounts). */
+  hook: DecodedHookData;
 }
 
 export interface ReceiveContext {
@@ -314,6 +317,7 @@ export async function receive(
   }
 
   let feeExecuted: bigint;
+  let hook: DecodedHookData;
   try {
     const frame = decodeCctpMessage(attResult.message);
     validateInboundFrame(frame, {
@@ -324,6 +328,7 @@ export async function receive(
       ...(params.sourceChainBlockNumber === undefined ? {} : { sourceChainBlockNumber: params.sourceChainBlockNumber }),
     });
     feeExecuted = frame.feeExecuted;
+    hook = decodeHookData(frame.hookData);
   } catch (parseErr) {
     ctx.emitter.emit('onError', { error: parseErr, burnTxHash });
     throw parseErr;
@@ -486,5 +491,6 @@ export async function receive(
     dust,
     txHash: mintResult.txHash,
     settled: true,
+    hook,
   };
 }

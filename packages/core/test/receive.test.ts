@@ -17,6 +17,7 @@ import { readFileSync, mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { FileReplayStore } from '../src/replay/file-store.js';
+import { encodeHookData } from '../src/hooks/index.js';
 
 /**
  * Build a well-formed CCTP message hex matching the real Iris frame layout:
@@ -38,17 +39,21 @@ function wellFormedMsg(
     burnVersion?: number;
     mintRecipient?: string;
     hookRecipient?: string | null;
+    hookHex?: string;
     expirationBlock?: bigint;
   } = {},
 ): string {
   const defaultDest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
   const rec = opts.hookRecipient === undefined ? defaultDest : opts.hookRecipient;
   const recBytes = rec ? Buffer.from(rec, 'utf8') : Buffer.alloc(0);
-  const hook = rec ? Buffer.alloc(32 + recBytes.length) : Buffer.alloc(0);
+  let hook = rec ? Buffer.alloc(32 + recBytes.length) : Buffer.alloc(0);
   if (rec) {
     hook.writeUInt32BE(0, 24);
     hook.writeUInt32BE(recBytes.length, 28);
     recBytes.copy(hook, 32);
+  }
+  if (opts.hookHex !== undefined) {
+    hook = Buffer.from(opts.hookHex.replace(/^0x/, ''), 'hex');
   }
   const buf = Buffer.alloc(376 + hook.length, 0);
   buf.writeUInt32BE(opts.version ?? 1, 0);
@@ -1274,6 +1279,26 @@ describe('Task A2: inbound frame trust boundary', () => {
     ).rejects.toThrow(/hookData recipient is missing/);
   });
 
+  it('rejects a frame whose hook recipient is not a valid StrKey', async () => {
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, hookRecipient: 'not-a-strkey' }));
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: H('67'), destinationAddress: G_DEST, amount: 1_000_000n }),
+    ).rejects.toBeInstanceOf(AttestationVerificationError);
+  });
+
+  it('receive returns decoded hook metadata', async () => {
+    const metadata = {
+      memo: { type: 'text' as const, value: 'inv-42' },
+      anchorTransactionId: 'sep24-abc',
+      routeId: 'demo',
+    };
+    const hookHex = encodeHookData({ forwardRecipient: G_DEST, metadata });
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, hookHex }));
+    const r = await sdk.receive({ sourceDomain: 6, burnTxHash: H('68'), destinationAddress: G_DEST, amount: 1_000_000n });
+    expect(r.hook.forwardRecipient).toBe(G_DEST);
+    expect(r.hook.metadata).toEqual(metadata);
+  });
+
   it('rejects a frame whose sourceDomain differs from the request', async () => {
     const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6 }));
     await expect(
@@ -1412,6 +1437,8 @@ describe('P3: non-EVM sources and replay keys', () => {
 
     const r = await sdk.receive(params);
     expect(r.settled).toBe(true);
+    expect(r.hook.forwardRecipient).toBe('GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD');
+    expect(r.hook.metadata).toBeUndefined();
     // ReceiveResult has no burnTxHash field (public API frozen); the replay store holds the prefixed key.
     expect(await store.getRecord(`5:${sigSol}`)).not.toBeNull();
     expect(urls[0]).toContain(`/v2/messages/5?transactionHash=${sigSol}`);

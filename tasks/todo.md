@@ -59,8 +59,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `core/src/hooks/index.ts`, `core/test/hooks.test.ts`, `core/src/evm/hook.ts`, `core/src/errors/index.ts`, `core/src/index.ts` · **Deps:** none
 
 ### P5: `receive()` returns decoded hook metadata (Dev A, S)
-- [ ] `ReceiveResult.hook.metadata` equals the metadata encoded into the fixture burn
-- [ ] Existing `ReceiveResult` fields are unchanged
+- [x] `ReceiveResult.hook.metadata` equals the metadata encoded into the fixture burn
+- [x] Existing `ReceiveResult` fields are unchanged
 
 **Files:** `core/src/receive.ts`, `core/test/receive.test.ts` · **Deps:** P3, P4
 

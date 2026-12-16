@@ -106,3 +106,20 @@ test('extracts the forwarded strkey from hook data', () => {
 test('parseTransferAmounts still works with buildFrame', () => {
   expect(parseTransferAmounts(buildFrame({ amount: 7n, fee: 3n }))).toEqual({ amount: 7n, feeExecuted: 3n });
 });
+
+describe('hookRecipient strictness', () => {
+  const G = 'GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD';
+  const seg = (str: string, prefixByte = 0): string => {
+    const b = Buffer.from(str, 'utf8');
+    const h = Buffer.alloc(32 + b.length);
+    h.fill(prefixByte, 0, 24);
+    h.writeUInt32BE(b.length, 28);
+    b.copy(h, 32);
+    return h.toString('hex');
+  };
+
+  it('hookRecipient requires a valid StrKey like the on-chain forwarder', () => {
+    expect(decodeCctpMessage(buildFrame({ hookHex: seg('not-a-strkey') })).hookRecipient).toBeUndefined();
+    expect(decodeCctpMessage(buildFrame({ hookHex: seg(G, 0x07) })).hookRecipient).toBe(G);
+  });
+});
