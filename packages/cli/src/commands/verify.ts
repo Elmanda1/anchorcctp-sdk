@@ -159,14 +159,16 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
     let finality: unknown = null;
     let fee: unknown = null;
     let hook: unknown = null;
+    let destinationDomain: number | null = null;
     try {
       const m = decodeCctpMessage(result.message);
+      destinationDomain = m.destinationDomain;
       const executed = m.finalityThresholdExecuted;
       finality = { requested: m.minFinalityThreshold, executed, mode: executed <= 1000 ? 'fast' : 'standard' };
       fee = { max: m.maxFee.toString(), executed: m.feeExecuted.toString() };
       hook = hookDataToJson(decodeHookData(m.hookData));
     } catch {
-      // Not a canonical CCTP v2 frame: leave finality, fee and hook null.
+      // Not a canonical CCTP v2 frame: leave destinationDomain, finality, fee and hook null.
     }
 
     const output = {
@@ -174,7 +176,7 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
       attested: result.status === 'complete' && isVerified,
       status: result.status,
       sourceDomain: resolvedDomain,
-      destinationDomain: 27,
+      destinationDomain,
       attestation: result.attestation,
       message: result.message,
       finality,

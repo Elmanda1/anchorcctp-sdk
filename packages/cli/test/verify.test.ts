@@ -66,7 +66,7 @@ describe('anchor-cctp verify', () => {
     expect(parsed.txHash).toBe(COMPLETE_HASH);
     expect(parsed.attested).toBe(true);
     expect(parsed.status).toBe('complete');
-    expect(parsed.destinationDomain).toBe(27);
+    expect(parsed.destinationDomain).toBeNull();
     expect(parsed.finality).toBeNull();
     expect(parsed.fee).toBeNull();
     expect(parsed.hook).toBeNull();
@@ -344,6 +344,7 @@ describe('anchor-cctp verify non-EVM sources', () => {
     const o = JSON.parse(out);
     expect(o.txHash).toBe(solana.sig);
     expect(o.sourceDomain).toBe(5);
+    expect(o.destinationDomain).toBe(27);
     expect(o.finality).toEqual({ requested: 2000, executed: 2000, mode: 'standard' });
     expect(o.fee).toEqual({ max: '0', executed: '0' });
     expect(o.hook.forwardRecipient).toBe('GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD');
@@ -357,6 +358,12 @@ describe('anchor-cctp verify non-EVM sources', () => {
     expect(o.finality).toEqual({ requested: 1000, executed: 2000, mode: 'standard' });
     expect(o.delayReason).toBe('insufficient_fee');
     expect(o.fee.max).toMatch(/^\d+$/);
+  });
+
+  test('verify reports the destination domain from the attested message', async () => {
+    const { code, out } = await run([degraded.sig, '--source-domain', '5']);
+    expect(code).toBe(0);
+    expect(JSON.parse(out).destinationDomain).toBe(0);
   });
 
   test('verify labels executed finality of 1000 as fast', async () => {

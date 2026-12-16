@@ -131,7 +131,7 @@ The hash is validated for the source domain's network (EVM `0x` + 64 hex, Solana
 }
 ```
 
-`finality`, `fee` and `hook` are decoded from the CCTP message (`mode` is `fast` when executed finality is 1000 or below). `fee` values are decimal strings. All three are `null` if the message is not a canonical CCTP v2 frame. `hook` has the same shape as `hook decode`.
+`destinationDomain`, `finality`, `fee` and `hook` are decoded from the attested CCTP message (`mode` is `fast` when executed finality is 1000 or below). `fee` values are decimal strings. All four are `null` if the message is not a canonical CCTP v2 frame. `hook` has the same shape as `hook decode`.
 
 ---
 
