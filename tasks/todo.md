@@ -93,7 +93,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `cli/src/commands/{verify,listen,domains}.ts`, `cli/test/verify.test.ts` · **Deps:** P3, P6, P8
 
 ### P10: CLI `hook encode|decode` (Dev B, S)
-- [ ] `hook encode --forward-recipient G… --memo x` then `hook decode <hex>` gives back the same metadata as JSON
+- [x] `hook encode --forward-recipient G… --memo x` then `hook decode <hex>` gives back the same metadata as JSON
 
 **Files:** `cli/src/commands/hook.ts`, `cli/src/index.ts`, `cli/test/hook.test.ts` · **Deps:** P4
 

@@ -149,6 +149,19 @@ anchor-cctp listen GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 --li
 
 ---
 
+### 5. `anchor-cctp hook <encode|decode>`
+
+Build or inspect CCTP hookData carrying AnchorCCTP metadata.
+
+```bash
+anchor-cctp hook encode --forward-recipient G... --memo hi --route-id demo
+anchor-cctp hook decode 0x414354500103000464656d6f
+```
+
+`encode` options: `--forward-recipient`, one of `--memo` / `--memo-id` / `--memo-hash`, `--anchor-tx-id`, `--route-id`, `--opaque`. Prints `{ "hookData": "0x..." }`. `decode` prints `forwardRecipient`, `metadata` (memo ids as decimal strings, hashes and opaque as 0x hex), `unknownEntries` and `raw`.
+
+---
+
 ## ⚠️ Security & Non-Audit Disclaimer
 
 > **Non-Audit Disclaimer (PRD §7.10):**
