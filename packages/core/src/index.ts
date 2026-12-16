@@ -82,6 +82,11 @@ export * from './testnet/account.js';
 export * from './testnet/forwarder-check.js';
 
 /**
+ * CCTP hookData encode/decode with optional AnchorCCTP metadata envelope.
+ */
+export * from './hooks/index.js';
+
+/**
  * EVM burn helpers (testnet scripts): hook encoders + burn planner/executor.
  */
 export * from './evm/hook.js';
