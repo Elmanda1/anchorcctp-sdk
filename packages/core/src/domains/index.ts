@@ -5,7 +5,7 @@ export interface DomainMeta {
   chain: string;
   name: string;
   networkType: 'EVM' | 'SVM' | 'Stellar' | 'Cosmos' | string;
-  /** True when the source chain settles instantly, so Fast adds nothing. */
+  /** True when the source chain settles instantly. Informational only; use fastSource to decide whether Fast Transfer is available from this source. */
   instantFinality: boolean;
   /** True when Circle offers Fast Transfer with this domain as the source chain (N/A on chains whose standard attestation is already fast, including Stellar). */
   fastSource: boolean;
