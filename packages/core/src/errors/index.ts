@@ -236,3 +236,14 @@ export class ReplayStoreError extends AnchorCCTPError {
     super(`Replay store at ${storePath} is unavailable: ${reason}.`);
   }
 }
+
+/** Thrown when hookData input is invalid or outside the AnchorCCTP metadata field limits. */
+export class HookDataError extends AnchorCCTPError {
+  readonly code = 'INVALID_HOOK_DATA';
+  readonly remediation =
+    'Check hookData field limits: memo text ≤28 bytes, anchorTransactionId ≤64 bytes, routeId [a-z0-9-] ≤32, opaque ≤256 bytes, and a valid G/C/M StrKey forward recipient.';
+
+  constructor(reason: string) {
+    super(`Invalid hookData: ${reason}.`);
+  }
+}

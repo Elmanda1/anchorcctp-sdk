@@ -1,4 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
+import { encodeHookData } from '../hooks/index.js';
 
 export function contractStrkeyToBytes32(strkey: string): `0x${string}` {
   if (!StrKey.isValidContract(strkey)) {
@@ -24,10 +25,5 @@ export function buildCctpForwarderHookData(forwardRecipientStrkey: string): `0x$
     throw new Error(`Invalid forward recipient: ${forwardRecipientStrkey}`);
   }
 
-  const recipientBytes = Buffer.from(forwardRecipientStrkey, 'utf8');
-  const hookData = Buffer.alloc(32 + recipientBytes.length);
-  hookData.writeUInt32BE(0, 24);
-  hookData.writeUInt32BE(recipientBytes.length, 28);
-  recipientBytes.copy(hookData, 32);
-  return `0x${hookData.toString('hex')}`;
+  return encodeHookData({ forwardRecipient: forwardRecipientStrkey });
 }

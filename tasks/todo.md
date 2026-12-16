@@ -52,9 +52,9 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `bash tasks/plan_verify.sh P2 P3` all PASS, and the full gate is green
 
 ### P4: hookData metadata encode/decode (Dev A, M)
-- [ ] Every TLV type round-trips. Over-limit, duplicate and >1 KiB inputs throw `HookDataError`
-- [ ] With metadata, the first `32+L` bytes equal `buildCctpForwarderHookData` output, and its v1 output is unchanged
-- [ ] Malformed or foreign envelopes decode to `metadata: undefined` without throwing, and unknown types are kept
+- [x] Every TLV type round-trips. Over-limit, duplicate and >1 KiB inputs throw `HookDataError`
+- [x] With metadata, the first `32+L` bytes equal `buildCctpForwarderHookData` output, and its v1 output is unchanged
+- [x] Malformed or foreign envelopes decode to `metadata: undefined` without throwing, and unknown types are kept
 
 **Files:** `core/src/hooks/index.ts`, `core/test/hooks.test.ts`, `core/src/evm/hook.ts`, `core/src/errors/index.ts`, `core/src/index.ts` · **Deps:** none
 

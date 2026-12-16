@@ -9,6 +9,7 @@ import {
   TrustlineCreationError,
   ReplayTransferError,
   ReplayStoreError,
+  HookDataError,
   AttestationVerificationError,
   AttestationRequestError,
   ForwarderContractError,
@@ -156,5 +157,11 @@ describe('Typed Error Classes', () => {
     expect(err.message).toContain('corrupt JSON');
     expect(err.remediation).toContain('do not clear');
   });
-});
 
+  it('HookDataError pins the code, message, and remediation', () => {
+    const err = new HookDataError('routeId must match [a-z0-9-]{1,32}');
+    expect(err.code).toBe('INVALID_HOOK_DATA');
+    expect(err.message).toBe('Invalid hookData: routeId must match [a-z0-9-]{1,32}.');
+    expect(err.remediation).toContain('anchorTransactionId ≤64 bytes');
+  });
+});
