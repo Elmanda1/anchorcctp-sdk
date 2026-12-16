@@ -1,5 +1,13 @@
 import { failNotInteger, parseCommandArgs, parseIntegerStrict, parsePositiveInt, type ArgSpec } from '../args.js';
-import { AttestationClient, AnchorCCTPError, assertSupportedDomain } from '@anchor-cctp/core-sdk';
+import {
+  AttestationClient,
+  AnchorCCTPError,
+  assertSupportedDomain,
+  decodeCctpMessage,
+  decodeHookData,
+  normalizeSourceTxHash,
+} from '@anchor-cctp/core-sdk';
+import { hookDataToJson } from './hook.js';
 
 const VERIFY_SPEC: ArgSpec = {
   command: 'verify',
@@ -14,6 +22,14 @@ const VERIFY_SPEC: ArgSpec = {
     '--testnet': 'boolean',
   },
 };
+
+const HASH_FORMATS = {
+  EVM: '0x followed by 64 hex characters',
+  SVM: 'a base58 transaction signature',
+  Move: 'a base58 transaction digest (Sui) or 0x-prefixed hex (Aptos)',
+  Cairo: '0x-prefixed hex',
+  Stellar: '64 hex characters',
+} as const;
 
 export async function runVerifyCommand(args: string[]): Promise<number> {
   const outcome = parseCommandArgs(VERIFY_SPEC, args);
@@ -73,23 +89,6 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
     return 1;
   }
 
-  // Validate txHash: 0x + 64 hex chars
-  if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
-    process.stdout.write(
-      JSON.stringify(
-        {
-          error: `Invalid txHash format: "${txHash}". Must be 0x + 64 hex characters.`,
-          code: 'INVALID_HASH',
-          remediation: 'Provide EVM transaction hash as 0x + 64 hex characters.',
-        },
-        null,
-        2
-      ) + '\n'
-    );
-    process.stderr.write(`[ERROR] Invalid txHash format: ${txHash}\n`);
-    return 1;
-  }
-
   // Validate sourceDomain: must be integer in CCTP allowlist
   const resolvedDomain = sourceDomain ?? 0;
   try {
@@ -107,6 +106,18 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
       ) + '\n'
     );
     process.stderr.write(`[ERROR] Unsupported source domain: ${String(resolvedDomain)}\n`);
+    return 1;
+  }
+
+  let canonicalHash: string;
+  try {
+    canonicalHash = normalizeSourceTxHash(resolvedDomain, txHash);
+  } catch (err: unknown) {
+    const detail = (err as Error).message;
+    const { networkType, name } = assertSupportedDomain(resolvedDomain);
+    const remediation = `Domain ${String(resolvedDomain)} (${name}) expects ${HASH_FORMATS[networkType as keyof typeof HASH_FORMATS]}.`;
+    process.stdout.write(JSON.stringify({ error: detail, code: 'INVALID_HASH', remediation }, null, 2) + '\n');
+    process.stderr.write(`[ERROR] Invalid txHash for domain ${String(resolvedDomain)}: ${detail}\n`);
     return 1;
   }
 
@@ -138,21 +149,38 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
       maxRetries,
       pollIntervalMs,
     });
-    process.stderr.write(`[INFO] Polling attestation for ${txHash}...\n`);
-    const result = await client.pollAttestationByTx(resolvedDomain, txHash, (attempt, elapsedMs) => {
+    process.stderr.write(`[INFO] Polling attestation for ${canonicalHash}...\n`);
+    const result = await client.pollAttestationByTx(resolvedDomain, canonicalHash, (attempt, elapsedMs) => {
       process.stderr.write(`[DEBUG] Attempt ${String(attempt)} (${String(elapsedMs)}ms elapsed)...\n`);
     });
 
     const isVerified = client.isWellFormedAttestation(result.message, result.signature);
 
+    let finality: unknown = null;
+    let fee: unknown = null;
+    let hook: unknown = null;
+    try {
+      const m = decodeCctpMessage(result.message);
+      const executed = m.finalityThresholdExecuted;
+      finality = { requested: m.minFinalityThreshold, executed, mode: executed <= 1000 ? 'fast' : 'standard' };
+      fee = { max: m.maxFee.toString(), executed: m.feeExecuted.toString() };
+      hook = hookDataToJson(decodeHookData(m.hookData));
+    } catch {
+      // Not a canonical CCTP v2 frame: leave finality, fee and hook null.
+    }
+
     const output = {
-      txHash,
+      txHash: canonicalHash,
       attested: result.status === 'complete' && isVerified,
       status: result.status,
       sourceDomain: resolvedDomain,
       destinationDomain: 27,
       attestation: result.attestation,
       message: result.message,
+      finality,
+      fee,
+      hook,
+      delayReason: result.delayReason ?? null,
     };
 
     process.stdout.write(JSON.stringify(output, null, 2) + '\n');

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runDomainsCommand } from './commands/domains.js';
+import { runHookCommand } from './commands/hook.js';
 import { runInitCommand } from './commands/init.js';
 import { runListenCommand } from './commands/listen.js';
 import { runVerifyCommand } from './commands/verify.js';
@@ -27,10 +28,11 @@ async function main(): Promise<number> {
   if (command === 'domains') return runDomainsCommand(commandArgs);
   if (command === 'init') return runInitCommand(commandArgs);
   if (command === 'verify') return runVerifyCommand(commandArgs);
+  if (command === 'hook') return runHookCommand(commandArgs);
   if (command === 'listen') return runListenCommand(commandArgs);
 
   // Diagnostics to stderr
-  process.stderr.write(`AnchorCCTP CLI v${readVersion()}\nUsage: anchor-cctp <init|listen|verify|domains>\n`);
+  process.stderr.write(`AnchorCCTP CLI v${readVersion()}\nUsage: anchor-cctp <init|listen|verify|domains|hook>\n`);
   if (args.length === 0 || command === '--help' || command === '-h' || command === 'help') return 0;
 
   process.stdout.write(
@@ -38,7 +40,7 @@ async function main(): Promise<number> {
       {
         error: `Unknown command: "${String(command)}".`,
         code: 'UNKNOWN_COMMAND',
-        remediation: 'Run one of: init, listen, verify, domains. See anchor-cctp --help.',
+        remediation: 'Run one of: init, listen, verify, domains, hook. See anchor-cctp --help.',
       },
       null,
       2

@@ -1,5 +1,6 @@
 import {
   InvalidDomainError,
+  InvalidSourceTxHashError,
   InvalidAmountError,
   AttestationTimeoutError,
   TrustlineMissingError,
@@ -8,6 +9,7 @@ import {
   TrustlineCreationError,
   ReplayTransferError,
   ReplayStoreError,
+  HookDataError,
   AttestationVerificationError,
   AttestationRequestError,
   ForwarderContractError,
@@ -22,6 +24,15 @@ describe('Typed Error Classes', () => {
     expect(err.domainId).toBe(999);
     expect(err.remediation).toContain('supported sourceDomain');
     expect(err.message).toContain('999');
+  });
+
+  it('InvalidSourceTxHashError stores domain, hash and reason', () => {
+    const err = new InvalidSourceTxHashError(5, 'abc', 'expected 64 bytes');
+    expect(err.code).toBe('INVALID_SOURCE_TX_HASH');
+    expect(err.sourceDomain).toBe(5);
+    expect(err.hash).toBe('abc');
+    expect(err.remediation).toContain('base58 signature for Solana');
+    expect(err.message).toBe('Invalid burn tx hash for domain 5: expected 64 bytes.');
   });
 
   it('InvalidAmountError stores code and remediation', () => {
@@ -146,5 +157,11 @@ describe('Typed Error Classes', () => {
     expect(err.message).toContain('corrupt JSON');
     expect(err.remediation).toContain('do not clear');
   });
-});
 
+  it('HookDataError pins the code, message, and remediation', () => {
+    const err = new HookDataError('routeId must match [a-z0-9-]{1,32}');
+    expect(err.code).toBe('INVALID_HOOK_DATA');
+    expect(err.message).toBe('Invalid hookData: routeId must match [a-z0-9-]{1,32}.');
+    expect(err.remediation).toContain('anchorTransactionId ≤64 bytes');
+  });
+});

@@ -2,8 +2,9 @@ import type { IReplayStoreAdapter, SettlementRecord } from './index.js';
 import { ReplayStoreError } from '../errors/index.js';
 import { settlementRecordReplacer, settlementRecordReviver } from './settlement-json.js';
 
+/** 0x keys keep the v1 transformation; any other key (e.g. `5:<base58>`) is only trimmed, never case-folded. */
 function normalizeKey(h: string): string {
-  return '0x' + h.trim().slice(2).toLowerCase();
+  return /^0x/i.test(h.trim()) ? '0x' + h.trim().slice(2).toLowerCase() : h.trim();
 }
 
 function describe(err: unknown): string {

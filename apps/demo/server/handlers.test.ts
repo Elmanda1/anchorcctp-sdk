@@ -305,7 +305,7 @@ function mintingReceive(
         status: 'settled',
         timestamp: new Date(BASE).toISOString(),
       });
-      return { amount, dust: 0n, txHash, settled: true };
+      return { amount, dust: 0n, txHash, settled: true, hook: { unknownEntries: [], raw: '0x' }, finality: { requested: 2000, executed: 2000, mode: 'standard' }, fee: { max: 0n, executed: 0n } };
     },
   };
 }
@@ -737,7 +737,7 @@ describe('handleSettle', () => {
     deps.cctp = {
       receive: async () => {
         calls++;
-        return { amount: 99_987n, dust: 0n, txHash: 'MINT_TX_DURABLE', settled: true };
+        return { amount: 99_987n, dust: 0n, txHash: 'MINT_TX_DURABLE', settled: true, hook: { unknownEntries: [], raw: '0x' }, finality: { requested: 2000, executed: 2000, mode: 'standard' }, fee: { max: 0n, executed: 0n } };
       },
     };
 

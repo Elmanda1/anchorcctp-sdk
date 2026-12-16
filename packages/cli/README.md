@@ -99,7 +99,11 @@ Checks the burn-to-mint Iris attestation status for a source chain transaction h
 
 ```bash
 anchor-cctp verify 0x3a4b... --source-domain 0
+# Solana burn (base58 signature, case-sensitive)
+anchor-cctp verify 3SX8qWb1...kbg --source-domain 5
 ```
+
+The hash is validated for the source domain's network (EVM `0x` + 64 hex, Solana/Sui base58). A malformed hash prints `INVALID_HASH` JSON on stdout with the expected format as `remediation` (human line on stderr) and exits `1`.
 
 #### Options
 | Flag | Description | Default |
@@ -119,9 +123,15 @@ anchor-cctp verify 0x3a4b... --source-domain 0
   "sourceDomain": 0,
   "destinationDomain": 27,
   "attestation": "0x...",
-  "message": "0x..."
+  "message": "0x...",
+  "finality": { "requested": 2000, "executed": 2000, "mode": "standard" },
+  "fee": { "max": "0", "executed": "0" },
+  "hook": { "forwardRecipient": "G...", "unknownEntries": [], "raw": "0x..." },
+  "delayReason": null
 }
 ```
+
+`finality`, `fee` and `hook` are decoded from the CCTP message (`mode` is `fast` when executed finality is 1000 or below). `fee` values are decimal strings. All three are `null` if the message is not a canonical CCTP v2 frame. `hook` has the same shape as `hook decode`.
 
 ---
 
@@ -146,6 +156,19 @@ anchor-cctp listen GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 --li
 {"event":"inbound_burn_detected","sourceChain":"Ethereum","sourceDomain":0,"amount":"100.000000","status":"attesting","timestamp":"2026-08-25T02:00:00.000Z"}
 {"event":"settled","sourceChain":"Ethereum","destination":"GBBD47...","amount":"100.0000000","dust":"0","txHash":"0x8f1e...","timestamp":"2026-08-25T02:00:05.000Z"}
 ```
+
+---
+
+### 5. `anchor-cctp hook <encode|decode>`
+
+Build or inspect CCTP hookData carrying AnchorCCTP metadata.
+
+```bash
+anchor-cctp hook encode --forward-recipient G... --memo hi --route-id demo
+anchor-cctp hook decode 0x414354500103000464656d6f
+```
+
+`encode` options: `--forward-recipient`, one of `--memo` / `--memo-id` / `--memo-hash`, `--anchor-tx-id`, `--route-id`, `--opaque`. Prints `{ "hookData": "0x..." }`. `decode` prints `forwardRecipient`, `metadata` (memo ids as decimal strings, hashes and opaque as 0x hex), `unknownEntries` and `raw`.
 
 ---
 

@@ -9,9 +9,15 @@ import {
   InvalidBurnHashError,
   InvalidConfigError,
   InvalidAddressError,
+  InvalidSourceTxHashError,
 } from '../src/errors/index.js';
 import { ReplayStore, SettlementRecord } from '../src/replay/index.js';
 import { Networks, StrKey } from '@stellar/stellar-sdk';
+import { readFileSync, mkdtempSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { FileReplayStore } from '../src/replay/file-store.js';
+import { encodeHookData } from '../src/hooks/index.js';
 
 /**
  * Build a well-formed CCTP message hex matching the real Iris frame layout:
@@ -33,22 +39,31 @@ function wellFormedMsg(
     burnVersion?: number;
     mintRecipient?: string;
     hookRecipient?: string | null;
+    hookHex?: string;
     expirationBlock?: bigint;
+    minFinalityThreshold?: number;
+    finalityThresholdExecuted?: number;
+    maxFee?: bigint;
   } = {},
 ): string {
   const defaultDest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
   const rec = opts.hookRecipient === undefined ? defaultDest : opts.hookRecipient;
   const recBytes = rec ? Buffer.from(rec, 'utf8') : Buffer.alloc(0);
-  const hook = rec ? Buffer.alloc(32 + recBytes.length) : Buffer.alloc(0);
+  let hook = rec ? Buffer.alloc(32 + recBytes.length) : Buffer.alloc(0);
   if (rec) {
     hook.writeUInt32BE(0, 24);
     hook.writeUInt32BE(recBytes.length, 28);
     recBytes.copy(hook, 32);
   }
+  if (opts.hookHex !== undefined) {
+    hook = Buffer.from(opts.hookHex.replace(/^0x/, ''), 'hex');
+  }
   const buf = Buffer.alloc(376 + hook.length, 0);
   buf.writeUInt32BE(opts.version ?? 1, 0);
   buf.writeUInt32BE(opts.sourceDomain ?? 0, 4);
   buf.writeUInt32BE(opts.destinationDomain ?? 27, 8);
+  buf.writeUInt32BE(opts.minFinalityThreshold ?? 0, 140);
+  buf.writeUInt32BE(opts.finalityThresholdExecuted ?? 0, 144);
   buf.writeUInt32BE(opts.burnVersion ?? 1, 148);
   if (opts.mintRecipient) {
     Buffer.from(opts.mintRecipient.replace(/^0x/, ''), 'hex').copy(buf, 184);
@@ -58,6 +73,9 @@ function wellFormedMsg(
   }
   buf.writeBigUInt64BE(amount, 216 + 24);
   buf.writeBigUInt64BE(feeExecuted, 312 + 24);
+  if (opts.maxFee !== undefined) {
+    buf.writeBigUInt64BE(opts.maxFee, 280 + 24);
+  }
   if (opts.expirationBlock !== undefined) {
     buf.writeBigUInt64BE(opts.expirationBlock, 344 + 24);
   }
@@ -1269,10 +1287,30 @@ describe('Task A2: inbound frame trust boundary', () => {
     ).rejects.toThrow(/hookData recipient is missing/);
   });
 
+  it('rejects a frame whose hook recipient is not a valid StrKey', async () => {
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, hookRecipient: 'not-a-strkey' }));
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: H('67'), destinationAddress: G_DEST, amount: 1_000_000n }),
+    ).rejects.toBeInstanceOf(AttestationVerificationError);
+  });
+
+  it('receive returns decoded hook metadata', async () => {
+    const metadata = {
+      memo: { type: 'text' as const, value: 'inv-42' },
+      anchorTransactionId: 'sep24-abc',
+      routeId: 'demo',
+    };
+    const hookHex = encodeHookData({ forwardRecipient: G_DEST, metadata });
+    const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6, hookHex }));
+    const r = await sdk.receive({ sourceDomain: 6, burnTxHash: H('68'), destinationAddress: G_DEST, amount: 1_000_000n });
+    expect(r.hook.forwardRecipient).toBe(G_DEST);
+    expect(r.hook.metadata).toEqual(metadata);
+  });
+
   it('rejects a frame whose sourceDomain differs from the request', async () => {
     const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6 }));
     await expect(
-      sdk.receive({ sourceDomain: 5, burnTxHash: H('ef'), destinationAddress: G_DEST, amount: 1_000_000n }),
+      sdk.receive({ sourceDomain: 5, burnTxHash: '3SX8qWb1m1cGZ1RsmfxbaugYSSx8ixxjkKZJgDnakYBd8qy7DqenRYRVnHejDkixdS1WBDWFWFEmJFkP6L5iKkbg', destinationAddress: G_DEST, amount: 1_000_000n }),
     ).rejects.toThrow(/sourceDomain 6 does not match requested 5/);
   });
 
@@ -1363,5 +1401,197 @@ describe('Task A2: inbound frame trust boundary', () => {
     });
     expect(ownerSigner).toHaveBeenCalledTimes(1);
     expect(sponsorSigner).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('P3: non-EVM sources and replay keys', () => {
+  const sigSol = '3SX8qWb1m1cGZ1RsmfxbaugYSSx8ixxjkKZJgDnakYBd8qy7DqenRYRVnHejDkixdS1WBDWFWFEmJFkP6L5iKkbg';
+  const dest = 'GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD';
+  const sponsor = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66));
+  const forwarder = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
+  const transport = (): SorobanTransport => ({
+    simulateTransaction: async () => ({}),
+    assembleTransaction: (xdr: string) => xdr,
+    sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
+    getTransaction: async () => ({ status: 'SUCCESS' }),
+    getAccountSequence: async () => '1',
+  });
+  const fixture = JSON.parse(
+    readFileSync(join(__dirname, 'fixtures/iris/messages-solana-to-stellar.json'), 'utf8'),
+  ) as { response: unknown };
+
+  function sdkWith(over: Record<string, unknown>) {
+    return createAnchorCCTP({
+      network: 'testnet',
+      sorobanTransport: transport(),
+      signer: async () => 'SIGNED_P3',
+      sponsorAccount: sponsor,
+      forwarderContractId: forwarder,
+      pollIntervalMs: 1,
+      _test: { hasTrustline: async () => true },
+      ...over,
+    } as any);
+  }
+
+  it('receives a Solana-sourced transfer and refuses its replay', async () => {
+    const urls: string[] = [];
+    const fetchImpl = async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => fixture.response } as unknown as Response;
+    };
+    const store = new ReplayStore();
+    const sdk = sdkWith({ fetchImpl, replayStore: store, attestationBaseUrl: 'https://iris-api-sandbox.circle.com' });
+    const params = { sourceDomain: 5, burnTxHash: sigSol, destinationAddress: dest, amount: 1000000n };
+
+    const r = await sdk.receive(params);
+    expect(r.settled).toBe(true);
+    expect(r.hook.forwardRecipient).toBe('GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD');
+    expect(r.hook.metadata).toBeUndefined();
+    expect(r.finality).toEqual({ requested: 2000, executed: 2000, mode: 'standard' });
+    expect(r.fee).toEqual({ max: 0n, executed: 0n });
+    // ReceiveResult has no burnTxHash field (public API frozen); the replay store holds the prefixed key.
+    expect(await store.getRecord(`5:${sigSol}`)).not.toBeNull();
+    expect(urls[0]).toContain(`/v2/messages/5?transactionHash=${sigSol}`);
+
+    await expect(sdk.receive(params)).rejects.toMatchObject({ code: 'REPLAY_TRANSFER' });
+  });
+
+  it('rejects an invalid Solana hash before any network call', async () => {
+    const fetchImpl = jest.fn();
+    const sdk = sdkWith({ fetchImpl });
+    const suiDigest = '8ZP5y3ZXvqVJ8qC3m5nA9Hh5mNqk4bYtqYy2qY2oQxXw';
+    await expect(
+      sdk.receive({ sourceDomain: 5, burnTxHash: suiDigest, destinationAddress: dest, amount: 1000000n }),
+    ).rejects.toBeInstanceOf(InvalidSourceTxHashError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('keeps v1 replay keys for EVM sources', async () => {
+    const lower = '0x' + 'ab'.repeat(32);
+    const dir = mkdtempSync(join(tmpdir(), 'p3-'));
+    const file = join(dir, 'replay.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ [lower]: { burnTxHash: lower, txHash: 'OLD', sourceDomain: 6, status: 'settled', timestamp: '2026-01-01T00:00:00.000Z' } }),
+    );
+    const store = new FileReplayStore(file);
+    const sdk = sdkWith({ replayStore: new ReplayStore(store) });
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: '0x' + 'AB'.repeat(32), destinationAddress: dest, amount: 1000000n }),
+    ).rejects.toMatchObject({ code: 'REPLAY_TRANSFER' });
+
+    const mem = new ReplayStore();
+    const evmDest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
+    const sdk2 = sdkWith({
+      replayStore: mem,
+      _test: {
+        hasTrustline: async () => true,
+        attestation: async () => ({
+          status: 'complete',
+          message: wellFormedMsg(1000000n, 0n, { sourceDomain: 6 }),
+          signature: '0x' + 'cd'.repeat(70),
+        }),
+      },
+    });
+    const mixed = '0x' + 'Cd'.repeat(32);
+    await sdk2.receive({ sourceDomain: 6, burnTxHash: mixed, destinationAddress: evmDest, amount: 1000000n });
+    expect((await mem.getRecord(mixed.toLowerCase()))?.burnTxHash).toBe(mixed.toLowerCase());
+  });
+
+  it('refuses a non-EVM transfer already settled under its v1 replay key', async () => {
+    const lower = '0x' + 'ab'.repeat(32);
+    for (const domain of [9, 25]) {
+      const dir = mkdtempSync(join(tmpdir(), 'p3-'));
+      const file = join(dir, 'replay.json');
+      writeFileSync(
+        file,
+        JSON.stringify({ [lower]: { burnTxHash: lower, txHash: 'OLD', sourceDomain: domain, status: 'settled', timestamp: '2026-01-01T00:00:00.000Z' } }),
+      );
+      const fetchImpl = jest.fn();
+      const sdk = sdkWith({ fetchImpl, replayStore: new ReplayStore(new FileReplayStore(file)) });
+      await expect(
+        sdk.receive({ sourceDomain: domain, burnTxHash: '0x' + 'AB'.repeat(32), destinationAddress: dest, amount: 1000000n }),
+      ).rejects.toMatchObject({ code: 'REPLAY_TRANSFER' });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('P6: executed finality, fee and degradation', () => {
+  const dest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
+  const sponsor = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66));
+  const forwarder = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
+  const sig = '0x' + 'cd'.repeat(70);
+  const transport = (): SorobanTransport => ({
+    simulateTransaction: async () => ({}),
+    assembleTransaction: (xdr: string) => xdr,
+    sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
+    getTransaction: async () => ({ status: 'SUCCESS' }),
+    getAccountSequence: async () => '1',
+  });
+  function sdkWith(over: Record<string, unknown>) {
+    return createAnchorCCTP({
+      network: 'testnet',
+      sorobanTransport: transport(),
+      signer: async () => 'SIGNED_P6',
+      sponsorAccount: sponsor,
+      forwarderContractId: forwarder,
+      pollIntervalMs: 1,
+      _test: { hasTrustline: async () => true },
+      ...over,
+    } as any);
+  }
+  const burn = '0x' + 'ab'.repeat(32);
+
+  it('reports executed finality and fee from the attested frame', async () => {
+    const fast = sdkWith({
+      _test: {
+        hasTrustline: async () => true,
+        attestation: async () => ({
+          status: 'complete',
+          message: wellFormedMsg(1000000n, 130n, { sourceDomain: 6, minFinalityThreshold: 1000, finalityThresholdExecuted: 1000, maxFee: 200n }),
+          signature: sig,
+        }),
+      },
+    });
+    const rf = await fast.receive({ sourceDomain: 6, burnTxHash: burn, destinationAddress: dest, amount: 1000000n });
+    expect(rf.finality).toEqual({ requested: 1000, executed: 1000, mode: 'fast' });
+    expect(rf.fee).toEqual({ max: 200n, executed: 130n });
+
+    const std = sdkWith({
+      _test: {
+        hasTrustline: async () => true,
+        attestation: async () => ({
+          status: 'complete',
+          message: wellFormedMsg(1000000n, 0n, { sourceDomain: 6, minFinalityThreshold: 2000, finalityThresholdExecuted: 2000 }),
+          signature: sig,
+        }),
+      },
+    });
+    const rs = await std.receive({ sourceDomain: 6, burnTxHash: '0x' + 'cd'.repeat(32), destinationAddress: dest, amount: 1000000n });
+    expect(rs.finality).toEqual({ requested: 2000, executed: 2000, mode: 'standard' });
+    expect(rs.fee).toEqual({ max: 0n, executed: 0n });
+  });
+
+  it('emits transfer.degraded on insufficient_fee and keeps polling', async () => {
+    const message = wellFormedMsg(1000000n, 0n, { sourceDomain: 6, minFinalityThreshold: 1000, finalityThresholdExecuted: 2000 });
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      const messages =
+        calls <= 2
+          ? [{ status: 'pending_confirmations', delayReason: 'insufficient_fee', message: '0x', attestation: 'PENDING' }]
+          : [{ status: 'complete', delayReason: 'insufficient_fee', message, attestation: sig, decodedMessage: { finalityThresholdExecuted: '2000' } }];
+      return { ok: true, status: 200, json: async () => ({ messages }) } as unknown as Response;
+    };
+    const sdk = sdkWith({ fetchImpl, replayStore: new ReplayStore() });
+    const degraded: unknown[] = [];
+    sdk.on('onDegraded', (p: unknown) => degraded.push(p));
+    const r = await sdk.receive({ sourceDomain: 6, burnTxHash: burn, destinationAddress: dest, amount: 1000000n });
+    expect(calls).toBe(3);
+    expect(r.settled).toBe(true);
+    expect(degraded).toEqual([{ burnTxHash: burn, sourceDomain: 6, reason: 'insufficient_fee' }]);
+    expect(r.finality.mode).toBe('standard');
+    expect(r.finality.requested).toBe(1000);
   });
 });

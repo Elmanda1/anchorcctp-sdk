@@ -1,4 +1,5 @@
 import { AttestationVerificationError } from './errors/index.js';
+import { decodeHookData } from './hooks/index.js';
 
 const MESSAGE_HEADER_BYTES = 148; // MessageV2 header
 const BURN_BODY_BYTES = 228; // BurnMessageV2 through HOOK_DATA_INDEX
@@ -62,14 +63,7 @@ export function decodeCctpMessage(messageHex: string): DecodedCctpMessage {
   const hookSlice = bytes.subarray(HOOK_DATA_ABS);
   const hookData = hookSlice.length > 0 ? '0x' + hookSlice.toString('hex') : '0x';
 
-  let hookRecipient: string | undefined;
-  if (bytes.length >= HOOK_DATA_ABS + 32 && u32(HOOK_DATA_ABS + 24) === 0) {
-    const strLen = u32(HOOK_DATA_ABS + 28);
-    const strStart = HOOK_DATA_ABS + 32;
-    if (strLen > 0 && strStart + strLen <= bytes.length) {
-      hookRecipient = bytes.subarray(strStart, strStart + strLen).toString('utf8');
-    }
-  }
+  const hookRecipient = decodeHookData(hookData).forwardRecipient;
 
   return {
     version: u32(0),

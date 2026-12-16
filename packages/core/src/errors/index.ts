@@ -24,6 +24,19 @@ export class InvalidDomainError extends AnchorCCTPError {
 }
 
 /**
+ * Thrown when a burn transaction hash is not valid for its source chain's native format.
+ */
+export class InvalidSourceTxHashError extends AnchorCCTPError {
+  readonly code = 'INVALID_SOURCE_TX_HASH';
+  readonly remediation =
+    'Pass the burn transaction hash in its source chain\'s native form: 0x+64 hex for EVM, base58 signature for Solana, base58 digest for Sui, 0x hex for Aptos/Starknet.';
+
+  constructor(public readonly sourceDomain: number, public readonly hash: string, reason: string) {
+    super(`Invalid burn tx hash for domain ${String(sourceDomain)}: ${reason}.`);
+  }
+}
+
+/**
  * Thrown when an invalid or non-positive amount is passed for token conversion.
  */
 export class InvalidAmountError extends AnchorCCTPError {
@@ -221,5 +234,16 @@ export class ReplayStoreError extends AnchorCCTPError {
 
   constructor(public readonly storePath: string, reason: string) {
     super(`Replay store at ${storePath} is unavailable: ${reason}.`);
+  }
+}
+
+/** Thrown when hookData input is invalid or outside the AnchorCCTP metadata field limits. */
+export class HookDataError extends AnchorCCTPError {
+  readonly code = 'INVALID_HOOK_DATA';
+  readonly remediation =
+    'Check hookData field limits: memo text ≤28 bytes, anchorTransactionId ≤64 bytes, routeId [a-z0-9-] ≤32, opaque ≤256 bytes, and a valid G/C/M StrKey forward recipient.';
+
+  constructor(reason: string) {
+    super(`Invalid hookData: ${reason}.`);
   }
 }

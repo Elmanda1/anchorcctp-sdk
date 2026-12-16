@@ -64,6 +64,8 @@ export function normalizeBurnTxHash(hash: string): string;
 | Move | 9 (Aptos) | `0x` + 1–64 hex | lowercase, left-padded to 64 |
 | Cairo | 25 | `0x` + ≤64 hex | lowercase, left-padded to 64 |
 
+Iris-confirmed 2026-12-16: the sandbox `/v2/messages/{5,8}?transactionHash=` accepts the chain-native base58 form as-is and is case-sensitive (a lowercased Solana signature returns 404). Sui digests of 43 and 44 characters both resolve. Recorded responses live in `packages/core/test/fixtures/iris/`.
+
 **Replay key:** EVM keys stay exactly as in v1, so existing `FileReplayStore` files keep working. Non-EVM keys are `${sourceDomain}:${canonical}`. Base58 is decoded by an internal decoder with no new dependency.
 
 ### 4.2 hookData
@@ -111,7 +113,7 @@ interface ReceiveResult {           // existing fields unchanged
 - New event: `transfer.degraded` fires when Iris reports `delayReason: 'insufficient_fee'`. Polling continues within the existing deadline.
 - `DomainMeta` gains `fastSource: boolean`. It is false for domain 27, because Circle lists Fast as N/A with Stellar as the source.
 - New pure helper: `resolveMaxFee(amount: bigint, minimumFeeBps: number, opts?: { bufferBps?: number }): bigint` (extending the existing `evm/burn.ts` signature backward-compatibly). It rounds up, and it scales bps to an integer before the multiply so no float touches an amount.
-- New Iris read: `fetchFastBurnAllowance()` calls `GET /v2/fastBurn/USDC/allowance`. A Fast burn above the allowance throws `FastTransferUnavailableError`. It never quietly downgrades to Standard.
+- New Iris read: `fetchFastBurnAllowance()` calls `GET /v2/fastBurn/USDC/allowance`. The response is `{ allowance: <decimal USDC number>, lastUpdated }` (recorded 2026-12-16), so the allowance is read from the raw response text into 6-decimal bigint units, never through `JSON.parse` numbers. A Fast burn above the allowance throws `FastTransferUnavailableError`. It never quietly downgrades to Standard.
 
 ### 4.4 `send()`
 

@@ -173,9 +173,10 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
 }
 
 /**
- * Default transfer tier for a source domain. Instant-finality sources gain
- * nothing from Fast, matching cctp-go's auto-selection; every other source
- * defaults to Fast. A caller-supplied tier always wins.
+ * Default transfer tier for a source domain. The default follows Circle's
+ * Fast Transfer source support (`DomainMeta.fastSource`): sources without it
+ * default to Standard, every other source (and unknown domains) to Fast. A
+ * caller-supplied tier always wins.
  */
 export function resolveTransferMode(
   sourceDomain: number,
@@ -183,7 +184,7 @@ export function resolveTransferMode(
 ): 'fast' | 'standard' {
   if (requested) return requested;
   const meta = lookup(CCTP_DOMAINS, sourceDomain);
-  return meta?.instantFinality ? 'standard' : 'fast';
+  return meta && !meta.fastSource ? 'standard' : 'fast';
 }
 
 /**

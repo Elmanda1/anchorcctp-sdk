@@ -61,6 +61,11 @@ export * from './config.js';
 export * from './receive.js';
 
 /**
+ * Per-source-chain burn transaction hash canonicalisation.
+ */
+export * from './source-tx.js';
+
+/**
  * Raw CCTP message parser: uint256 amount / feeExecuted at absolute offsets 216 / 312.
  */
 export * from './cctp-message.js';
@@ -80,6 +85,11 @@ export * from './env-rpc.js';
  */
 export * from './testnet/account.js';
 export * from './testnet/forwarder-check.js';
+
+/**
+ * CCTP hookData encode/decode with optional AnchorCCTP metadata envelope.
+ */
+export * from './hooks/index.js';
 
 /**
  * EVM burn helpers (testnet scripts): hook encoders + burn planner/executor.

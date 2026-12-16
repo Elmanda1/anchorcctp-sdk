@@ -277,7 +277,7 @@ export class AttestationClient {
     sourceDomain: number,
     txHash: string,
     onPoll?: (attempt: number, elapsedMs: number) => void,
-    opts?: { expectedDestinationDomain?: number }
+    opts?: { expectedDestinationDomain?: number; onDelay?: (reason: string) => void }
   ): Promise<AttestationResult> {
     const startTime = Date.now();
     const base = this.baseUrl.replace(/\/+$/, '');
@@ -305,6 +305,13 @@ export class AttestationClient {
           for (const m of rawMessages) {
             if (m?.status === 'complete' && m.attestation === '') {
               throw new AttestationVerificationError(txHash, 'attestation status is complete but attestation is empty');
+            }
+          }
+          if (opts?.onDelay) {
+            for (const m of rawMessages) {
+              if (m === null || m === undefined || isCompleteMessage(m)) continue;
+              const reason = m.delayReason ?? m.decodedMessage?.delayReason;
+              if (typeof reason === 'string' && reason !== '') opts.onDelay(reason);
             }
           }
           const complete = rawMessages.filter(isCompleteMessage);

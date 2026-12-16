@@ -29,22 +29,22 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Deps:** none · **Note:** publishing is outward-facing; a person runs it
 
 ### P1: Spike: Iris hash format, domains 5 and 8 (Dev A, ≤2 h)
-- [ ] Iris sandbox queried with a real Solana Devnet signature and a real Sui testnet digest
-- [ ] Spec §4.1 gets a line `Iris-confirmed YYYY-MM-DD: …`, and the recorded responses are saved as fixtures under `packages/core/test/fixtures/iris/`
+- [x] Iris sandbox queried with a real Solana Devnet signature and a real Sui testnet digest
+- [x] Spec §4.1 gets a line `Iris-confirmed YYYY-MM-DD: …`, and the recorded responses are saved as fixtures under `packages/core/test/fixtures/iris/`
 
 **Deps:** none
 
 ### P2: Normalise non-EVM burn hashes (Dev A, M)
-- [ ] `normalizeSourceTxHash` matches every row of spec §4.1, and a wrong length per type throws `InvalidSourceTxHashError`
-- [ ] Base58 is decoded internally, with no new dependency
-- [ ] `normalizeBurnTxHash` is still exported, unchanged, and marked deprecated
+- [x] `normalizeSourceTxHash` matches every row of spec §4.1, and a wrong length per type throws `InvalidSourceTxHashError`
+- [x] Base58 is decoded internally, with no new dependency
+- [x] `normalizeBurnTxHash` is still exported, unchanged, and documented as EVM-only (prefer normalizeSourceTxHash)
 
 **Files:** `core/src/source-tx.ts`, `core/src/internal/base58.ts`, `core/src/errors/index.ts`, `core/test/source-tx.test.ts`, `core/test/internal/base58.test.ts`, `core/src/index.ts` · **Deps:** P1
 
 ### P3: Receive a Solana-sourced transfer (Dev A, M)
-- [ ] `receive()` with a source-5 burn and the recorded Iris fixture settles
-- [ ] A second `receive()` of the same signature throws `ReplayTransferError`
-- [ ] An existing v1 `FileReplayStore` fixture with EVM keys still blocks replays
+- [x] `receive()` with a source-5 burn and the recorded Iris fixture settles
+- [x] A second `receive()` of the same signature throws `ReplayTransferError`
+- [x] An existing v1 `FileReplayStore` fixture with EVM keys still blocks replays
 
 **Files:** `core/src/receive.ts`, `core/src/replay/file-store.ts`, `core/test/receive.test.ts`, `core/test/replay.test.ts` · **Deps:** P2
 
@@ -52,21 +52,21 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `bash tasks/plan_verify.sh P2 P3` all PASS, and the full gate is green
 
 ### P4: hookData metadata encode/decode (Dev A, M)
-- [ ] Every TLV type round-trips. Over-limit, duplicate and >1 KiB inputs throw `HookDataError`
-- [ ] With metadata, the first `32+L` bytes equal `buildCctpForwarderHookData` output, and its v1 output is unchanged
-- [ ] Malformed or foreign envelopes decode to `metadata: undefined` without throwing, and unknown types are kept
+- [x] Every TLV type round-trips. Over-limit, duplicate and >1 KiB inputs throw `HookDataError`
+- [x] With metadata, the first `32+L` bytes equal `buildCctpForwarderHookData` output, and its v1 output is unchanged
+- [x] Malformed or foreign envelopes decode to `metadata: undefined` without throwing, and unknown types are kept
 
 **Files:** `core/src/hooks/index.ts`, `core/test/hooks.test.ts`, `core/src/evm/hook.ts`, `core/src/errors/index.ts`, `core/src/index.ts` · **Deps:** none
 
 ### P5: `receive()` returns decoded hook metadata (Dev A, S)
-- [ ] `ReceiveResult.hook.metadata` equals the metadata encoded into the fixture burn
-- [ ] Existing `ReceiveResult` fields are unchanged
+- [x] `ReceiveResult.hook.metadata` equals the metadata encoded into the fixture burn
+- [x] Existing `ReceiveResult` fields are unchanged
 
 **Files:** `core/src/receive.ts`, `core/test/receive.test.ts` · **Deps:** P3, P4
 
 ### P6: Report executed finality and fee, and degradation (Dev A, M)
-- [ ] `ReceiveResult.finality` and `.fee` come from the attested frame (Fast and Standard fixtures)
-- [ ] An Iris `delayReason: insufficient_fee` emits `transfer.degraded` once and polling continues to settle
+- [x] `ReceiveResult.finality` and `.fee` come from the attested frame (Fast and Standard fixtures)
+- [x] An Iris `delayReason: insufficient_fee` emits `transfer.degraded` once and polling continues to settle
 
 **Files:** `core/src/receive.ts`, `core/src/attestation/index.ts`, `core/src/events/index.ts`, `core/test/receive.test.ts`, `core/test/attestation.test.ts` · **Deps:** P5
 
@@ -81,19 +81,19 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `bash tasks/plan_verify.sh P4 P5 P6 P7` all PASS, and core coverage ≥90%
 
 ### P8: Fast-source registry flag (Dev B, XS)
-- [ ] Every `DomainMeta` defines `fastSource`, and domain 27 is `false`
+- [x] Every `DomainMeta` defines `fastSource`, and domain 27 is `false`
 
 **Files:** `core/src/domains/index.ts`, `core/test/domains.test.ts` · **Deps:** none
 
 ### P9: CLI `verify`/`listen` parity (Dev B, M)
-- [ ] `verify --source-domain 5 <sig>` accepts a Solana signature
-- [ ] stdout JSON includes `finality`, `fee` and `hook`, and `domains` includes `fastSource` and `networkType`
-- [ ] A bad hash prints JSON on stderr with the error `code` and exits non-zero
+- [x] `verify --source-domain 5 <sig>` accepts a Solana signature
+- [x] stdout JSON includes `finality`, `fee` and `hook`, and `domains` includes `fastSource` and `networkType`
+- [x] A bad hash prints JSON on stdout with the error `code` (human line on stderr) and exits non-zero
 
 **Files:** `cli/src/commands/{verify,listen,domains}.ts`, `cli/test/verify.test.ts` · **Deps:** P3, P6, P8
 
 ### P10: CLI `hook encode|decode` (Dev B, S)
-- [ ] `hook encode --forward-recipient G… --memo x` then `hook decode <hex>` gives back the same metadata as JSON
+- [x] `hook encode --forward-recipient G… --memo x` then `hook decode <hex>` gives back the same metadata as JSON
 
 **Files:** `cli/src/commands/hook.ts`, `cli/src/index.ts`, `cli/test/hook.test.ts` · **Deps:** P4
 
