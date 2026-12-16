@@ -1272,7 +1272,7 @@ describe('Task A2: inbound frame trust boundary', () => {
   it('rejects a frame whose sourceDomain differs from the request', async () => {
     const sdk = makeA2Sdk(wellFormedMsg(1_000_000n, 0n, { sourceDomain: 6 }));
     await expect(
-      sdk.receive({ sourceDomain: 5, burnTxHash: H('ef'), destinationAddress: G_DEST, amount: 1_000_000n }),
+      sdk.receive({ sourceDomain: 5, burnTxHash: '3SX8qWb1m1cGZ1RsmfxbaugYSSx8ixxjkKZJgDnakYBd8qy7DqenRYRVnHejDkixdS1WBDWFWFEmJFkP6L5iKkbg', destinationAddress: G_DEST, amount: 1_000_000n }),
     ).rejects.toThrow(/sourceDomain 6 does not match requested 5/);
   });
 
