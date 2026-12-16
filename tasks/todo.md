@@ -29,8 +29,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Deps:** none · **Note:** publishing is outward-facing; a person runs it
 
 ### P1: Spike: Iris hash format, domains 5 and 8 (Dev A, ≤2 h)
-- [ ] Iris sandbox queried with a real Solana Devnet signature and a real Sui testnet digest
-- [ ] Spec §4.1 gets a line `Iris-confirmed YYYY-MM-DD: …`, and the recorded responses are saved as fixtures under `packages/core/test/fixtures/iris/`
+- [x] Iris sandbox queried with a real Solana Devnet signature and a real Sui testnet digest
+- [x] Spec §4.1 gets a line `Iris-confirmed YYYY-MM-DD: …`, and the recorded responses are saved as fixtures under `packages/core/test/fixtures/iris/`
 
 **Deps:** none
 

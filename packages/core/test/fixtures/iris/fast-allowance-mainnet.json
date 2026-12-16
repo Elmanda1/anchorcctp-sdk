@@ -1,0 +1,8 @@
+{
+  "_recorded": {
+    "request": "GET https://iris-api.circle.com/v2/fastBurn/USDC/allowance",
+    "recordedAt": "2026-12-16",
+    "note": "rawBody is the exact response text; allowance is a decimal USDC number and must be parsed without floats"
+  },
+  "rawBody": "{\"allowance\":54665069.103648,\"lastUpdated\":\"2026-12-16T10:24:33.721Z\"}"
+}
