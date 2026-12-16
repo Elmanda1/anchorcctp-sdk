@@ -9,9 +9,14 @@ import {
   InvalidBurnHashError,
   InvalidConfigError,
   InvalidAddressError,
+  InvalidSourceTxHashError,
 } from '../src/errors/index.js';
 import { ReplayStore, SettlementRecord } from '../src/replay/index.js';
 import { Networks, StrKey } from '@stellar/stellar-sdk';
+import { readFileSync, mkdtempSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { FileReplayStore } from '../src/replay/file-store.js';
 
 /**
  * Build a well-formed CCTP message hex matching the real Iris frame layout:
@@ -1363,5 +1368,96 @@ describe('Task A2: inbound frame trust boundary', () => {
     });
     expect(ownerSigner).toHaveBeenCalledTimes(1);
     expect(sponsorSigner).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('P3: non-EVM sources and replay keys', () => {
+  const sigSol = '3SX8qWb1m1cGZ1RsmfxbaugYSSx8ixxjkKZJgDnakYBd8qy7DqenRYRVnHejDkixdS1WBDWFWFEmJFkP6L5iKkbg';
+  const dest = 'GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD';
+  const sponsor = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66));
+  const forwarder = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
+  const transport = (): SorobanTransport => ({
+    simulateTransaction: async () => ({}),
+    assembleTransaction: (xdr: string) => xdr,
+    sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
+    getTransaction: async () => ({ status: 'SUCCESS' }),
+    getAccountSequence: async () => '1',
+  });
+  const fixture = JSON.parse(
+    readFileSync(join(__dirname, 'fixtures/iris/messages-solana-to-stellar.json'), 'utf8'),
+  ) as { response: unknown };
+
+  function sdkWith(over: Record<string, unknown>) {
+    return createAnchorCCTP({
+      network: 'testnet',
+      sorobanTransport: transport(),
+      signer: async () => 'SIGNED_P3',
+      sponsorAccount: sponsor,
+      forwarderContractId: forwarder,
+      pollIntervalMs: 1,
+      _test: { hasTrustline: async () => true },
+      ...over,
+    } as any);
+  }
+
+  it('receives a Solana-sourced transfer and refuses its replay', async () => {
+    const urls: string[] = [];
+    const fetchImpl = async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => fixture.response } as unknown as Response;
+    };
+    const store = new ReplayStore();
+    const sdk = sdkWith({ fetchImpl, replayStore: store, attestationBaseUrl: 'https://iris-api-sandbox.circle.com' });
+    const params = { sourceDomain: 5, burnTxHash: sigSol, destinationAddress: dest, amount: 1000000n };
+
+    const r = await sdk.receive(params);
+    expect(r.settled).toBe(true);
+    // ReceiveResult has no burnTxHash field (public API frozen); the replay store holds the prefixed key.
+    expect(await store.getRecord(`5:${sigSol}`)).not.toBeNull();
+    expect(urls[0]).toContain(`/v2/messages/5?transactionHash=${sigSol}`);
+
+    await expect(sdk.receive(params)).rejects.toMatchObject({ code: 'REPLAY_TRANSFER' });
+  });
+
+  it('rejects an invalid Solana hash before any network call', async () => {
+    const fetchImpl = jest.fn();
+    const sdk = sdkWith({ fetchImpl });
+    const suiDigest = '8ZP5y3ZXvqVJ8qC3m5nA9Hh5mNqk4bYtqYy2qY2oQxXw';
+    await expect(
+      sdk.receive({ sourceDomain: 5, burnTxHash: suiDigest, destinationAddress: dest, amount: 1000000n }),
+    ).rejects.toBeInstanceOf(InvalidSourceTxHashError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('keeps v1 replay keys for EVM sources', async () => {
+    const lower = '0x' + 'ab'.repeat(32);
+    const dir = mkdtempSync(join(tmpdir(), 'p3-'));
+    const file = join(dir, 'replay.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ [lower]: { burnTxHash: lower, txHash: 'OLD', sourceDomain: 6, status: 'settled', timestamp: '2026-01-01T00:00:00.000Z' } }),
+    );
+    const store = new FileReplayStore(file);
+    const sdk = sdkWith({ replayStore: new ReplayStore(store) });
+    await expect(
+      sdk.receive({ sourceDomain: 6, burnTxHash: '0x' + 'AB'.repeat(32), destinationAddress: dest, amount: 1000000n }),
+    ).rejects.toMatchObject({ code: 'REPLAY_TRANSFER' });
+
+    const mem = new ReplayStore();
+    const evmDest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
+    const sdk2 = sdkWith({
+      replayStore: mem,
+      _test: {
+        hasTrustline: async () => true,
+        attestation: async () => ({
+          status: 'complete',
+          message: wellFormedMsg(1000000n, 0n, { sourceDomain: 6 }),
+          signature: '0x' + 'cd'.repeat(70),
+        }),
+      },
+    });
+    const mixed = '0x' + 'Cd'.repeat(32);
+    await sdk2.receive({ sourceDomain: 6, burnTxHash: mixed, destinationAddress: evmDest, amount: 1000000n });
+    expect((await mem.getRecord(mixed.toLowerCase()))?.burnTxHash).toBe(mixed.toLowerCase());
   });
 });

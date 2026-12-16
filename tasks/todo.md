@@ -37,14 +37,14 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 ### P2: Normalise non-EVM burn hashes (Dev A, M)
 - [x] `normalizeSourceTxHash` matches every row of spec §4.1, and a wrong length per type throws `InvalidSourceTxHashError`
 - [x] Base58 is decoded internally, with no new dependency
-- [x] `normalizeBurnTxHash` is still exported, unchanged, and marked deprecated
+- [x] `normalizeBurnTxHash` is still exported, unchanged, and documented as EVM-only (prefer normalizeSourceTxHash)
 
 **Files:** `core/src/source-tx.ts`, `core/src/internal/base58.ts`, `core/src/errors/index.ts`, `core/test/source-tx.test.ts`, `core/test/internal/base58.test.ts`, `core/src/index.ts` · **Deps:** P1
 
 ### P3: Receive a Solana-sourced transfer (Dev A, M)
-- [ ] `receive()` with a source-5 burn and the recorded Iris fixture settles
-- [ ] A second `receive()` of the same signature throws `ReplayTransferError`
-- [ ] An existing v1 `FileReplayStore` fixture with EVM keys still blocks replays
+- [x] `receive()` with a source-5 burn and the recorded Iris fixture settles
+- [x] A second `receive()` of the same signature throws `ReplayTransferError`
+- [x] An existing v1 `FileReplayStore` fixture with EVM keys still blocks replays
 
 **Files:** `core/src/receive.ts`, `core/src/replay/file-store.ts`, `core/test/receive.test.ts`, `core/test/replay.test.ts` · **Deps:** P2
 

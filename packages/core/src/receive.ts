@@ -1,4 +1,5 @@
-import { assertSupportedDomain } from './domains/index.js';
+import { assertSupportedDomain, CCTP_DOMAINS } from './domains/index.js';
+import { normalizeSourceTxHash } from './source-tx.js';
 import { translateToStellar, submitMint, SignerCallback, SorobanTransport } from './forwarder/index.js';
 import { convert6to7 } from './decimals/index.js';
 import { ensureTrustline, TESTNET_USDC_ISSUER, TrustlineProvider, isClassicAccount } from './trustline/index.js';
@@ -110,14 +111,19 @@ export function resolveDustCollector(args: {
   return orDefault(args.param, orDefault(args.cfg, args.dest));
 }
 
-/**
- * Normalizes burnTxHash to lowercase 0x + 64 hex chars, or throws InvalidBurnHashError.
- */
-export function normalizeBurnTxHash(h: string): string {
+function normalizeEvmBurnTxHash(h: string): string {
   if (typeof h !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(h.trim())) {
     throw new InvalidBurnHashError(h);
   }
   return '0x' + h.trim().slice(2).toLowerCase();
+}
+
+/**
+ * Normalizes burnTxHash to lowercase 0x + 64 hex chars, or throws InvalidBurnHashError.
+ * EVM-only: validates 0x + 64 hex. Prefer normalizeSourceTxHash, which handles every source chain.
+ */
+export function normalizeBurnTxHash(h: string): string {
+  return normalizeEvmBurnTxHash(h);
 }
 
 /**
@@ -199,8 +205,19 @@ export async function receive(
     throw new InvalidAmountError('Amount is required and must be a positive BigInt (> 0n).');
   }
 
-  // Normalize burnTxHash (0x + 64 hex, lowercase)
-  const burnTxHash = normalizeBurnTxHash(burnTxHashRaw);
+  // Canonical native hash: non-EVM sources use their chain's format; EVM and
+  // unsupported domains keep the v1 check (and error ordering) unchanged.
+  const sourceMeta = Object.hasOwn(CCTP_DOMAINS, sourceDomain) ? CCTP_DOMAINS[sourceDomain] : undefined;
+  const nonEvm = sourceMeta !== undefined && sourceMeta.networkType !== 'EVM';
+  const burnTxHash =
+    nonEvm
+      ? normalizeSourceTxHash(sourceDomain, burnTxHashRaw)
+      : normalizeEvmBurnTxHash(burnTxHashRaw);
+  // Replay key: EVM keys stay v1-identical; others are domain-prefixed so
+  // distinct chains/signatures can never share a key.
+  const replayKey = nonEvm
+    ? `${String(sourceDomain)}:${burnTxHash}`
+    : burnTxHash;
 
   // Verify source domain is supported
   assertSupportedDomain(sourceDomain);
@@ -217,7 +234,7 @@ export async function receive(
         : undefined);
 
   // Replay protection
-  const isAlreadyProcessed = await ctx.replayStore.isProcessed(burnTxHash);
+  const isAlreadyProcessed = await ctx.replayStore.isProcessed(replayKey);
   if (isAlreadyProcessed) {
     throw new ReplayTransferError(burnTxHash);
   }
@@ -397,7 +414,7 @@ export async function receive(
 
   // C5: Mark 'submitted' immediately after mint TX sent (crash here → retry sees submitted, no double-mint)
   const timestamp = new Date().toISOString();
-  await ctx.replayStore.markProcessed(burnTxHash, {
+  await ctx.replayStore.markProcessed(replayKey, {
     burnTxHash,
     txHash: mintResult.txHash,
     sourceDomain,
@@ -434,7 +451,7 @@ export async function receive(
     timestamp,
     status: 'settled',
   };
-  await ctx.replayStore.markProcessed(burnTxHash, record);
+  await ctx.replayStore.markProcessed(replayKey, record);
 
   // Emit lifecycle events
   ctx.emitter.emit('onSettled', {

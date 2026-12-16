@@ -225,3 +225,33 @@ describe('FileReplayStore', () => {
   });
 });
 
+describe('replay keys for non-EVM sources', () => {
+  const lower = 'abcdefghijkmnopqrstuvwxyz'; // base58-safe letters
+  const keyA = `5:${lower}`;
+  const keyB = `5:${lower.slice(0, 3)}${lower.slice(3).toUpperCase()}`;
+
+  async function check(mk: () => ReplayStore) {
+    const s = mk();
+    await s.markProcessed(keyA, { burnTxHash: keyA, txHash: 't1' });
+    expect(await s.isProcessed(keyA)).toBe(true);
+    expect(await s.isProcessed(keyB)).toBe(false);
+    expect((await s.getRecord(keyA))?.burnTxHash).toBe(keyA);
+    expect(await s.getRecord(keyB)).toBeNull();
+    // Solana-style raw signatures differing only by case are distinct too
+    const sigA = '3SX8qWb1m1cG';
+    const sigB = '3sx8qwb1m1cg';
+    await s.markProcessed(sigA, { burnTxHash: sigA, txHash: 't2' });
+    expect(await s.isProcessed(sigB)).toBe(false);
+    expect((await s.getRecord(sigA))?.burnTxHash).toBe(sigA);
+  }
+
+  it('keeps case-distinct and prefixed keys apart in memory', async () => {
+    await check(() => new ReplayStore());
+  });
+
+  it('keeps case-distinct and prefixed keys apart on disk', async () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'p3k-')), 'r.json');
+    await check(() => new ReplayStore(new FileReplayStore(f)));
+  });
+});
+
