@@ -1460,4 +1460,22 @@ describe('P3: non-EVM sources and replay keys', () => {
     await sdk2.receive({ sourceDomain: 6, burnTxHash: mixed, destinationAddress: evmDest, amount: 1000000n });
     expect((await mem.getRecord(mixed.toLowerCase()))?.burnTxHash).toBe(mixed.toLowerCase());
   });
+
+  it('refuses a non-EVM transfer already settled under its v1 replay key', async () => {
+    const lower = '0x' + 'ab'.repeat(32);
+    for (const domain of [9, 25]) {
+      const dir = mkdtempSync(join(tmpdir(), 'p3-'));
+      const file = join(dir, 'replay.json');
+      writeFileSync(
+        file,
+        JSON.stringify({ [lower]: { burnTxHash: lower, txHash: 'OLD', sourceDomain: domain, status: 'settled', timestamp: '2026-01-01T00:00:00.000Z' } }),
+      );
+      const fetchImpl = jest.fn();
+      const sdk = sdkWith({ fetchImpl, replayStore: new ReplayStore(new FileReplayStore(file)) });
+      await expect(
+        sdk.receive({ sourceDomain: domain, burnTxHash: '0x' + 'AB'.repeat(32), destinationAddress: dest, amount: 1000000n }),
+      ).rejects.toMatchObject({ code: 'REPLAY_TRANSFER' });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    }
+  });
 });

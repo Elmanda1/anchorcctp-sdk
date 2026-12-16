@@ -234,7 +234,11 @@ export async function receive(
         : undefined);
 
   // Replay protection
-  const isAlreadyProcessed = await ctx.replayStore.isProcessed(replayKey);
+  // v1 stored 0x-hex hashes of non-EVM domains under the bare key; checking
+  // both keys keeps upgrades replay-safe. Only the new prefixed key is marked.
+  const isAlreadyProcessed =
+    (await ctx.replayStore.isProcessed(replayKey)) ||
+    (nonEvm && burnTxHash.startsWith('0x') && (await ctx.replayStore.isProcessed(burnTxHash)));
   if (isAlreadyProcessed) {
     throw new ReplayTransferError(burnTxHash);
   }
