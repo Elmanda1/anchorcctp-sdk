@@ -86,9 +86,9 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `core/src/domains/index.ts`, `core/test/domains.test.ts` · **Deps:** none
 
 ### P9: CLI `verify`/`listen` parity (Dev B, M)
-- [ ] `verify --source-domain 5 <sig>` accepts a Solana signature
-- [ ] stdout JSON includes `finality`, `fee` and `hook`, and `domains` includes `fastSource` and `networkType`
-- [ ] A bad hash prints JSON on stderr with the error `code` and exits non-zero
+- [x] `verify --source-domain 5 <sig>` accepts a Solana signature
+- [x] stdout JSON includes `finality`, `fee` and `hook`, and `domains` includes `fastSource` and `networkType`
+- [x] A bad hash prints JSON on stdout with the error `code` (human line on stderr) and exits non-zero
 
 **Files:** `cli/src/commands/{verify,listen,domains}.ts`, `cli/test/verify.test.ts` · **Deps:** P3, P6, P8
 

@@ -1,4 +1,11 @@
-import { AnchorCCTPError, decodeHookData, encodeHookData, type HookMetadata, type Memo } from '@anchor-cctp/core-sdk';
+import {
+  AnchorCCTPError,
+  decodeHookData,
+  encodeHookData,
+  type DecodedHookData,
+  type HookMetadata,
+  type Memo,
+} from '@anchor-cctp/core-sdk';
 import { parseCommandArgs, type ArgSpec } from '../args.js';
 
 const ENCODE_SPEC: ArgSpec = {
@@ -67,12 +74,8 @@ function encode(argv: string[]): number {
   return 0;
 }
 
-function decode(argv: string[]): number {
-  const outcome = parseCommandArgs(DECODE_SPEC, argv);
-  if ('exitCode' in outcome) return outcome.exitCode;
-  const input = outcome.parsed.positionals[0];
-  if (input === undefined) throw new ArgsError('Missing <hex> argument for hook decode.');
-  const d = decodeHookData(input);
+/** Render decoded hookData as the JSON shape printed by `hook decode` (and embedded in `verify`). */
+export function hookDataToJson(d: DecodedHookData): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (d.forwardRecipient !== undefined) out.forwardRecipient = d.forwardRecipient;
   if (d.metadata !== undefined) {
@@ -85,6 +88,15 @@ function decode(argv: string[]): number {
   }
   out.unknownEntries = d.unknownEntries.map((e) => ({ type: e.type, bytes: hex(e.bytes) }));
   out.raw = d.raw;
+  return out;
+}
+
+function decode(argv: string[]): number {
+  const outcome = parseCommandArgs(DECODE_SPEC, argv);
+  if ('exitCode' in outcome) return outcome.exitCode;
+  const input = outcome.parsed.positionals[0];
+  if (input === undefined) throw new ArgsError('Missing <hex> argument for hook decode.');
+  const out = hookDataToJson(decodeHookData(input));
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
   return 0;
 }

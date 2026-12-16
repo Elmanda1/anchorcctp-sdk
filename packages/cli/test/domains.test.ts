@@ -14,6 +14,16 @@ describe('anchor-cctp domains', () => {
     expect(parsed[0]).toHaveProperty('name');
   });
 
+  test('domains lists fastSource and networkType per entry, Stellar not a fast source', async () => {
+    const { stdout } = await runCli(['domains']);
+    const parsed = JSON.parse(stdout);
+    for (const d of parsed) {
+      expect(typeof d.fastSource).toBe('boolean');
+      expect(typeof d.networkType).toBe('string');
+    }
+    expect(parsed.find((d: any) => d.domainId === 27).fastSource).toBe(false);
+  });
+
   test('runDomainsCommand direct function execution', async () => {
     let stdoutData = '';
     const writeSpy = jest.spyOn(process.stdout, 'write').mockImplementation((str) => {

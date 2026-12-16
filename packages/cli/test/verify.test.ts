@@ -1,5 +1,7 @@
 import { runCli } from './helpers.js';
 import { createServer, Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { runVerifyCommand } from '../src/commands/verify.js';
 
 const COMPLETE_HASH = '0x' + 'ab'.repeat(32);
@@ -65,6 +67,9 @@ describe('anchor-cctp verify', () => {
     expect(parsed.attested).toBe(true);
     expect(parsed.status).toBe('complete');
     expect(parsed.destinationDomain).toBe(27);
+    expect(parsed.finality).toBeNull();
+    expect(parsed.fee).toBeNull();
+    expect(parsed.hook).toBeNull();
   });
 
   test('verify fails with error when txHash is missing via CLI', async () => {
@@ -269,5 +274,112 @@ describe('anchor-cctp verify argument and config handling', () => {
   test('--help shows the required positional as <txHash>', async () => {
     const { stderr } = await runCli(['verify', '--help']);
     expect(stderr).toContain('verify <txHash>');
+  });
+});
+
+describe('anchor-cctp verify non-EVM sources', () => {
+  const irisFixture = (name: string): { response: unknown; sig: string } => {
+    const raw = JSON.parse(
+      readFileSync(join(__dirname, '../../core/test/fixtures/iris/', name), 'utf8')
+    ) as { response: unknown; _recorded: { request: string } };
+    const sig = /transactionHash=(.+)$/.exec(raw._recorded.request)?.[1] ?? '';
+    return { response: raw.response, sig };
+  };
+  const solana = irisFixture('messages-solana-to-stellar.json');
+  const sui = irisFixture('messages-sui.json');
+  const degraded = irisFixture('messages-solana-fast-degraded.json');
+  const FAST_SIG = '1'.repeat(64);
+  const fastResponse = (() => {
+    const copy = JSON.parse(JSON.stringify(solana.response)) as { messages: [{ message: string }] };
+    const m = copy.messages[0].message;
+    // finalityThresholdExecuted is the big-endian uint32 at byte 144; set it to 1000 (0x3e8)
+    const at = 2 + 144 * 2;
+    copy.messages[0].message = m.slice(0, at) + '000003e8' + m.slice(at + 8);
+    return copy;
+  })();
+  const paths: string[] = [];
+  let server: Server;
+  let base: string;
+
+  beforeAll((done) => {
+    server = createServer((req, res) => {
+      const url = req.url ?? '';
+      paths.push(url);
+      const body = url.includes(FAST_SIG) ? fastResponse : url.includes(degraded.sig) ? degraded.response : url.startsWith('/v2/messages/5?') ? solana.response : url.startsWith('/v2/messages/8?') ? sui.response : null;
+      res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body ?? { status: 'pending' }));
+    });
+    server.listen(0, () => {
+      const addr = server.address();
+      if (typeof addr === 'object' && addr !== null) base = `http://127.0.0.1:${String(addr.port)}`;
+      done();
+    });
+  });
+
+  afterAll((done) => {
+    server.close(done);
+  });
+
+  async function run(args: string[]): Promise<{ code: number; out: string }> {
+    let out = '';
+    const so = jest.spyOn(process.stdout, 'write').mockImplementation((s) => {
+      out += String(s);
+      return true;
+    });
+    const se = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const code = await runVerifyCommand([...args, '--base-url', base, '--max-retries', '1', '--poll-interval', '10']);
+      return { code, out };
+    } finally {
+      so.mockRestore();
+      se.mockRestore();
+    }
+  }
+
+  test('verify accepts a Solana signature and prints finality fee and hook', async () => {
+    paths.length = 0;
+    const { code, out } = await run([solana.sig, '--source-domain', '5']);
+    expect(code).toBe(0);
+    expect(paths).toEqual([`/v2/messages/5?transactionHash=${solana.sig}`]);
+    const o = JSON.parse(out);
+    expect(o.txHash).toBe(solana.sig);
+    expect(o.sourceDomain).toBe(5);
+    expect(o.finality).toEqual({ requested: 2000, executed: 2000, mode: 'standard' });
+    expect(o.fee).toEqual({ max: '0', executed: '0' });
+    expect(o.hook.forwardRecipient).toBe('GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD');
+    expect(o.delayReason).toBeNull();
+  });
+
+  test('verify reports a fast request executed as standard with the delay reason', async () => {
+    const { code, out } = await run([degraded.sig, '--source-domain', '5']);
+    expect(code).toBe(0);
+    const o = JSON.parse(out);
+    expect(o.finality).toEqual({ requested: 1000, executed: 2000, mode: 'standard' });
+    expect(o.delayReason).toBe('insufficient_fee');
+    expect(o.fee.max).toMatch(/^\d+$/);
+  });
+
+  test('verify labels executed finality of 1000 as fast', async () => {
+    const { code, out } = await run([FAST_SIG, '--source-domain', '5']);
+    expect(code).toBe(0);
+    expect(JSON.parse(out).finality.mode).toBe('fast');
+  });
+
+  test('verify rejects an EVM hash for a Solana source without contacting Iris', async () => {
+    paths.length = 0;
+    const { code, out } = await run(['0x' + 'ab'.repeat(32), '--source-domain', '5']);
+    expect(code).toBe(1);
+    const o = JSON.parse(out);
+    expect(o.code).toBe('INVALID_HASH');
+    expect(o.remediation).toEqual(expect.stringContaining('base58'));
+    expect(paths).toEqual([]);
+  });
+
+  test('verify accepts a Sui digest with --source-domain 8', async () => {
+    paths.length = 0;
+    const { code, out } = await run([sui.sig, '--source-domain', '8']);
+    expect(code).toBe(0);
+    expect(paths).toEqual([`/v2/messages/8?transactionHash=${sui.sig}`]);
+    expect(JSON.parse(out).txHash).toBe(sui.sig);
   });
 });
