@@ -1,6 +1,6 @@
 ---
 name: cctp-cli-contracts
-description: CLI specifications and stdout JSON contracts for @anchor-cctp/cli commands (init, listen, verify, domains).
+description: "Stdout JSON contracts, stderr logging and actionable error format for the anchor-cctp CLI (init, listen, verify, domains). Use when adding or changing a command in packages/cli/src, changing what the CLI prints or exits with, or writing CLI tests."
 ---
 
 # CCTP CLI Contracts Skill

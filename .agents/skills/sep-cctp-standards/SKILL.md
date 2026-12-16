@@ -1,6 +1,6 @@
 ---
 name: sep-cctp-standards
-description: Specification guidelines for drafting SEP-CCTP (Stellar Ecosystem Proposal) and integrating CCTP metadata into stellar.toml.
+description: "Rules for the SEP-CCTP proposal and the CCTP block in stellar.toml. Use when editing docs/SEP-CCTP.md, any stellar.toml (repo root or apps/demo/public), or code that publishes or reads an anchor's CCTP metadata."
 ---
 
 # SEP-CCTP Standards Skill
