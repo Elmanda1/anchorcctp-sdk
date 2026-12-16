@@ -110,7 +110,7 @@ interface ReceiveResult {           // existing fields unchanged
 }
 ```
 
-- New event: `transfer.degraded` fires when Iris reports `delayReason: 'insufficient_fee'`. Polling continues within the existing deadline.
+- New event: `transfer.degraded`, emitted as the emitter key `onDegraded` (payload `{ burnTxHash, sourceDomain?, reason }`) to match the existing `onX` keys. It fires at most once per `receive()` when Iris reports `delayReason: 'insufficient_fee'`. Polling continues within the existing deadline.
 - `DomainMeta` gains `fastSource: boolean`. It is false for domain 27, because Circle lists Fast as N/A with Stellar as the source.
 - New pure helper: `resolveMaxFee(amount: bigint, minimumFeeBps: number, opts?: { bufferBps?: number }): bigint` (extending the existing `evm/burn.ts` signature backward-compatibly). It rounds up, and it scales bps to an integer before the multiply so no float touches an amount.
 - New Iris read: `fetchFastBurnAllowance()` calls `GET /v2/fastBurn/USDC/allowance`. The response is `{ allowance: <decimal USDC number>, lastUpdated }` (recorded 2026-12-16), so the allowance is read from the raw response text into 6-decimal bigint units, never through `JSON.parse` numbers. A Fast burn above the allowance throws `FastTransferUnavailableError`. It never quietly downgrades to Standard.
@@ -149,7 +149,7 @@ Each new error extends `AnchorCCTPError` and has a stable `code` and a `remediat
 
 | Command | New |
 |---|---|
-| `verify`, `listen` | `--source-domain` and non-EVM hashes. Output adds `finality`, `fee` and `hook`. |
+| `verify` | `--source-domain` and non-EVM hashes. Output adds `finality`, `fee`, `hook` and `delayReason`. (`listen` is unchanged: it reads Horizon effects for a Stellar account and takes no burn hash.) |
 | `domains` | Output adds `fastSource` and `networkType`. |
 | `hook encode\|decode` | New command for building and inspecting hookData. |
 | `send` | `--amount --to-domain --recipient --idempotency-key [--network] [--max-fee] [--fee-buffer-bps] [--memo] [--anchor-tx-id] [--route-id] [--mint --rpc-url] [--dry-run]` |

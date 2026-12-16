@@ -66,7 +66,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 
 ### P6: Report executed finality and fee, and degradation (Dev A, M)
 - [x] `ReceiveResult.finality` and `.fee` come from the attested frame (Fast and Standard fixtures)
-- [x] An Iris `delayReason: insufficient_fee` emits `transfer.degraded` once and polling continues to settle
+- [x] An Iris `delayReason: insufficient_fee` emits `transfer.degraded` (emitter key `onDegraded`) once and polling continues to settle
 
 **Files:** `core/src/receive.ts`, `core/src/attestation/index.ts`, `core/src/events/index.ts`, `core/test/receive.test.ts`, `core/test/attestation.test.ts` · **Deps:** P5
 
@@ -85,12 +85,12 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 
 **Files:** `core/src/domains/index.ts`, `core/test/domains.test.ts` · **Deps:** none
 
-### P9: CLI `verify`/`listen` parity (Dev B, M)
+### P9: CLI `verify` parity (`listen` takes no burn hash, so it is unchanged) (Dev B, M)
 - [x] `verify --source-domain 5 <sig>` accepts a Solana signature
 - [x] stdout JSON includes `finality`, `fee` and `hook`, and `domains` includes `fastSource` and `networkType`
 - [x] A bad hash prints JSON on stdout with the error `code` (human line on stderr) and exits non-zero
 
-**Files:** `cli/src/commands/{verify,listen,domains}.ts`, `cli/test/verify.test.ts` · **Deps:** P3, P6, P8
+**Files:** `cli/src/commands/{verify,hook}.ts`, `cli/test/domains.test.ts`, `cli/test/verify.test.ts` · **Deps:** P3, P6, P8
 
 ### P10: CLI `hook encode|decode` (Dev B, S)
 - [x] `hook encode --forward-recipient G… --memo x` then `hook decode <hex>` gives back the same metadata as JSON

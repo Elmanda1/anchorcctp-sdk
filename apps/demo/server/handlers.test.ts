@@ -997,7 +997,7 @@ describe('handleSettle', () => {
     deps.cctp = {
       receive: async (p: Record<string, unknown>) => {
         seen = p;
-        return { amount: 99_987n, dust: 0n, txHash: 'MINT_TX_1', settled: true };
+        return { amount: 99_987n, dust: 0n, txHash: 'MINT_TX_1', settled: true, hook: { unknownEntries: [], raw: '0x' }, finality: { requested: 2000, executed: 2000, mode: 'standard' }, fee: { max: 0n, executed: 0n } };
       },
     } as never;
 

@@ -51,11 +51,11 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 - **Checkpoint P-a**
 - P4 An integrator can put anchor metadata into hookData and read it back
 - P5 `receive()` returns the decoded hook metadata from the attested frame
-- P6 `receive()` reports executed finality and fee, and emits `transfer.degraded`
+- P6 `receive()` reports executed finality and fee, and emits `transfer.degraded` (emitter key `onDegraded`)
 - P7 The burn planner sizes `maxFee` without floats and refuses Fast over allowance
 - **Checkpoint P-b**
 - P8 The domain registry says which sources support Fast
-- P9 CLI `verify`/`listen` handle non-EVM hashes and print finality, fee and hook
+- P9 CLI `verify` handles non-EVM hashes and print finality, fee and hook
 - P10 CLI `hook encode|decode`
 - P11 Parity docs updated
 - X1 Publish `core-sdk@1.2.0` and `cli@1.2.0` (after baseline `1.1.0` npm publish)
