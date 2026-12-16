@@ -65,8 +65,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `core/src/receive.ts`, `core/test/receive.test.ts` · **Deps:** P3, P4
 
 ### P6: Report executed finality and fee, and degradation (Dev A, M)
-- [ ] `ReceiveResult.finality` and `.fee` come from the attested frame (Fast and Standard fixtures)
-- [ ] An Iris `delayReason: insufficient_fee` emits `transfer.degraded` once and polling continues to settle
+- [x] `ReceiveResult.finality` and `.fee` come from the attested frame (Fast and Standard fixtures)
+- [x] An Iris `delayReason: insufficient_fee` emits `transfer.degraded` once and polling continues to settle
 
 **Files:** `core/src/receive.ts`, `core/src/attestation/index.ts`, `core/src/events/index.ts`, `core/test/receive.test.ts`, `core/test/attestation.test.ts` · **Deps:** P5
 

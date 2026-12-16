@@ -63,6 +63,10 @@ export interface ReceiveResult {
   settled: boolean;
   /** hookData decoded from the attested frame: forwarder recipient and optional AnchorCCTP metadata (a routing hint, never an authority for amounts). */
   hook: DecodedHookData;
+  /** Finality requested at burn and executed at attestation, from the attested frame; `mode` is 'fast' when executed <= 1000. */
+  finality: { requested: number; executed: number; mode: 'fast' | 'standard' };
+  /** Fee ceiling set at burn and fee actually charged, from the attested frame (BigInt, source-token units). */
+  fee: { max: bigint; executed: bigint };
 }
 
 export interface ReceiveContext {
@@ -258,6 +262,13 @@ export async function receive(
   ctx.logger.info('Starting CCTP attestation polling', { burnTxHash, sourceDomain });
   let attResult: AttestationResult;
 
+  let degradedEmitted = false;
+  const degrade = (reason: string): void => {
+    if (reason !== 'insufficient_fee' || degradedEmitted) return;
+    degradedEmitted = true;
+    ctx.emitter.emit('onDegraded', { burnTxHash, sourceDomain, reason });
+  };
+
   const onPollCallback = (attempt: number, elapsedMs: number) => {
     ctx.emitter.emit('onReceiving', {
       burnTxHash,
@@ -287,9 +298,11 @@ export async function receive(
     attResult = await ctx.attestationClient.pollAttestationByTx(
       sourceDomain,
       burnTxHash,
-      onPollCallback
+      onPollCallback,
+      { onDelay: degrade }
     );
   }
+  if (attResult.delayReason) degrade(attResult.delayReason);
 
   // Well-formed attestation check (forwarder contract is sole cryptographic verifier)
   const isWellFormed = ctx.attestationClient.isWellFormedAttestation(
@@ -317,6 +330,8 @@ export async function receive(
   }
 
   let feeExecuted: bigint;
+  let finality: ReceiveResult['finality'];
+  let fee: ReceiveResult['fee'];
   let hook: DecodedHookData;
   try {
     const frame = decodeCctpMessage(attResult.message);
@@ -328,6 +343,12 @@ export async function receive(
       ...(params.sourceChainBlockNumber === undefined ? {} : { sourceChainBlockNumber: params.sourceChainBlockNumber }),
     });
     feeExecuted = frame.feeExecuted;
+    finality = {
+      requested: frame.minFinalityThreshold,
+      executed: frame.finalityThresholdExecuted,
+      mode: frame.finalityThresholdExecuted <= 1000 ? 'fast' : 'standard',
+    };
+    fee = { max: frame.maxFee, executed: frame.feeExecuted };
     hook = decodeHookData(frame.hookData);
   } catch (parseErr) {
     ctx.emitter.emit('onError', { error: parseErr, burnTxHash });
@@ -492,5 +513,7 @@ export async function receive(
     txHash: mintResult.txHash,
     settled: true,
     hook,
+    finality,
+    fee,
   };
 }

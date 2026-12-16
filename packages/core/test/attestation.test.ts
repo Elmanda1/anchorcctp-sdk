@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import {
   AttestationClient,
   IRIS_MAINNET,
@@ -571,5 +573,47 @@ describe('Attestation branch gaps', () => {
     const res = await client.pollAttestationByTx(6, burn);
     expect(res.attestation).toBe('0xatt');
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  describe('pollAttestationByTx onDelay', () => {
+    const row = (over: Record<string, unknown>) => ({
+      message: '0x' + 'ab'.repeat(40),
+      attestation: '0x' + 'cd'.repeat(70),
+      status: 'complete',
+      ...over,
+    });
+    const run = async (responses: unknown[][], onDelay: (r: string) => void) => {
+      let i = 0;
+      const fetchImpl = async () =>
+        ({ ok: true, status: 200, json: async () => ({ messages: responses[Math.min(i++, responses.length - 1)] }) }) as unknown as Response;
+      const client = new AttestationClient({ baseUrl: 'https://iris-api-sandbox.circle.com', fetchImpl: fetchImpl, pollIntervalMs: 1, maxRetries: 5 });
+      return client.pollAttestationByTx(6, '0xburn', undefined, { onDelay });
+    };
+
+    it('calls onDelay for a pending row delayReason and keeps polling to complete', async () => {
+      const onDelay = jest.fn();
+      const res = await run(
+        [[row({ status: 'pending_confirmations', attestation: 'PENDING', delayReason: 'insufficient_fee' })], [row({})]],
+        onDelay,
+      );
+      expect(onDelay).toHaveBeenCalledTimes(1);
+      expect(onDelay).toHaveBeenCalledWith('insufficient_fee');
+      expect(res.status).toBe('complete');
+    });
+
+    it('does not call onDelay when no delayReason is present', async () => {
+      const onDelay = jest.fn();
+      await run([[row({ status: 'pending_confirmations', attestation: 'PENDING' })], [row({})]], onDelay);
+      expect(onDelay).not.toHaveBeenCalled();
+    });
+
+    it('returns the executed tier and delayReason from the recorded fast-degraded fixture', async () => {
+      const fx = JSON.parse(
+        readFileSync(join(__dirname, 'fixtures/iris/messages-solana-fast-degraded.json'), 'utf8'),
+      ) as { response: { messages: unknown[] } };
+      const res = await run([fx.response.messages], jest.fn());
+      expect(res.finalityThresholdExecuted).toBe(2000);
+      expect(res.delayReason).toBe('insufficient_fee');
+    });
   });
 });

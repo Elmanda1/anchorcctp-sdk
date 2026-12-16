@@ -41,6 +41,9 @@ function wellFormedMsg(
     hookRecipient?: string | null;
     hookHex?: string;
     expirationBlock?: bigint;
+    minFinalityThreshold?: number;
+    finalityThresholdExecuted?: number;
+    maxFee?: bigint;
   } = {},
 ): string {
   const defaultDest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
@@ -59,6 +62,8 @@ function wellFormedMsg(
   buf.writeUInt32BE(opts.version ?? 1, 0);
   buf.writeUInt32BE(opts.sourceDomain ?? 0, 4);
   buf.writeUInt32BE(opts.destinationDomain ?? 27, 8);
+  buf.writeUInt32BE(opts.minFinalityThreshold ?? 0, 140);
+  buf.writeUInt32BE(opts.finalityThresholdExecuted ?? 0, 144);
   buf.writeUInt32BE(opts.burnVersion ?? 1, 148);
   if (opts.mintRecipient) {
     Buffer.from(opts.mintRecipient.replace(/^0x/, ''), 'hex').copy(buf, 184);
@@ -68,6 +73,9 @@ function wellFormedMsg(
   }
   buf.writeBigUInt64BE(amount, 216 + 24);
   buf.writeBigUInt64BE(feeExecuted, 312 + 24);
+  if (opts.maxFee !== undefined) {
+    buf.writeBigUInt64BE(opts.maxFee, 280 + 24);
+  }
   if (opts.expirationBlock !== undefined) {
     buf.writeBigUInt64BE(opts.expirationBlock, 344 + 24);
   }
@@ -1439,6 +1447,8 @@ describe('P3: non-EVM sources and replay keys', () => {
     expect(r.settled).toBe(true);
     expect(r.hook.forwardRecipient).toBe('GCQ3EFKKMOVPXPXIOSJY6FGSZEFFRDRSMGXEKWLF2Y7FO6X72XW2LXJD');
     expect(r.hook.metadata).toBeUndefined();
+    expect(r.finality).toEqual({ requested: 2000, executed: 2000, mode: 'standard' });
+    expect(r.fee).toEqual({ max: 0n, executed: 0n });
     // ReceiveResult has no burnTxHash field (public API frozen); the replay store holds the prefixed key.
     expect(await store.getRecord(`5:${sigSol}`)).not.toBeNull();
     expect(urls[0]).toContain(`/v2/messages/5?transactionHash=${sigSol}`);
@@ -1504,5 +1514,84 @@ describe('P3: non-EVM sources and replay keys', () => {
       ).rejects.toMatchObject({ code: 'REPLAY_TRANSFER' });
       expect(fetchImpl).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('P6: executed finality, fee and degradation', () => {
+  const dest = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x55));
+  const sponsor = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0x66));
+  const forwarder = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
+  const sig = '0x' + 'cd'.repeat(70);
+  const transport = (): SorobanTransport => ({
+    simulateTransaction: async () => ({}),
+    assembleTransaction: (xdr: string) => xdr,
+    sendTransaction: async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }),
+    getTransaction: async () => ({ status: 'SUCCESS' }),
+    getAccountSequence: async () => '1',
+  });
+  function sdkWith(over: Record<string, unknown>) {
+    return createAnchorCCTP({
+      network: 'testnet',
+      sorobanTransport: transport(),
+      signer: async () => 'SIGNED_P6',
+      sponsorAccount: sponsor,
+      forwarderContractId: forwarder,
+      pollIntervalMs: 1,
+      _test: { hasTrustline: async () => true },
+      ...over,
+    } as any);
+  }
+  const burn = '0x' + 'ab'.repeat(32);
+
+  it('reports executed finality and fee from the attested frame', async () => {
+    const fast = sdkWith({
+      _test: {
+        hasTrustline: async () => true,
+        attestation: async () => ({
+          status: 'complete',
+          message: wellFormedMsg(1000000n, 130n, { sourceDomain: 6, minFinalityThreshold: 1000, finalityThresholdExecuted: 1000, maxFee: 200n }),
+          signature: sig,
+        }),
+      },
+    });
+    const rf = await fast.receive({ sourceDomain: 6, burnTxHash: burn, destinationAddress: dest, amount: 1000000n });
+    expect(rf.finality).toEqual({ requested: 1000, executed: 1000, mode: 'fast' });
+    expect(rf.fee).toEqual({ max: 200n, executed: 130n });
+
+    const std = sdkWith({
+      _test: {
+        hasTrustline: async () => true,
+        attestation: async () => ({
+          status: 'complete',
+          message: wellFormedMsg(1000000n, 0n, { sourceDomain: 6, minFinalityThreshold: 2000, finalityThresholdExecuted: 2000 }),
+          signature: sig,
+        }),
+      },
+    });
+    const rs = await std.receive({ sourceDomain: 6, burnTxHash: '0x' + 'cd'.repeat(32), destinationAddress: dest, amount: 1000000n });
+    expect(rs.finality).toEqual({ requested: 2000, executed: 2000, mode: 'standard' });
+    expect(rs.fee).toEqual({ max: 0n, executed: 0n });
+  });
+
+  it('emits transfer.degraded on insufficient_fee and keeps polling', async () => {
+    const message = wellFormedMsg(1000000n, 0n, { sourceDomain: 6, minFinalityThreshold: 1000, finalityThresholdExecuted: 2000 });
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      const messages =
+        calls <= 2
+          ? [{ status: 'pending_confirmations', delayReason: 'insufficient_fee', message: '0x', attestation: 'PENDING' }]
+          : [{ status: 'complete', delayReason: 'insufficient_fee', message, attestation: sig, decodedMessage: { finalityThresholdExecuted: '2000' } }];
+      return { ok: true, status: 200, json: async () => ({ messages }) } as unknown as Response;
+    };
+    const sdk = sdkWith({ fetchImpl, replayStore: new ReplayStore() });
+    const degraded: unknown[] = [];
+    sdk.on('onDegraded', (p: unknown) => degraded.push(p));
+    const r = await sdk.receive({ sourceDomain: 6, burnTxHash: burn, destinationAddress: dest, amount: 1000000n });
+    expect(calls).toBe(3);
+    expect(r.settled).toBe(true);
+    expect(degraded).toEqual([{ burnTxHash: burn, sourceDomain: 6, reason: 'insufficient_fee' }]);
+    expect(r.finality.mode).toBe('standard');
+    expect(r.finality.requested).toBe(1000);
   });
 });

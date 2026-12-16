@@ -26,11 +26,20 @@ export interface ErrorPayload {
   burnTxHash?: string;
 }
 
+/** Payload of `onDegraded`, the spec's `transfer.degraded` event. */
+export interface DegradedPayload {
+  burnTxHash: string;
+  sourceDomain?: number;
+  reason: string;
+}
+
 export interface AnchorCCTPEvents {
   onReceiving: ReceivingPayload;
   onSettled: SettledPayload;
   onDustCollected: DustCollectedPayload;
   onError: ErrorPayload;
+  /** The spec's `transfer.degraded` event: Iris reported a delay (e.g. `insufficient_fee`) so Fast finality was lost. Fires at most once per receive(). */
+  onDegraded: DegradedPayload;
 }
 
 export type EventKey = keyof AnchorCCTPEvents;
