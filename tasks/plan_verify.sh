@@ -79,12 +79,12 @@ X2() { report X2 "$(both "$(npm_version_is @anchor-cctp/core-sdk 1.3.0)" "$(npm_
 
 # ---------- Phase R ----------
 R0() { report R0 "$(ok grep -Eq 'Q1.*(Decided|decided) 20' tasks/SPEC-phase2.md)" "hosting decision recorded"; }
-R1() { report R1 "$(ok grep -Eq 'Anchor Platform v?[0-9]+\.[0-9]+' tasks/SPEC-phase2.md)" "AP version confirmed in spec"; }
+R1() { report R1 "$(ok bash -c 'grep -Eq "Anchor Platform v?[0-9]+\.[0-9]+" tasks/SPEC-phase2.md && ls packages/relay/test/fixtures/anchor-platform/*.json')" "AP version in spec + recorded AP fixture"; }
 R2() { report R2 "$(ok bash -c 'grep -q "packages/relay" jest.config.js && ! grep -rq "@anchor-cctp/relay\|/relay/" packages/core/src')" "relay wired; core never imports relay"; }
 R3() { report R3 "$(test_named 'delivers a signed webhook for an ingested transfer' 'verifyWebhookSignature rejects a tampered body')" "signed webhook"; }
 R4() { report R4 "$(test_named 'dead-letters a 4xx without retry' 'keeps the deliveryId stable across restart')" "retry + log"; }
 R5() { report R5 "$(test_named 'refuses a webhook URL outside the allowlist')" "URL safety"; }
-R6() { report R6 "$(test_named 'fires notify_onchain_funds_received with the anchor transaction id' 'falls back to the webhook without an anchorTransactionId')" "SEP trigger"; }
+R6() { report R6 "$(test_named 'fires notify_onchain_funds_sent for an inbound deposit' 'falls back to the webhook without an anchorTransactionId')" "SEP trigger"; }
 R7() { report R7 "$(test_named 'deduplicates a transfer seen by two sources')" "sources + dedupe"; }
 R8() { report R8 "$(test_named 'rejects deliveries requests without a bearer token')" "server auth"; }
 R9() { report R9 "$(ok bash -c 'grep -qi "redeliver" docs/relay-runbook.md && grep -qi "rotat" docs/relay-runbook.md')" "runbook sections"; }

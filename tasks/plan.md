@@ -22,6 +22,7 @@ Two devs work in parallel lanes with disjoint files. Each task is one vertical s
 - **The relay is a separate package that notifies only.** It depends on `core`, holds no keys, and signs with Standard Webhooks HMAC.
 - **Pure functions sit inside the boundaries, with thin shells outside** (spec §5). Most tests hit the pure seams, which makes them fast.
 - **Spikes come first** (P1, S1, R1). Each one confirms an external fact before the code that depends on it.
+- **No unproven fact in a task.** Any expected value, error name, wire format or contract behaviour written into `todo.md` or a brief comes from running the code or from a source cited in spec §10–§11. If it can't be proven yet, the task says "unconfirmed" and depends on a spike.
 
 ## Lanes
 
@@ -32,7 +33,7 @@ Two devs work in parallel lanes with disjoint files. Each task is one vertical s
 | W3 | R1–R8 (`packages/relay`) | D1, R9 (demo outbound, runbook) |
 | W4 | D3, D4 (deploy relay, E2E) | D2, D5 (relay panel and sink, docs site) |
 
-Only Dev A edits `errors/index.ts`, in P2 and S2.
+Only Dev A edits `errors/index.ts`: P2, P4 and P7 did (git log), and S2 will.
 
 ## Task List
 
@@ -55,7 +56,7 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 - P7 The burn planner sizes `maxFee` without floats and refuses Fast over allowance
 - **Checkpoint P-b**
 - P8 The domain registry says which sources support Fast
-- P9 CLI `verify` handles non-EVM hashes and print finality, fee and hook
+- P9 CLI `verify` handles non-EVM hashes and prints finality, fee and hook
 - P10 CLI `hook encode|decode`
 - P11 Parity docs updated
 - X1 Publish `core-sdk@1.2.0` and `cli@1.2.0` (after baseline `1.1.0` npm publish)
@@ -134,12 +135,12 @@ Each task's acceptance criteria and files are in `tasks/todo.md`. The **Checks**
 | S9 | Core README has a `send(` example | grep |
 | X2 | npm shows 1.3.0 for core-sdk and cli | npm view |
 | R0 | Spec Q1 records the hosting decision | grep |
-| R1 | Spec §4.7 names the confirmed AP version | grep |
+| R1 | Spec §4.7 names the AP version, and a recorded AP request/response fixture exists | grep + file |
 | R2 | jest projects include relay, and core never imports relay | grep |
 | R3 | `delivers a signed webhook for an ingested transfer` + `verifyWebhookSignature rejects a tampered body` | jest -t |
 | R4 | `dead-letters a 4xx without retry` + `keeps the deliveryId stable across restart` | jest -t |
 | R5 | `refuses a webhook URL outside the allowlist` | jest -t |
-| R6 | `fires notify_onchain_funds_received with the anchor transaction id` + `falls back to the webhook without an anchorTransactionId` | jest -t |
+| R6 | `fires notify_onchain_funds_sent for an inbound deposit` + `falls back to the webhook without an anchorTransactionId` | jest -t |
 | R7 | `deduplicates a transfer seen by two sources` | jest -t |
 | R8 | `rejects deliveries requests without a bearer token` | jest -t |
 | R9 | Runbook has the redeliver and secret-rotation sections | grep |
@@ -174,6 +175,7 @@ Executor briefs, per `~/.claude/CLAUDE.md`: give the task ID, its files and acce
 | Date | Commit | Summary line |
 |---|---|---|
 | 2026-12-16 | `26272cd` (+Phase Z) | `Z1 Z2 Z3 R0` PASS; `core` 96.78% lines (404/406, 2 skipped), `cli` 99.63% lines (137/137) |
+| 2026-12-16 | `bbace37` (W1 merged to `main`) | Full run: `PASS 15  FAIL 27  BLOCKED 1  MANUAL 1  SKIP 0` (Z1–Z3, P1–P11, R0 PASS; S/R/D not started). `npm run verify` green at `105ac76`; `core` 97.04% lines (466 passed, 1 skipped), `cli` 99.71% lines (172 passed). `X0`/`X1` FAIL (npm still 1.0.1/1.0.2) |
 
 ## Risks and Mitigations
 
@@ -184,7 +186,7 @@ Executor briefs, per `~/.claude/CLAUDE.md`: give the task ID, its files and acce
 | The relay hosting decision comes late | Med | R2–R8 don't depend on the host, so only D3 blocks |
 | Anchor Platform RPC differs by version | Med | Version-pinned adapter, with the `callback` adapter as the fallback |
 | Core coverage dips below 90% with the new modules | Med | Seams S1–S3 are pure or recorded-fake tests, written test-first per task |
-| `.gitignore` hides new files under `docs/` | Med | Resolve spec Q4 before Z2 |
+| `.gitignore` hides new files under `docs/` | Closed | Spec Q4: `git check-ignore` shows phase 2 evidence is tracked |
 
 ## Open Questions
 

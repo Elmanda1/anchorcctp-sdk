@@ -46,10 +46,10 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [x] A second `receive()` of the same signature throws `ReplayTransferError`
 - [x] An existing v1 `FileReplayStore` fixture with EVM keys still blocks replays
 
-**Files:** `core/src/receive.ts`, `core/src/replay/file-store.ts`, `core/test/receive.test.ts`, `core/test/replay.test.ts` · **Deps:** P2
+**Files:** `core/src/receive.ts`, `core/src/replay/file-store.ts`, `core/test/receive.test.ts`, `core/test/replay/file-store.test.ts` · **Deps:** P2
 
 ### Checkpoint P-a
-- [ ] `bash tasks/plan_verify.sh P2 P3` all PASS, and the full gate is green
+- [x] `bash tasks/plan_verify.sh P2 P3` all PASS, and the full gate is green (`main` `105ac76`, 2026-12-16)
 
 ### P4: hookData metadata encode/decode (Dev A, M)
 - [x] Every TLV type round-trips. Over-limit, duplicate and >1 KiB inputs throw `HookDataError`
@@ -78,7 +78,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `core/src/evm/burn.ts`, `core/src/attestation/fees.ts`, `core/src/errors/index.ts`, `core/test/evm/burn.test.ts`, `core/test/attestation/fees.test.ts`, `core/src/index.ts` · **Deps:** none · **Note:** Keep `resolveMaxFee` backward-compatible with `opts?: { bufferBps?: number }`. P4 and P7 both touch `errors/index.ts`, so do them in sequence
 
 ### Checkpoint P-b
-- [ ] `bash tasks/plan_verify.sh P4 P5 P6 P7` all PASS, and core coverage ≥90%
+- [x] `bash tasks/plan_verify.sh P4 P5 P6 P7` all PASS, and core coverage ≥90%
 
 ### P8: Fast-source registry flag (Dev B, XS)
 - [x] Every `DomainMeta` defines `fastSource`, and domain 27 is `false`
@@ -119,7 +119,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `core/src/send/addresses.ts`, `core/test/send/addresses.test.ts`, `core/test/fixtures/iris/` · **Deps:** none
 
 ### S2: Outbound errors (Dev A, S)
-- [ ] The six outbound errors from spec §4.5 have stable `code` values and a non-empty `remediation`
+- [ ] The five outbound errors from spec §4.5 (`FastTransferUnsupportedError`, `DestinationNotSupportedError`, `BurnFailedError`, `IdempotencyConflictError`, `DestinationMintError`) have stable `code` values and a non-empty `remediation`
 
 **Files:** `core/src/errors/index.ts`, `core/test/errors.test.ts` · **Deps:** none
 
@@ -134,13 +134,14 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 
 ### S4: Pure burn plan and XDR (Dev A, M)
 - [ ] `planSend` given `10_000_009n` stroops burns `10_000_000n` stroops (`cctpAmount` `1_000_000n`) and reports dust `9n`
-- [ ] The XDR invokes the pinned contract with args in Circle's order and `min_finality_threshold` 2000. EVM and base58 recipients become bytes32, and a zero recipient is refused
+- [ ] The XDR calls `deposit_for_burn` (8 args) without metadata and `deposit_for_burn_with_hook` (9 args) with metadata, in Circle's argument order (spec §4.4), with `min_finality_threshold` 2000 and `max_fee` = `maxFee × 10` stroops. EVM and base58 recipients become bytes32, and a zero recipient is refused
+- [ ] When the USDC allowance for TokenMessengerMinterV2 is below the burn amount, the plan includes an `approve` step first
 - [ ] Destination 27, unknown domains, zero, negative or overflow amounts, and `maxFee >= cctpAmount` all throw typed errors
 
 **Files:** `core/src/send/plan.ts`, `core/src/send/xdr.ts`, `core/test/send/plan.test.ts`, `core/test/send/xdr.test.ts` · **Deps:** S1, S2
 
 ### S5: `send()` orchestration (Dev A, M)
-- [ ] With recorded Soroban and Iris fakes, `send()` returns `status: 'attested'` with the message and attestation, and fires `send.burned` then `send.attested`
+- [ ] With recorded Soroban and Iris fakes, `send()` returns `status: 'attested'` with the message and attestation, and emits `onSendBurned` then `onSendAttested` (emitter keys follow the existing `onX` convention)
 - [ ] With the store already at `burned`, `send()` resumes polling and submits no second `deposit_for_burn`
 - [ ] `mode: 'fast'` throws `FastTransferUnsupportedError` before any write
 
@@ -156,8 +157,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `bash tasks/plan_verify.sh S4 S5 S6` all PASS, core coverage ≥90%, and the AGENTS.md §2 checklist is done for `send/`
 
 ### S7: CLI `anchor-cctp send` (Dev B, M)
-- [ ] Success prints `{ok:true,command:"send",result}` with bigints as strings, and `--dry-run` never submits
-- [ ] A secret passed as a flag is refused. A missing `ANCHOR_CCTP_SENDER_SECRET`, or `--mint` without its key or RPC, gives an actionable stderr error
+- [ ] Success prints the `SendResult` JSON on stdout with bigints as strings, and `--dry-run` never submits
+- [ ] A secret passed as a flag is refused. A missing `ANCHOR_CCTP_SENDER_SECRET`, or `--mint` without its key or RPC, prints `{error, code, remediation}` on stdout plus an `[ERROR]` line on stderr, and exits non-zero (spec §4.6)
 
 **Files:** `cli/src/commands/send.ts`, `cli/src/index.ts`, `cli/test/send.test.ts`, `packages/cli/README.md` · **Deps:** S5, S6
 
@@ -185,7 +186,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [x] Spec Q1 records the host (Decided 2026-12-16: DomaiNesia Cloud VPS Lite 1GB, 1 year)
 
 ### R1: Spike: Anchor Platform RPC (Dev A, ≤2 h)
-- [ ] Spec §4.7 names the AP version and confirmed method params, and an example request/response is saved as a fixture
+- [ ] Spec §4.7 names the AP version and confirmed method params, and an example request/response is saved under `packages/relay/test/fixtures/anchor-platform/`
+- [ ] Note: names and accepted tx kinds are already verified against AP 5.0.2 (spec §4.7, §11). R1 still owes the fixture and the version the demo anchor actually runs
 
 ### R2: Scaffold `packages/relay` (Dev A, M)
 - [ ] `@anchor-cctp/relay` has pinned deps and a jest project at a 90% threshold, and is included in the root `lint`, `typecheck`, `test`, `pretest` and `jest.config.js`
@@ -217,7 +219,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `bash tasks/plan_verify.sh R3 R4 R5` all PASS
 
 ### R6: SEP-6/24 trigger (Dev A, M)
-- [ ] An inbound transfer with `anchorTransactionId` sends the AP JSON-RPC body matching the R1 fixture
+- [ ] An inbound transfer with `anchorTransactionId` sends `notify_onchain_funds_sent` (deposit) with the mint tx as `stellar_transaction_id`, matching the R1 fixture. Outbound transfers never call AP
 - [ ] Without an `anchorTransactionId`, the route's webhook fires and SEP never does
 
 **Files:** `relay/src/dispatch/sep.ts`, `relay/src/router.ts`, `relay/test/sep.test.ts` · **Deps:** R1, R4
