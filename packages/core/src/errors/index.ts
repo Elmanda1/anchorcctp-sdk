@@ -202,6 +202,16 @@ export class FeeUnavailableError extends AnchorCCTPError {
   }
 }
 
+/** Thrown when Circle's Fast Transfer allowance cannot be read or is below the burn amount: use Standard. */
+export class FastTransferUnavailableError extends AnchorCCTPError {
+  readonly code = 'FAST_TRANSFER_UNAVAILABLE';
+  readonly remediation = 'Fast Transfer is not available for this amount right now: retry later, lower the amount, or send with mode standard.';
+
+  constructor(public readonly reason: string) {
+    super(`Fast Transfer unavailable: ${reason}.`);
+  }
+}
+
 export class ReplayTransferError extends AnchorCCTPError {
   readonly code = 'REPLAY_TRANSFER';
   readonly remediation = 'This burn transaction has already been processed and settled. Check existing settlement records.';

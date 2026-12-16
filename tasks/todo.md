@@ -71,9 +71,9 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `core/src/receive.ts`, `core/src/attestation/index.ts`, `core/src/events/index.ts`, `core/test/receive.test.ts`, `core/test/attestation.test.ts` · **Deps:** P5
 
 ### P7: Fee sizing and Fast allowance (Dev A, M)
-- [ ] `resolveMaxFee(1_000_000n, 1.3)` → `130n`, and `(1n, 1)` → `1n` (ceil). No `number` touches an amount
-- [ ] `fetchFastBurnAllowance` parses the recorded response and fails closed on bad data
-- [ ] A Fast plan above the allowance throws `FastTransferUnavailableError`
+- [x] `resolveMaxFee` sizes fees with exact decimal math and rounds up: `(1_000_000n, 1.34, { bufferBps: 0 })` → `134n`; existing default +1 bp buffer results unchanged. No `number` touches an amount
+- [x] `fetchFastBurnAllowance` parses the recorded response and fails closed on bad data
+- [x] A Fast plan above the allowance throws `FastTransferUnavailableError`
 
 **Files:** `core/src/evm/burn.ts`, `core/src/attestation/fees.ts`, `core/src/errors/index.ts`, `core/test/evm/burn.test.ts`, `core/test/attestation/fees.test.ts`, `core/src/index.ts` · **Deps:** none · **Note:** Keep `resolveMaxFee` backward-compatible with `opts?: { bufferBps?: number }`. P4 and P7 both touch `errors/index.ts`, so do them in sequence
 

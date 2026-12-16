@@ -2,6 +2,7 @@ import { parseAbi } from 'viem';
 import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from './hook.js';
 import { MAX_CCTP_AMOUNT } from '../decimals/index.js';
 import { CCTP_DOMAINS } from '../domains/index.js';
+import { FastTransferUnavailableError } from '../errors/index.js';
 
 export const EVM_TESTNET_MESSENGER = '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA' as `0x${string}`;
 export const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as `0x${string}`;
@@ -116,6 +117,8 @@ export interface PlanBurnParams {
    * is selected and no testnet address leaks across networks.
    */
   chainId?: number;
+  /** Remaining Fast allowance (6-decimal base units); when set and mode is fast, the burn is refused above it. */
+  fastAllowance?: bigint;
 }
 
 /** Pure: every EVM arg for a Stellar-bound burn. No network, no keys. */
@@ -158,6 +161,9 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
   if (mode !== 'fast' && mode !== 'standard') {
     throw new BurnError('INVALID_BURN_AMOUNT', `transferMode must be 'fast'|'standard', got ${mode}`);
   }
+  if (mode === 'fast' && params.fastAllowance !== undefined) {
+    assertWithinFastAllowance(params.amount, params.fastAllowance);
+  }
   const fwd = contractStrkeyToBytes32(params.forwarderContractId);
   return {
     amount: params.amount,
@@ -186,6 +192,23 @@ export function resolveTransferMode(
   return meta?.instantFinality ? 'standard' : 'fast';
 }
 
+/** Exact decimal of a non-negative finite bps ratio via its shortest string; exponent forms are refused. */
+function parseBps(x: number, name: string): { num: bigint; digits: number } {
+  const str = String(x);
+  if (!Number.isFinite(x) || x < 0 || !/^\d+(?:\.\d+)?$/.test(str)) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `${name} must be a non-negative plain decimal number, got ${str}`);
+  }
+  const [int = '0', frac = ''] = str.split('.');
+  return { num: BigInt(int + frac), digits: frac.length };
+}
+
+/** Throws FastTransferUnavailableError when a Fast burn amount (6-decimal base units) exceeds Circle's remaining Fast allowance. */
+export function assertWithinFastAllowance(amount: bigint, allowance: bigint): void {
+  if (amount > allowance) {
+    throw new FastTransferUnavailableError(`amount ${String(amount)} exceeds remaining Fast allowance ${String(allowance)}`);
+  }
+}
+
 /**
  * Converts a fee-API `minimumFee` in basis points (a **ratio**, e.g. `1.3`) to
  * base-6 subunits with **ceiling**, using exact integer arithmetic only so no
@@ -198,18 +221,16 @@ export function resolveMaxFee(
   minimumFeeBps: number,
   opts: { bufferBps?: number } = {}
 ): bigint {
-  if (!Number.isFinite(minimumFeeBps) || minimumFeeBps < 0) {
-    throw new BurnError('INVALID_BURN_AMOUNT', `minimumFeeBps must be a non-negative number, got ${String(minimumFeeBps)}`);
-  }
   const bufferBps = opts.bufferBps ?? 1; // cctp-go: feeWithBuffer := feeBps + 1
-  if (!Number.isFinite(bufferBps) || bufferBps < 0) {
-    throw new BurnError('INVALID_BURN_AMOUNT', `bufferBps must be a non-negative number, got ${String(bufferBps)}`);
-  }
+  const fee = parseBps(minimumFeeBps, 'minimumFeeBps');
+  const buffer = parseBps(bufferBps, 'bufferBps');
   if (minimumFeeBps === 0) return 0n;
-  // Exact integer path: tenths of a bp keeps `1.3` exact (amount * bps / 10000, ceiling).
-  const scaled = BigInt(Math.round((minimumFeeBps + bufferBps) * 10));
-  if (scaled === 0n) return 0n;
-  const result = (amount * scaled + 100_000n - 1n) / 100_000n;
+  // Exact rational sum over a common power of ten, then ceil(amount * bps / 10000).
+  const d = Math.max(fee.digits, buffer.digits);
+  const num = fee.num * 10n ** BigInt(d - fee.digits) + buffer.num * 10n ** BigInt(d - buffer.digits);
+  if (num === 0n) return 0n;
+  const den = 10_000n * 10n ** BigInt(d);
+  const result = (amount * num + den - 1n) / den;
   if (result >= amount) throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${String(result)} >= ${String(amount)}`);
   return result === 0n ? 1n : result;
 }

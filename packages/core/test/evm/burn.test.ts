@@ -1,6 +1,7 @@
 import {
   planBurn,
   resolveMaxFee,
+  assertWithinFastAllowance,
   resolveTransferMode,
   executeBurn,
   MESSENGER_ABI,
@@ -9,6 +10,7 @@ import {
   STELLAR_DOMAIN,
   BurnError,
 } from '../../src/evm/burn.js';
+import { FastTransferUnavailableError } from '../../src/errors/index.js';
 import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../../src/evm/hook.js';
 
 const FWD = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
@@ -278,5 +280,31 @@ describe('executeBurn', () => {
     await expect(
       executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 }),
     ).rejects.toThrow(BurnError);
+  });
+});
+
+describe('fast fee sizing and allowance', () => {
+  test('resolveMaxFee rounds fractional bps up without floats', () => {
+    expect(resolveMaxFee(1_000_000n, 1.34, { bufferBps: 0 })).toBe(134n);
+    expect(resolveMaxFee(1_000_000n, 1.35, { bufferBps: 0 })).toBe(135n);
+    expect(resolveMaxFee(10_000_000n, 0.123, { bufferBps: 0 })).toBe(123n);
+    expect(resolveMaxFee(1_000_001n, 1, { bufferBps: 0 })).toBe(101n);
+    expect(resolveMaxFee(1_000_000n, 1.3, { bufferBps: 0 })).toBe(130n);
+  });
+
+  test('resolveMaxFee rejects exponent-form bps', () => {
+    expect(() => resolveMaxFee(1_000_000n, 1e-7, { bufferBps: 0 })).toThrow(BurnError);
+    expect(() => resolveMaxFee(1_000_000n, 1.3, { bufferBps: 1e-7 })).toThrow(BurnError);
+  });
+
+  test('refuses a fast burn above the remaining allowance', () => {
+    expect(() => { assertWithinFastAllowance(1_000_001n, 1_000_000n); }).toThrow(FastTransferUnavailableError);
+    expect(() => { assertWithinFastAllowance(1_000_000n, 1_000_000n); }).not.toThrow();
+  });
+
+  test('planBurn enforces fastAllowance only in fast mode', () => {
+    const base = { amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: FWD, maxFee: 5000n, fastAllowance: 999_999n };
+    expect(() => planBurn({ ...base, transferMode: 'fast' })).toThrow(FastTransferUnavailableError);
+    expect(() => planBurn({ ...base, transferMode: 'standard' })).not.toThrow();
   });
 });

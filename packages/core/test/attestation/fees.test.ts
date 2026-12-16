@@ -1,5 +1,7 @@
-import { fetchTransferFee } from '../../src/attestation/fees.js';
-import { FeeUnavailableError, InvalidDomainError } from '../../src/errors/index.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fetchTransferFee, fetchFastBurnAllowance } from '../../src/attestation/fees.js';
+import { FeeUnavailableError, InvalidDomainError, FastTransferUnavailableError } from '../../src/errors/index.js';
 
 /**
  * Live sandbox shape for GET /v2/burn/USDC/fees/6/27 (verified 2026-09-25).
@@ -187,5 +189,79 @@ describe('fetchTransferFee', () => {
     const err2 = await fetchTransferFee(6, 27, { baseUrl: 'https://x', fetch: stubOf(partialRows), mode: 'fast' })
       .catch((e: unknown) => e);
     expect(err2).toBeInstanceOf(FeeUnavailableError);
+  });
+});
+
+function loadRaw(name: string): string {
+  const f = JSON.parse(readFileSync(join(__dirname, '..', 'fixtures', 'iris', `${name}.json`), 'utf8')) as { rawBody: string };
+  return f.rawBody;
+}
+function textStub(raw: string, ok = true, status = 200, sink?: { url?: string }): typeof fetch {
+  return (async (url: unknown) => {
+    if (sink) sink.url = String(url);
+    return { ok, status, text: async () => raw };
+  }) as unknown as typeof fetch;
+}
+
+describe('fetchFastBurnAllowance', () => {
+  it('parses the mainnet fixture into 6-decimal bigint', async () => {
+    const r = await fetchFastBurnAllowance({ baseUrl: 'https://x', fetch: textStub(loadRaw('fast-allowance-mainnet')) });
+    expect(r.allowance).toBe(54665069103648n);
+    expect(r.lastUpdated).toBe('2026-12-16T10:24:33.721Z');
+  });
+  it('parses the sandbox fixture', async () => {
+    const r = await fetchFastBurnAllowance({ baseUrl: 'https://x', fetch: textStub(loadRaw('fast-allowance-sandbox')) });
+    expect(r.allowance).toBe(99999999748095580n);
+  });
+  it('truncates digits beyond 6 decimals', async () => {
+    const r = await fetchFastBurnAllowance({ baseUrl: 'https://x', fetch: textStub('{"allowance":1.1234567,"lastUpdated":"x"}') });
+    expect(r.allowance).toBe(1123456n);
+  });
+  it('requests the allowance URL with trailing slashes stripped', async () => {
+    const sink: { url?: string } = {};
+    await fetchFastBurnAllowance({ baseUrl: 'https://x//', fetch: textStub('{"allowance":1,"lastUpdated":"x"}', true, 200, sink) });
+    expect(sink.url).toBe('https://x/v2/fastBurn/USDC/allowance');
+  });
+  it.each([
+    ['not JSON', 'nope'],
+    ['missing', '{"lastUpdated":"x"}'],
+    ['negative', '{"allowance":-1,"lastUpdated":"x"}'],
+    ['exponent', '{"allowance":1e5,"lastUpdated":"x"}'],
+    ['string', '{"allowance":"5","lastUpdated":"x"}'],
+    ['missing lastUpdated', '{"allowance":5}'],
+  ])('fails closed on %s', async (_n, raw) => {
+    await expect(fetchFastBurnAllowance({ baseUrl: 'https://x', fetch: textStub(raw) }))
+      .rejects.toBeInstanceOf(FastTransferUnavailableError);
+  });
+  it('fails closed on HTTP 500 and network error', async () => {
+    await expect(fetchFastBurnAllowance({ baseUrl: 'https://x', fetch: textStub('{}', false, 500) }))
+      .rejects.toBeInstanceOf(FastTransferUnavailableError);
+    const boom = (async () => { throw new Error('down'); }) as unknown as typeof fetch;
+    await expect(fetchFastBurnAllowance({ baseUrl: 'https://x', fetch: boom }))
+      .rejects.toBeInstanceOf(FastTransferUnavailableError);
+  });
+  it('fails closed when the allowance literal sits in a body that is not valid JSON', async () => {
+    await expect(fetchFastBurnAllowance({ baseUrl: 'https://x', fetch: textStub('{"allowance":5, oops') }))
+      .rejects.toBeInstanceOf(FastTransferUnavailableError);
+  });
+  it('resolves the base URL from env, then the public default', async () => {
+    const saved = process.env.CIRCLE_ATTESTATION_BASE_URL;
+    try {
+      const sink: { url?: string } = {};
+      const ok = '{"allowance":1,"lastUpdated":"x"}';
+      process.env.CIRCLE_ATTESTATION_BASE_URL = 'https://env/';
+      await fetchFastBurnAllowance({ baseUrl: '', fetch: textStub(ok, true, 200, sink) });
+      expect(sink.url).toBe('https://env/v2/fastBurn/USDC/allowance');
+      process.env.CIRCLE_ATTESTATION_BASE_URL = '';
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = textStub(ok, true, 200, sink);
+      try { await fetchFastBurnAllowance(); } finally { globalThis.fetch = realFetch; }
+      expect(sink.url).toBe('https://iris-api.circle.com/v2/fastBurn/USDC/allowance');
+      await fetchFastBurnAllowance({ fetch: textStub(ok, true, 200, sink) });
+      expect(sink.url).toBe('https://iris-api.circle.com/v2/fastBurn/USDC/allowance');
+    } finally {
+      if (saved === undefined) delete process.env.CIRCLE_ATTESTATION_BASE_URL;
+      else process.env.CIRCLE_ATTESTATION_BASE_URL = saved;
+    }
   });
 });
