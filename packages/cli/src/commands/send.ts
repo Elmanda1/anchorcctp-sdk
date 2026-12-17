@@ -28,6 +28,7 @@ import {
   type SorobanTransport,
 } from '@anchor-cctp/core-sdk';
 import { parseCommandArgs, parseIntegerStrict, failNotInteger, type ArgSpec } from '../args.js';
+import { redactUrls } from '../redact.js';
 import { reportFatal } from '../report.js';
 
 const SENDER_ENV = 'ANCHOR_CCTP_SENDER_SECRET';
@@ -128,7 +129,9 @@ export function assertExpectedSendTx(xdr: string, exp: ExpectedSendTx): void {
   }
 }
 
-function fail(error: string, code: string, remediation: string): number {
+function fail(rawError: string, code: string, rawRemediation: string): number {
+  const error = redactUrls(rawError);
+  const remediation = redactUrls(rawRemediation);
   process.stdout.write(JSON.stringify({ error, code, remediation }, null, 2) + '\n');
   process.stderr.write(`[ERROR] ${error}\n`);
   return 1;

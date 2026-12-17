@@ -16,4 +16,14 @@ describe('reportFatal', () => {
     expect(JSON.parse(out).remediation).toContain('report');
     expect(err).toBe(`Fatal error: ${msg}\n`);
   });
+
+  test('redacts URLs embedded in the message on stdout and stderr', () => {
+    let out = '';
+    let err = '';
+    jest.spyOn(process.stdout, 'write').mockImplementation((c) => ((out += String(c)), true));
+    jest.spyOn(process.stderr, 'write').mockImplementation((c) => ((err += String(c)), true));
+    reportFatal(new Error('request to https://rpc.example/v2/SECRETKEY123?k=SECRETKEY123 failed'));
+    expect(out + err).not.toContain('SECRETKEY123');
+    expect(JSON.parse(out).error).toBe('request to https://rpc.example failed');
+  });
 });

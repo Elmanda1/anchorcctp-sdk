@@ -312,6 +312,30 @@ describe('send command (in-process)', () => {
     });
   });
 
+  describe('URL redaction', () => {
+    const KEYED = 'https://base-sepolia.g.alchemy.com/v2/SECRETKEY123';
+    test('an insecure --rpc-url is rejected without echoing the key', async () => {
+      const { deps } = fakes();
+      const bad = KEYED.replace('https', 'http');
+      expect(await runSendCommand([...BASE, '--max-fee', '0.01', '--dry-run', '--rpc-url', bad], deps)).toBe(1);
+      expect(JSON.parse(out).code).toBe('INVALID_CONFIG');
+      expect(out + err).not.toContain('SECRETKEY123');
+      expect(out).toContain('http://base-sepolia.g.alchemy.com');
+    });
+    test('an error from send containing the URL is redacted', async () => {
+      const { deps } = fakes();
+      (deps.send as jest.Mock).mockRejectedValueOnce(new Error(`connect failed: ${KEYED}`));
+      expect(await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps)).toBe(1);
+      expect(out + err).not.toContain('SECRETKEY123');
+    });
+    test('a typed core error containing the URL is redacted', async () => {
+      const { deps } = fakes();
+      (deps.send as jest.Mock).mockRejectedValueOnce(new IdempotencyConflictError(`k1 via ${KEYED}`));
+      expect(await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps)).toBe(1);
+      expect(out + err).not.toContain('SECRETKEY123');
+    });
+  });
+
   describe('assertExpectedSendTx', () => {
     const kp = Keypair.random();
     const opts = { passphrase: Networks.TESTNET, source: kp.publicKey(), contracts: TESTNET, maxFeeStroops: 100_000_000n };
