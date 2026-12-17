@@ -5,6 +5,7 @@ import { runDomainsCommand } from './commands/domains.js';
 import { runHookCommand } from './commands/hook.js';
 import { runInitCommand } from './commands/init.js';
 import { runListenCommand } from './commands/listen.js';
+import { runSendCommand } from './commands/send.js';
 import { runVerifyCommand } from './commands/verify.js';
 import { reportFatal } from './report.js';
 
@@ -30,9 +31,10 @@ async function main(): Promise<number> {
   if (command === 'verify') return runVerifyCommand(commandArgs);
   if (command === 'hook') return runHookCommand(commandArgs);
   if (command === 'listen') return runListenCommand(commandArgs);
+  if (command === 'send') return runSendCommand(commandArgs);
 
   // Diagnostics to stderr
-  process.stderr.write(`AnchorCCTP CLI v${readVersion()}\nUsage: anchor-cctp <init|listen|verify|domains|hook>\n`);
+  process.stderr.write(`AnchorCCTP CLI v${readVersion()}\nUsage: anchor-cctp <init|listen|verify|domains|hook|send>\n`);
   if (args.length === 0 || command === '--help' || command === '-h' || command === 'help') return 0;
 
   process.stdout.write(
@@ -40,7 +42,7 @@ async function main(): Promise<number> {
       {
         error: `Unknown command: "${String(command)}".`,
         code: 'UNKNOWN_COMMAND',
-        remediation: 'Run one of: init, listen, verify, domains, hook. See anchor-cctp --help.',
+        remediation: 'Run one of: init, listen, verify, domains, hook, send. See anchor-cctp --help.',
       },
       null,
       2

@@ -28,7 +28,7 @@ describe('anchor-cctp usage', () => {
     expect(JSON.parse(stdout)).toEqual({
       error: 'Unknown command: "bogus".',
       code: 'UNKNOWN_COMMAND',
-      remediation: 'Run one of: init, listen, verify, domains, hook. See anchor-cctp --help.',
+      remediation: 'Run one of: init, listen, verify, domains, hook, send. See anchor-cctp --help.',
     });
     expect(stderr).toContain('Usage: anchor-cctp');
   });

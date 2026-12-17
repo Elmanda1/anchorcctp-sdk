@@ -172,6 +172,45 @@ anchor-cctp hook decode 0x414354500103000464656d6f
 
 ---
 
+### 6. `anchor-cctp send`
+
+Burns USDC on Stellar through core `send()`, waits for the Iris attestation and, with `--mint`, mints on an EVM destination.
+
+```bash
+export ANCHOR_CCTP_SENDER_SECRET=S...        # Stellar secret seed (env only)
+export ANCHOR_CCTP_EVM_MINTER_KEY=0x...      # EVM key, only needed with --mint
+anchor-cctp send --amount 1 --to-domain 6 \
+  --recipient 0x000000000000000000000000000000000000dEaD \
+  --idempotency-key invoice-42 --max-fee 0.01 --dry-run   # plan only, submits nothing
+anchor-cctp send --amount 1 --to-domain 6 --recipient 0x... --idempotency-key invoice-42 \
+  --mint --rpc-url https://sepolia.base.org
+```
+
+Keys are read only from the environment. Passing a secret as a flag (`--secret`, `--private-key`, ... or any Stellar seed value) is refused with `SECRET_FLAG_REFUSED`. Reuse the same `--idempotency-key` to resume an interrupted transfer.
+
+#### Options
+| Flag | Description | Default |
+|---|---|---|
+| `--amount <usdc>` | Decimal USDC, up to 7 decimals (required) | |
+| `--to-domain <int>` | Destination CCTP domain (required) | |
+| `--recipient <addr>` | Destination address (required) | |
+| `--idempotency-key <str>` | Unique non-empty key (required) | |
+| `--network testnet\|mainnet` | Stellar network | `testnet` |
+| `--max-fee <usdc>` | Max CCTP fee (6 decimals); otherwise quoted from the Iris fee API | |
+| `--fee-buffer-bps <n>` | Extra bps added to the quoted fee | `1` |
+| `--memo`, `--anchor-tx-id`, `--route-id` | Hook metadata | |
+| `--mint` | Mint on the EVM destination (needs `--rpc-url` and `ANCHOR_CCTP_EVM_MINTER_KEY`) | |
+| `--rpc-url <url>` | EVM RPC URL | |
+| `--soroban-rpc-url <url>` | Soroban RPC (mainnet: flag or `SOROBAN_RPC_URL`) | testnet public RPC |
+| `--base-url <url>` | Iris base URL (https, or localhost) | sandbox on testnet |
+| `--store <path>` | Outbound idempotency store | `.anchor-cctp/outbound.json` |
+| `--dry-run` | Validate and print the plan; never submits | |
+
+#### Output (stdout JSON)
+The `SendResult` with every bigint as a decimal string (`idempotencyKey`, `status`, `burnTxHash`, `cctpAmount`, `dustStroops`, `maxFee`, `destinationDomain`, and `message`, `attestation`, `mintTxHash` when available). Errors: `SECRET_FLAG_REFUSED`, `MISSING_SENDER_SECRET`, `INVALID_SENDER_SECRET`, `MISSING_EVM_MINTER_KEY`, `MISSING_RPC_URL`, `MISSING_SOROBAN_RPC_URL`, `INVALID_AMOUNT`, plus any core error code.
+
+---
+
 ## ⚠️ Security & Non-Audit Disclaimer
 
 > **Non-Audit Disclaimer (PRD §7.10):**

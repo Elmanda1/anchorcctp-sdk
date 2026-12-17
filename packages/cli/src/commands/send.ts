@@ -1,0 +1,303 @@
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { Keypair, Networks, StrKey, TransactionBuilder, rpc } from '@stellar/stellar-sdk';
+import { createPublicClient, createWalletClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import {
+  AnchorCCTPError,
+  AttestationClient,
+  FileOutboundStore,
+  convert7to6,
+  createEventEmitter,
+  createEvmMinter,
+  createLogger,
+  createSorobanTransport,
+  encodeHookData,
+  fetchTransferFee,
+  parseStellarUnits,
+  planSend,
+  resolveMaxFee,
+  send,
+  type DestinationMinter,
+  type EvmMinterOptions,
+  type HookMetadata,
+  type SendParams,
+  type SendResult,
+  type SorobanTransport,
+} from '@anchor-cctp/core-sdk';
+import { parseCommandArgs, parseIntegerStrict, failNotInteger, type ArgSpec } from '../args.js';
+import { reportFatal } from '../report.js';
+
+const SENDER_ENV = 'ANCHOR_CCTP_SENDER_SECRET';
+const EVM_KEY_ENV = 'ANCHOR_CCTP_EVM_MINTER_KEY';
+const STELLAR_DOMAIN = 27;
+const DEFAULT_SOROBAN_TESTNET = 'https://soroban-testnet.stellar.org';
+const DEFAULT_IRIS_TESTNET = 'https://iris-api-sandbox.circle.com';
+const DEFAULT_STORE = '.anchor-cctp/outbound.json';
+
+const SEND_SPEC: ArgSpec = {
+  command: 'send',
+  positionals: [],
+  flags: {
+    '--amount': 'value',
+    '--to-domain': 'value',
+    '--recipient': 'value',
+    '--idempotency-key': 'value',
+    '--network': 'value',
+    '--max-fee': 'value',
+    '--fee-buffer-bps': 'value',
+    '--memo': 'value',
+    '--anchor-tx-id': 'value',
+    '--route-id': 'value',
+    '--mint': 'boolean',
+    '--rpc-url': 'value',
+    '--soroban-rpc-url': 'value',
+    '--base-url': 'value',
+    '--store': 'value',
+    '--dry-run': 'boolean',
+  },
+};
+
+const SECRET_FLAGS = ['--secret', '--sender-secret', '--private-key', '--key', '--minter-key', '--evm-key'];
+const STELLAR_SEED = /^S[A-Z2-7]{55}$/;
+
+export type EvmClients = EvmMinterOptions;
+
+/** Side-effecting pieces of `send`, injectable so tests never touch the network. */
+export interface SendCommandDeps {
+  send: (params: SendParams, ctx: Parameters<typeof send>[1]) => Promise<SendResult>;
+  fetchTransferFee: typeof fetchTransferFee;
+  createTransport: (sorobanUrl: string, passphrase: string) => SorobanTransport;
+  createEvmClients: (rpcUrl: string, privateKey: string) => Promise<EvmClients>;
+}
+
+export const defaultDeps: SendCommandDeps = {
+  send,
+  fetchTransferFee,
+  createTransport: (url, passphrase) => createSorobanTransport(new rpc.Server(url), passphrase),
+  createEvmClients: async (rpcUrl, privateKey) => {
+    const account = privateKeyToAccount(privateKey as `0x${string}`);
+    const publicClient = createPublicClient({ transport: http(rpcUrl) });
+    const walletClient = createWalletClient({ account, transport: http(rpcUrl) });
+    const chainId = await publicClient.getChainId();
+    return { walletClient, publicClient, chainId };
+  },
+};
+
+function fail(error: string, code: string, remediation: string): number {
+  process.stdout.write(JSON.stringify({ error, code, remediation }, null, 2) + '\n');
+  process.stderr.write(`[ERROR] ${error}\n`);
+  return 1;
+}
+
+function secretFlagUsed(args: string[]): boolean {
+  return args.some((a) => {
+    const name = a.startsWith('--') ? (a.split('=')[0] ?? a) : '';
+    return SECRET_FLAGS.includes(name) || STELLAR_SEED.test(a);
+  });
+}
+
+function isAllowedUrl(url: string): boolean {
+  return url.startsWith('https://') || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url);
+}
+
+function parseUsdc6(raw: string): bigint | undefined {
+  const m = /^(\d+)(?:\.(\d{1,6}))?$/.exec(raw);
+  if (!m) return undefined;
+  return BigInt(m[1] ?? '0') * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0') || '0');
+}
+
+const jsonReplacer = (_k: string, v: unknown): unknown => (typeof v === 'bigint' ? v.toString() : v);
+
+function print(obj: unknown): void {
+  process.stdout.write(JSON.stringify(obj, jsonReplacer, 2) + '\n');
+}
+
+/** Burns USDC on Stellar via core send(), waits for attestation and optionally mints on EVM. */
+export async function runSendCommand(args: string[], deps: SendCommandDeps = defaultDeps): Promise<number> {
+  if (secretFlagUsed(args)) {
+    return fail(
+      'Secrets must not be passed as command-line arguments.',
+      'SECRET_FLAG_REFUSED',
+      `Set ${SENDER_ENV} (Stellar secret) and ${EVM_KEY_ENV} (EVM key, for --mint) in the environment instead.`
+    );
+  }
+  const outcome = parseCommandArgs(SEND_SPEC, args);
+  if ('exitCode' in outcome) return outcome.exitCode;
+  const f = outcome.parsed.flags;
+  const str = (k: string): string | undefined => {
+    const v = f[k];
+    return typeof v === 'string' ? v : undefined;
+  };
+
+  try {
+    const rawAmount = str('--amount');
+    if (rawAmount === undefined) return fail('Missing required option --amount.', 'MISSING_ARGUMENT', 'Pass --amount <usdc>, e.g. --amount 1.5');
+    let amountStroops: bigint;
+    try {
+      amountStroops = parseStellarUnits(rawAmount);
+    } catch {
+      amountStroops = -1n;
+    }
+    if (amountStroops <= 0n) {
+      return fail(`Invalid --amount "${rawAmount}".`, 'INVALID_AMOUNT', 'Pass a positive decimal USDC amount with at most 7 decimal places.');
+    }
+
+    const rawDomain = str('--to-domain');
+    if (rawDomain === undefined) return fail('Missing required option --to-domain.', 'MISSING_ARGUMENT', 'Pass --to-domain <int>, e.g. 6 for Base.');
+    const destinationDomain = parseIntegerStrict(rawDomain);
+    if (destinationDomain === undefined) return failNotInteger('--to-domain', rawDomain);
+
+    const recipient = str('--recipient');
+    if (recipient === undefined) return fail('Missing required option --recipient.', 'MISSING_ARGUMENT', 'Pass --recipient <0x address> on the destination chain.');
+    const idempotencyKey = str('--idempotency-key');
+    if (idempotencyKey === undefined || idempotencyKey.trim() === '') {
+      return fail('Missing required option --idempotency-key.', 'MISSING_IDEMPOTENCY_KEY', 'Pass a unique non-empty --idempotency-key; reuse it to resume the same transfer.');
+    }
+
+    const network = str('--network') ?? 'testnet';
+    if (network !== 'testnet' && network !== 'mainnet') {
+      return fail(`Invalid --network "${network}".`, 'INVALID_OPTION_VALUE', 'Use --network testnet or --network mainnet.');
+    }
+    const passphrase = network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
+
+    const sorobanUrl =
+      str('--soroban-rpc-url') ?? (network === 'testnet' ? DEFAULT_SOROBAN_TESTNET : process.env.SOROBAN_RPC_URL);
+    if (sorobanUrl === undefined || sorobanUrl === '') {
+      return fail('No Soroban RPC URL for mainnet.', 'MISSING_SOROBAN_RPC_URL', 'Pass --soroban-rpc-url <https url> or set SOROBAN_RPC_URL.');
+    }
+    const baseUrl = str('--base-url') ?? (network === 'testnet' ? DEFAULT_IRIS_TESTNET : undefined);
+    const rpcUrl = str('--rpc-url');
+    for (const [flag, url] of [['--soroban-rpc-url', sorobanUrl], ['--base-url', baseUrl], ['--rpc-url', rpcUrl]] as const) {
+      if (url !== undefined && !isAllowedUrl(url)) {
+        return fail(`${flag} must use HTTPS: "${url}"`, 'INVALID_CONFIG', 'Use https:// URLs. http:// is only allowed for localhost.');
+      }
+    }
+
+    let bufferBps: number | undefined;
+    const rawBuffer = str('--fee-buffer-bps');
+    if (rawBuffer !== undefined) {
+      if (!/^\d+(\.\d+)?$/.test(rawBuffer)) {
+        return fail(`Invalid --fee-buffer-bps "${rawBuffer}".`, 'INVALID_OPTION_VALUE', 'Pass a non-negative number of basis points, e.g. 1.');
+      }
+      bufferBps = Number(rawBuffer);
+    }
+
+    const dryRun = f['--dry-run'] === true;
+    const mint = f['--mint'] === true;
+
+    // Secrets come only from the environment and are never printed.
+    let keypair: Keypair | undefined;
+    const senderSecret = process.env[SENDER_ENV];
+    if (!dryRun) {
+      if (senderSecret === undefined || senderSecret === '') {
+        return fail(`${SENDER_ENV} is not set.`, 'MISSING_SENDER_SECRET', `Export ${SENDER_ENV}=<Stellar secret seed> (never pass it as a flag).`);
+      }
+      try {
+        keypair = Keypair.fromSecret(senderSecret);
+      } catch {
+        return fail(`${SENDER_ENV} is not a valid Stellar secret seed.`, 'INVALID_SENDER_SECRET', `Set ${SENDER_ENV} to a valid S... secret seed.`);
+      }
+    }
+    if (mint && rpcUrl === undefined) {
+      return fail('--mint requires --rpc-url.', 'MISSING_RPC_URL', 'Pass --rpc-url <https url> of the destination EVM chain.');
+    }
+    const evmKey = process.env[EVM_KEY_ENV];
+    if (mint && !dryRun && (evmKey === undefined || evmKey === '')) {
+      return fail(`${EVM_KEY_ENV} is not set.`, 'MISSING_EVM_MINTER_KEY', `Export ${EVM_KEY_ENV}=<0x private key> to mint on the destination (never pass it as a flag).`);
+    }
+
+    const sourceAccount = keypair?.publicKey() ?? StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
+
+    const cctpAmount = convert7to6(amountStroops).cctpAmount;
+    let maxFee: bigint;
+    const rawMaxFee = str('--max-fee');
+    if (rawMaxFee !== undefined) {
+      const parsed = parseUsdc6(rawMaxFee);
+      if (parsed === undefined) {
+        return fail(`Invalid --max-fee "${rawMaxFee}".`, 'INVALID_AMOUNT', 'Pass a decimal USDC fee with at most 6 decimal places.');
+      }
+      maxFee = parsed;
+    } else {
+      const fee = await deps.fetchTransferFee(STELLAR_DOMAIN, destinationDomain, { mode: 'standard', baseUrl });
+      maxFee = resolveMaxFee(cctpAmount, fee.minimumFeeBps, bufferBps === undefined ? {} : { bufferBps });
+    }
+
+    const metadata: HookMetadata = {};
+    const memo = str('--memo');
+    const anchorTx = str('--anchor-tx-id');
+    const routeId = str('--route-id');
+    if (memo !== undefined) metadata.memo = { type: 'text', value: memo };
+    if (anchorTx !== undefined) metadata.anchorTransactionId = anchorTx;
+    if (routeId !== undefined) metadata.routeId = routeId;
+    const hookData =
+      Object.keys(metadata).length > 0 ? Buffer.from(encodeHookData({ metadata }).slice(2), 'hex') : undefined;
+
+    if (dryRun) {
+      const plan = planSend({
+        amountStroops,
+        destinationDomain,
+        mintRecipient: recipient,
+        maxFee,
+        ...(hookData ? { hookData } : {}),
+        sourceAccount,
+        network,
+      });
+      const hex = (b: Buffer): string => '0x' + b.toString('hex');
+      print({
+        dryRun: true,
+        ...plan,
+        mintRecipient: hex(plan.mintRecipient),
+        destinationCaller: hex(plan.destinationCaller),
+        hookData: hex(plan.hookData),
+        maxFee,
+      });
+      return 0;
+    }
+
+    /* istanbul ignore next -- keypair is always set when not dry-run */
+    if (!keypair) throw new Error('unreachable: missing keypair');
+    const signer = keypair;
+    let destinationMinter: DestinationMinter | undefined;
+    if (mint && rpcUrl !== undefined && evmKey !== undefined) {
+      destinationMinter = createEvmMinter(await deps.createEvmClients(rpcUrl, evmKey));
+    }
+
+    const storePath = resolve(process.cwd(), str('--store') ?? DEFAULT_STORE);
+    mkdirSync(dirname(storePath), { recursive: true });
+
+    const params: SendParams = {
+      amountStroops,
+      destinationDomain,
+      mintRecipient: recipient,
+      maxFee,
+      ...(hookData ? { hookData } : {}),
+      idempotencyKey,
+      sourceAccount,
+      signer: (xdr: string) => {
+        const tx = TransactionBuilder.fromXDR(xdr, passphrase);
+        tx.sign(signer);
+        return Promise.resolve(tx.toXDR());
+      },
+      ...(destinationMinter ? { destinationMinter } : {}),
+    };
+    process.stderr.write(`[INFO] Burning ${rawAmount} USDC to domain ${String(destinationDomain)}...\n`);
+    const result = await deps.send(params, {
+      network,
+      networkPassphrase: passphrase,
+      rpc: deps.createTransport(sorobanUrl, passphrase),
+      attestationClient: new AttestationClient({ network, ...(baseUrl ? { baseUrl } : {}) }),
+      outboundStore: new FileOutboundStore(storePath),
+      emitter: createEventEmitter(),
+      logger: createLogger('send'),
+    });
+    print(result);
+    process.stderr.write(`[INFO] Transfer ${result.status}: burn ${result.burnTxHash}\n`);
+    return 0;
+  } catch (err: unknown) {
+    if (err instanceof AnchorCCTPError) {
+      return fail(err.message, err.code, err.remediation);
+    }
+    return reportFatal(err);
+  }
+}
