@@ -13,6 +13,8 @@ export interface OutboundRecord {
   burnTxHash?: string;
   /** ISO time after which the persisted burn tx can no longer be included in a ledger. */
   burnValidUntil?: string;
+  /** Sequence number of the signed burn tx; proves whether it can still apply (see resolvePriorBurn). */
+  burnSequence?: string;
   message?: string;
   attestation?: string;
   mintTxHash?: string;

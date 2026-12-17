@@ -58,8 +58,6 @@ export interface SendContext {
   logger: Logger;
   confirmMaxAttempts?: number;
   confirmPollMs?: number;
-  /** Clock in ms since epoch; injectable for tests. Defaults to Date.now. */
-  now?: () => number;
 }
 
 function fingerprintParams(params: SendParams, network: string): string {
@@ -95,26 +93,26 @@ function toResult(record: OutboundRecord): SendResult {
   };
 }
 
-const BURN_VALIDITY_MARGIN_MS = 30_000;
 const DEFAULT_CONFIRM_POLL_MS = 2000;
 
 function inspectSigned(
   signedXdr: string,
   passphrase: string
-): { hash: string; maxTimeSec: number } {
+): { hash: string; maxTimeSec: number; sequence: string } {
   const tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
   const inner = 'innerTransaction' in tx ? tx.innerTransaction : tx;
   const maxTime = Number(inner.timeBounds?.maxTime ?? 0);
   if (!Number.isFinite(maxTime) || maxTime <= 0) {
     throw new InvalidConfigError('burn transaction must carry a bounded timebounds.maxTime');
   }
-  return { hash: tx.hash().toString('hex'), maxTimeSec: maxTime };
+  return { hash: tx.hash().toString('hex'), maxTimeSec: maxTime, sequence: inner.sequence };
 }
 
 function withoutBurn(record: OutboundRecord): OutboundRecord {
   const copy: OutboundRecord = { ...record, updatedAt: new Date().toISOString() };
   delete copy.burnTxHash;
   delete copy.burnValidUntil;
+  delete copy.burnSequence;
   return copy;
 }
 
@@ -142,19 +140,30 @@ async function confirmBurn(
 
 /**
  * A pending record that already has a burn hash was submitted earlier. Never build a new
- * burn until that one has either landed (continue), failed, or expired (rebuild).
+ * burn until that one has landed (continue), FAILED (it consumed its sequence without moving
+ * funds, so rebuild), or is proven never to have applied.
+ *
+ * The proof is the source account sequence: a tx with sequence S applies only while the
+ * account's current sequence is S-1, and once anything consumes S it can never apply. So if
+ * the current sequence is still below S, the old burn has not applied, and the rebuilt flow's
+ * first tx takes a sequence <= S; at most one of the two can ever apply. Neither the local
+ * clock nor RPC history (which is pruned) is trusted. Any unreadable state fails closed.
  */
 async function resolvePriorBurn(
   record: OutboundRecord,
   ctx: SendContext,
-  key: string
+  key: string,
+  sourceAccount: string
 ): Promise<OutboundRecord> {
   const hash = record.burnTxHash ?? '';
-  let status = 'UNKNOWN';
+  let status: string;
   try {
     status = (await ctx.rpc.getTransaction(hash)).status;
   } catch {
-    status = 'UNKNOWN';
+    throw new BurnFailedError(
+      key,
+      `could not read the status of earlier burn ${hash}; retry later with the same idempotencyKey (it will not re-burn)`
+    );
   }
   if (status === 'SUCCESS') {
     const burned: OutboundRecord = {
@@ -175,14 +184,28 @@ async function resolvePriorBurn(
   if (status === 'FAILED') {
     return clearBurn(ctx, record);
   }
-  const validUntilMs = record.burnValidUntil ? Date.parse(record.burnValidUntil) : Number.NaN;
-  const nowMs = (ctx.now ?? Date.now)();
-  if (Number.isFinite(validUntilMs) && nowMs > validUntilMs + BURN_VALIDITY_MARGIN_MS) {
+  let current: bigint | undefined;
+  let burnSeq: bigint | undefined;
+  try {
+    if (record.burnSequence !== undefined && ctx.rpc.getAccountSequence) {
+      burnSeq = BigInt(record.burnSequence);
+      current = BigInt(await ctx.rpc.getAccountSequence(sourceAccount));
+    }
+  } catch {
+    current = undefined;
+  }
+  if (current === undefined || burnSeq === undefined) {
+    throw new BurnFailedError(
+      key,
+      `earlier burn ${hash} is not confirmed and its account sequence could not be checked (valid until ${record.burnValidUntil ?? 'unknown'}); retry later with the same idempotencyKey (it will not re-burn)`
+    );
+  }
+  if (current < burnSeq) {
     return clearBurn(ctx, record);
   }
   throw new BurnFailedError(
     key,
-    `earlier burn ${hash} is not confirmed and may still land (valid until ${record.burnValidUntil ?? 'unknown'}); retry after that time with the same idempotencyKey`
+    `sequence consumed but RPC has no record of burn ${hash}; check it on a Stellar explorer/Horizon before retrying; this send will not rebuild automatically`
   );
 }
 
@@ -336,7 +359,12 @@ async function sendLocked(
   }
 
   if (record.status === 'pending' && record.burnTxHash) {
-    record = await resolvePriorBurn(record, ctx, params.idempotencyKey);
+    record = await resolvePriorBurn(
+      record,
+      ctx,
+      params.idempotencyKey,
+      params.sourceAccount
+    );
   }
 
   if (record.status === 'pending') {
@@ -374,11 +402,16 @@ async function sendLocked(
 
     // Persist the tx hash and validity window BEFORE submitting, so a crash after
     // sendTransaction can never lead to a second burn.
-    const { hash: burnHash, maxTimeSec } = inspectSigned(signed, ctx.networkPassphrase);
+    const {
+      hash: burnHash,
+      maxTimeSec,
+      sequence: burnSequence,
+    } = inspectSigned(signed, ctx.networkPassphrase);
     record = {
       ...record,
       burnTxHash: burnHash,
       burnValidUntil: new Date(maxTimeSec * 1000).toISOString(),
+      burnSequence,
       updatedAt: new Date().toISOString(),
     };
     await ctx.outboundStore.put(record);

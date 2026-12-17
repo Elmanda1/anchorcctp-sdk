@@ -1,4 +1,12 @@
-import { Keypair, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
+import {
+  Keypair,
+  Networks,
+  Transaction,
+  TransactionBuilder,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+} from '@stellar/stellar-sdk';
 import { send, type DestinationMinter } from '../../src/send/index.js';
 import { InMemoryOutboundStore } from '../../src/send/store.js';
 import { createEventEmitter } from '../../src/events/index.js';
@@ -452,48 +460,115 @@ describe('send() orchestration (S5)', () => {
     expect(sendSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('rebuilds only after a pending burn can no longer land', async () => {
-    const store = new InMemoryOutboundStore();
-    const sendSpy = jest.fn();
-    let nowMs = Date.now();
-    const rpc: SorobanTransport = {
-      ...makeTransport(sendSpy),
-      getTransaction: async () => ({ status: 'NOT_FOUND' }),
-    };
-    const run = (r: SorobanTransport) =>
-      send(
-        {
-          amountStroops: 10_000_000n,
-          destinationDomain: 6,
-          mintRecipient: recipient,
-          maxFee: 100n,
-          idempotencyKey: 'idem-expiry',
-          sourceAccount,
-          signer: async (xdr) => xdr,
-        },
-        {
-          network: 'testnet',
-          networkPassphrase: Networks.TESTNET,
-          rpc: r,
-          attestationClient: makeAttestationClient(),
-          outboundStore: store,
-          emitter: createEventEmitter(),
-          logger: createLogger('send-test', () => undefined),
-          confirmMaxAttempts: 1,
-          now: () => nowMs,
-        }
-      );
-    await expect(run(rpc)).rejects.toThrow(BurnFailedError);
-    expect(sendSpy).toHaveBeenCalledTimes(1);
-    nowMs += 10 * 60 * 1000;
-    let polls = 0;
-    const res = await run({
-      ...makeTransport(sendSpy),
-      // First poll is the resume check on the expired burn; later polls confirm the rebuilt one.
-      getTransaction: async () => ({ status: polls++ === 0 ? 'NOT_FOUND' : 'SUCCESS' }),
+  describe('resuming a submitted burn', () => {
+    const params = (key: string) => ({
+      amountStroops: 10_000_000n,
+      destinationDomain: 6,
+      mintRecipient: recipient,
+      maxFee: 100n,
+      idempotencyKey: key,
+      sourceAccount,
+      signer: async (xdr: string) => xdr,
     });
-    expect(res.status).toBe('attested');
-    expect(sendSpy).toHaveBeenCalledTimes(2);
+    const ctxFor = (rpc: SorobanTransport, store: InMemoryOutboundStore) => ({
+      network: 'testnet' as const,
+      networkPassphrase: Networks.TESTNET,
+      rpc,
+      attestationClient: makeAttestationClient(),
+      outboundStore: store,
+      emitter: createEventEmitter(),
+      logger: createLogger('send-test', () => undefined),
+      confirmMaxAttempts: 1,
+    });
+
+    it('a getTransaction error never clears a submitted burn', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const p = params('idem-gettx-error');
+      await expect(
+        send(
+          p,
+          ctxFor({ ...makeTransport(sendSpy), getTransaction: async () => ({ status: 'NOT_FOUND' }) }, store)
+        )
+      ).rejects.toThrow(BurnFailedError);
+      const hash = (await store.get(p.idempotencyKey))?.burnTxHash;
+      expect(hash).toMatch(/^[0-9a-f]{64}$/);
+
+      await expect(
+        send(
+          p,
+          ctxFor(
+            {
+              ...makeTransport(sendSpy),
+              getTransaction: async () => {
+                throw new Error('rpc down');
+              },
+            },
+            store
+          )
+        )
+      ).rejects.toThrow(BurnFailedError);
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect((await store.get(p.idempotencyKey))?.burnTxHash).toBe(hash);
+    });
+
+    it('a pruned burn with a consumed sequence needs manual reconciliation', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const p = params('idem-pruned');
+      const notFound = async () => ({ status: 'NOT_FOUND' });
+      await expect(
+        send(p, ctxFor({ ...makeTransport(sendSpy), getTransaction: notFound }, store))
+      ).rejects.toThrow(BurnFailedError);
+      const rec = await store.get(p.idempotencyKey);
+      // Account is at 100, so the burn used 101; the burn landing moves the account to 101.
+      expect(rec?.burnSequence).toBe('101');
+
+      await expect(
+        send(
+          p,
+          ctxFor(
+            { ...makeTransport(sendSpy), getTransaction: notFound, getAccountSequence: async () => '101' },
+            store
+          )
+        )
+      ).rejects.toThrow(/manual|reconcil|explorer/i);
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect((await store.get(p.idempotencyKey))?.burnTxHash).toBe(rec?.burnTxHash);
+    });
+
+    it('rebuilds only when the account sequence proves the burn never applied', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const p = params('idem-never-applied');
+      await expect(
+        send(
+          p,
+          ctxFor({ ...makeTransport(sendSpy), getTransaction: async () => ({ status: 'NOT_FOUND' }) }, store)
+        )
+      ).rejects.toThrow(BurnFailedError);
+      const oldSeq = BigInt((await store.get(p.idempotencyKey))?.burnSequence ?? '0');
+      expect(oldSeq).toBe(101n);
+
+      let polls = 0;
+      const res = await send(
+        p,
+        ctxFor(
+          {
+            ...makeTransport(sendSpy),
+            // First poll is the resume check; later polls confirm the rebuilt burn.
+            getTransaction: async () => ({ status: polls++ === 0 ? 'NOT_FOUND' : 'SUCCESS' }),
+          },
+          store
+        )
+      );
+      expect(res.status).toBe('attested');
+      expect(sendSpy).toHaveBeenCalledTimes(2);
+      const newSeq = (
+        TransactionBuilder.fromXDR(sendSpy.mock.calls[1][0] as string, Networks.TESTNET) as Transaction
+      ).sequence;
+      expect(BigInt(newSeq)).toBeLessThanOrEqual(oldSeq);
+    });
   });
 
   it('rebuilds when the earlier burn FAILED on chain', async () => {
@@ -529,8 +604,11 @@ describe('send() orchestration (S5)', () => {
     const store = new InMemoryOutboundStore();
     const sendSpy = jest.fn();
     let txStatus = 'NOT_FOUND';
+    const submitted = () => sendSpy.mock.calls.length > 0;
     const rpc: SorobanTransport = {
       ...makeTransport(sendSpy),
+      // The submitted burn used sequence 101; the account has moved past it.
+      getAccountSequence: async () => (txStatus === 'NOT_FOUND' && submitted() ? '101' : '100'),
       getTransaction: async () => ({ status: txStatus }),
     };
     const run = () =>
