@@ -1,5 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { convert7to6, MAX_CCTP_AMOUNT } from '../decimals/index.js';
+import { decodeBase58 } from '../internal/base58.js';
 import { assertSupportedDomain } from '../domains/index.js';
 import {
   DestinationNotSupportedError,
@@ -37,17 +38,46 @@ export interface SendPlan {
   burnToken: string;
 }
 
-function encodeRecipientBytes32(raw: string, fieldName: string): Buffer {
+function decodeHexRecipient(raw: string): Buffer | undefined {
   const trimmed = raw.trim();
-  const cleanHex = trimmed.startsWith('0x') || trimmed.startsWith('0X') ? trimmed.slice(2) : trimmed;
-  let hex = cleanHex;
+  let hex = trimmed.startsWith('0x') || trimmed.startsWith('0X') ? trimmed.slice(2) : trimmed;
   if (hex.length === 40) {
     hex = hex.padStart(64, '0');
   }
-  if (hex.length !== 64 || !/^[0-9a-fA-F]+$/.test(hex)) {
-    throw new InvalidAddressError(raw, `${fieldName} must be a 20-byte or 32-byte hex address`);
+  if (hex.length !== 64 || !/^[0-9a-fA-F]+$/.test(hex)) return undefined;
+  return Buffer.from(hex, 'hex');
+}
+
+function decodeBase58Recipient(raw: string): Buffer | undefined {
+  try {
+    const bytes = decodeBase58(raw.trim());
+    return bytes.length === 32 ? Buffer.from(bytes) : undefined;
+  } catch {
+    return undefined;
   }
-  const buf = Buffer.from(hex, 'hex');
+}
+
+/**
+ * EVM destinations take hex (20 or 32 bytes), Solana (SVM) takes a base58 32-byte key, and
+ * other networks accept either 32-byte form. The destination's networkType decides, so a
+ * recipient meant for one network is never silently reinterpreted for another.
+ */
+function encodeRecipientBytes32(raw: string, fieldName: string, networkType: string): Buffer {
+  const expected =
+    networkType === 'EVM'
+      ? 'a 20-byte or 32-byte hex address'
+      : networkType === 'SVM'
+        ? 'a base58-encoded 32-byte public key'
+        : 'a 32-byte hex address or a base58-encoded 32-byte key';
+  const buf =
+    networkType === 'EVM'
+      ? decodeHexRecipient(raw)
+      : networkType === 'SVM'
+        ? decodeBase58Recipient(raw)
+        : (decodeHexRecipient(raw) ?? decodeBase58Recipient(raw));
+  if (!buf) {
+    throw new InvalidAddressError(raw, `${fieldName} must be ${expected} for a ${networkType} destination`);
+  }
   if (buf.every((b) => b === 0)) {
     throw new InvalidAddressError(raw, `${fieldName} cannot be zero`);
   }
@@ -58,7 +88,7 @@ function encodeRecipientBytes32(raw: string, fieldName: string): Buffer {
  * Pure outbound burn planner: validates domain, mode, BigInt amount/dust, recipient, and fee.
  */
 export function planSend(input: PlanSendInput): SendPlan {
-  assertSupportedDomain(input.destinationDomain);
+  const { networkType } = assertSupportedDomain(input.destinationDomain);
   if (input.destinationDomain === STELLAR_DOMAIN_ID) {
     throw new DestinationNotSupportedError(input.destinationDomain, 'cannot send to Stellar (domain 27)');
   }
@@ -85,9 +115,9 @@ export function planSend(input: PlanSendInput): SendPlan {
     );
   }
 
-  const mintRecipient = encodeRecipientBytes32(input.mintRecipient, 'mintRecipient');
+  const mintRecipient = encodeRecipientBytes32(input.mintRecipient, 'mintRecipient', networkType);
   const destinationCaller = input.destinationCaller
-    ? encodeRecipientBytes32(input.destinationCaller, 'destinationCaller')
+    ? encodeRecipientBytes32(input.destinationCaller, 'destinationCaller', networkType)
     : Buffer.alloc(32, 0);
 
   const contracts = resolveOutboundContracts(input.network);

@@ -122,4 +122,33 @@ describe('send/plan (S4)', () => {
     expect(withCaller.destinationCaller.length).toBe(32);
     expect(withCaller.hookData.toString()).toBe('test');
   });
+
+  describe('recipient encoding by destination network type', () => {
+    const solanaMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    const solanaMintHex = 'c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61';
+    const plan = (destinationDomain: number, mintRecipient: string) =>
+      planSend({
+        amountStroops: 10_000_000n,
+        destinationDomain,
+        mintRecipient,
+        maxFee: 10n,
+        sourceAccount,
+        network: 'testnet',
+      });
+
+    it('encodes a base58 recipient as bytes32', () => {
+      expect(plan(5, solanaMint).mintRecipient.toString('hex')).toBe(solanaMintHex);
+    });
+
+    it('refuses base58 for an EVM domain and hex-20 for Solana', () => {
+      expect(() => plan(6, solanaMint)).toThrow(InvalidAddressError);
+      expect(() => plan(5, evmRecipient)).toThrow(InvalidAddressError);
+    });
+
+    it('refuses base58 that is not 32 bytes and the all-zero key', () => {
+      expect(() => plan(5, '3yZe7d')).toThrow(InvalidAddressError);
+      expect(() => plan(5, '1'.repeat(32))).toThrow(InvalidAddressError);
+      expect(() => plan(5, 'not base58 0OIl')).toThrow(InvalidAddressError);
+    });
+  });
 });
