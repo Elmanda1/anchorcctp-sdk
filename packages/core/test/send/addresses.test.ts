@@ -11,6 +11,7 @@ import {
   resolveOutboundContracts,
 } from '../../src/send/addresses.js';
 import { InvalidConfigError } from '../../src/errors/index.js';
+import { TESTNET_FORWARDER, MAINNET_FORWARDER } from '../../src/forwarder/index.js';
 
 describe('send/addresses (S1)', () => {
   it('pins valid Stellar C... contract addresses for testnet and mainnet', () => {
@@ -27,6 +28,31 @@ describe('send/addresses (S1)', () => {
     expect(STELLAR_TESTNET_TOKEN_MESSENGER_MINTER_V2).not.toBe(
       STELLAR_MAINNET_TOKEN_MESSENGER_MINTER_V2
     );
+  });
+
+  it('pins Circle Stellar contract IDs', () => {
+    expect(STELLAR_MAINNET_TOKEN_MESSENGER_MINTER_V2).toBe(
+      'CAE2G5Z77UP7GYPYGFOWFGW7C7J6I4YP2AFGSADRKQY62SYUFLPNFTXL'
+    );
+    expect(STELLAR_TESTNET_TOKEN_MESSENGER_MINTER_V2).toBe(
+      'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP'
+    );
+    expect(STELLAR_MAINNET_MESSAGE_TRANSMITTER_V2).toBe(
+      'CACMENFFJPJMSDAJQLX4R7K3SFZIW2LJSE3R2UMLGSWHFHS353FVXAZV'
+    );
+    expect(STELLAR_TESTNET_MESSAGE_TRANSMITTER_V2).toBe(
+      'CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY'
+    );
+    for (const id of [
+      STELLAR_MAINNET_TOKEN_MESSENGER_MINTER_V2,
+      STELLAR_TESTNET_TOKEN_MESSENGER_MINTER_V2,
+      STELLAR_MAINNET_MESSAGE_TRANSMITTER_V2,
+      STELLAR_TESTNET_MESSAGE_TRANSMITTER_V2,
+    ]) {
+      expect(StrKey.isValidContract(id)).toBe(true);
+    }
+    expect([TESTNET_FORWARDER, MAINNET_FORWARDER]).not.toContain(STELLAR_TESTNET_MESSAGE_TRANSMITTER_V2);
+    expect([TESTNET_FORWARDER, MAINNET_FORWARDER]).not.toContain(STELLAR_MAINNET_MESSAGE_TRANSMITTER_V2);
   });
 
   it('pins valid 20-byte non-zero EVM MessageTransmitterV2 addresses', () => {

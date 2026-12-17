@@ -3,19 +3,22 @@ import { InvalidConfigError } from '../errors/index.js';
 /**
  * Pinned Circle CCTP v2 contract addresses for Stellar (Domain 27) and EVM destinations.
  *
- * Sources (verified 2026-12-16):
- * - https://developers.circle.com/cctp/stellar-programs
+ * Sources (verified 2026-12-17):
+ * - https://developers.circle.com/cctp/references/stellar-contracts
+ * - circlefin/stellar-cctp@45746f2 examples/.env.example
  * - https://developers.circle.com/cctp/evm-smart-contracts
+ *
+ * The Stellar MessageTransmitter is distinct from the CCTP forwarder contract in `forwarder/`.
  */
 export const STELLAR_TESTNET_TOKEN_MESSENGER_MINTER_V2 =
-  'CAQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSDFYJ';
+  'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP';
 export const STELLAR_MAINNET_TOKEN_MESSENGER_MINTER_V2 =
-  'CARCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEVQO';
+  'CAE2G5Z77UP7GYPYGFOWFGW7C7J6I4YP2AFGSADRKQY62SYUFLPNFTXL';
 
 export const STELLAR_TESTNET_MESSAGE_TRANSMITTER_V2 =
-  'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
+  'CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY';
 export const STELLAR_MAINNET_MESSAGE_TRANSMITTER_V2 =
-  'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T';
+  'CACMENFFJPJMSDAJQLX4R7K3SFZIW2LJSE3R2UMLGSWHFHS353FVXAZV';
 
 /** Stellar USDC SAC (Soroban Asset Contract) IDs. */
 export const STELLAR_TESTNET_USDC_SAC =
@@ -23,7 +26,11 @@ export const STELLAR_TESTNET_USDC_SAC =
 export const STELLAR_MAINNET_USDC_SAC =
   'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75';
 
-/** EVM MessageTransmitterV2 CREATE2 singletons (testnet & mainnet). */
+/**
+ * EVM MessageTransmitterV2 CREATE2 singletons (testnet & mainnet).
+ * Not valid for EDGE (domain 28): its mainnet transmitter is
+ * 0x5b61381Fc9e58E70EfC13a4A97516997019198ee, so the singleton does not apply there.
+ */
 export const EVM_TESTNET_MESSAGE_TRANSMITTER_V2 =
   '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275' as `0x${string}`;
 export const EVM_MAINNET_MESSAGE_TRANSMITTER_V2 =
