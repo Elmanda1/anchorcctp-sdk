@@ -711,5 +711,87 @@ describe('send() orchestration (S5)', () => {
       await expect(runWith(rpc, 'idem-no-ledger')).rejects.toThrow(InvalidConfigError);
       expect(submitted).toEqual([]);
     });
+
+    it('reads a base64 retval and rejects an allowance simulation error', async () => {
+      const submitted: string[] = [];
+      const b64 = nativeToScVal(10_000_000n, { type: 'i128' }).toXDR('base64');
+      const ok = {
+        ...transport(0n, submitted),
+        simulateTransaction: async () => ({ result: { retval: b64 } }),
+      };
+      await runWith(ok, 'idem-b64');
+      expect(submitted).toEqual(['deposit_for_burn']);
+
+      const bad = { ...transport(0n, submitted), simulateTransaction: async () => ({ error: 'boom' }) };
+      await expect(runWith(bad, 'idem-allow-err')).rejects.toThrow(BurnFailedError);
+    });
+
+    it.each([
+      ['simulation error', { sim: { error: 'nope' } }],
+      ['send rejected', { send: { status: 'ERROR' } }],
+      ['approve tx FAILED', { tx: 'FAILED' }],
+    ])('stops before burning when the approve fails (%s)', async (_name, opt: {
+      sim?: unknown;
+      send?: { status: string; hash?: string };
+      tx?: string;
+    }) => {
+      const submitted: string[] = [];
+      const base = transport(0n, submitted);
+      const rpc: SorobanTransport = {
+        ...base,
+        simulateTransaction: async (x: string) =>
+          callOf(x).name === 'approve' && opt.sim ? opt.sim : base.simulateTransaction(x),
+        sendTransaction: async (signed: string) =>
+          opt.send ?? base.sendTransaction(signed),
+        getTransaction: async () => ({ status: opt.tx ?? 'SUCCESS' }),
+      };
+      await expect(runWith(rpc, `idem-approve-fail-${_name}`)).rejects.toThrow(BurnFailedError);
+      expect(submitted).not.toContain('deposit_for_burn');
+    });
+  });
+
+  it('a rejected submit (ERROR) lets the next attempt rebuild, and a throwing RPC on resume blocks it', async () => {
+    const store = new InMemoryOutboundStore();
+    const sendSpy = jest.fn();
+    const params = {
+      amountStroops: 10_000_000n,
+      destinationDomain: 6,
+      mintRecipient: recipient,
+      maxFee: 100n,
+      idempotencyKey: 'idem-rejected',
+      sourceAccount,
+      signer: async (x: string) => x,
+    };
+    const ctx = (rpc: SorobanTransport) => ({
+      network: 'testnet' as const,
+      networkPassphrase: Networks.TESTNET,
+      rpc,
+      attestationClient: makeAttestationClient(),
+      outboundStore: store,
+      confirmMaxAttempts: 1,
+      emitter: createEventEmitter(),
+      logger: createLogger('send-test', () => undefined),
+    });
+    await expect(
+      send(params, ctx({ ...makeTransport(sendSpy), sendTransaction: async () => ({ status: 'ERROR' }) }))
+    ).rejects.toThrow(BurnFailedError);
+    expect((await store.get('idem-rejected'))?.burnTxHash).toBeUndefined();
+
+    // Now a burn that is submitted but whose status RPC is down: resume must not rebuild.
+    await expect(
+      send(params, ctx({ ...makeTransport(sendSpy), getTransaction: async () => ({ status: 'NOT_FOUND' }), }))
+    ).rejects.toThrow(BurnFailedError);
+    await expect(
+      send(
+        params,
+        ctx({
+          ...makeTransport(sendSpy),
+          getTransaction: async () => {
+            throw new Error('rpc down');
+          },
+        })
+      )
+    ).rejects.toThrow(BurnFailedError);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
   });
 });

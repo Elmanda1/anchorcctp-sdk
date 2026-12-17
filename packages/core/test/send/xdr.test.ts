@@ -152,4 +152,10 @@ describe('send/xdr approve builders (O4)', () => {
   it('rejects a non-positive expiration ledger', () => {
     expect(() => buildApproveXdr({ ...common, expirationLedger: 0 })).toThrow(InvalidConfigError);
   });
+
+  it('rejects invalid source account, sequence and passphrase', () => {
+    expect(() => buildAllowanceQueryXdr({ ...common, sourceAccount: 'nope' })).toThrow(InvalidAddressError);
+    expect(() => buildAllowanceQueryXdr({ ...common, sourceSequence: 'x' })).toThrow(InvalidConfigError);
+    expect(() => buildAllowanceQueryXdr({ ...common, networkPassphrase: '' })).toThrow(InvalidConfigError);
+  });
 });
