@@ -1,7 +1,13 @@
-import { Keypair, Networks, TransactionBuilder, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Address, Keypair, Networks, TransactionBuilder, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { planSend } from '../../src/send/plan.js';
-import { buildDepositForBurnXdr } from '../../src/send/xdr.js';
+import { buildAllowanceQueryXdr, buildApproveXdr, buildDepositForBurnXdr } from '../../src/send/xdr.js';
 import { InvalidAddressError, InvalidConfigError } from '../../src/errors/index.js';
+
+const at = (a: xdr.ScVal[], i: number): xdr.ScVal => {
+  const v = a[i];
+  if (!v) throw new Error('missing arg');
+  return v;
+};
 
 describe('send/xdr (S4)', () => {
   const sourceAccount = Keypair.random().publicKey();
@@ -90,5 +96,60 @@ describe('send/xdr (S4)', () => {
         networkPassphrase: '',
       })
     ).toThrow(InvalidConfigError);
+  });
+});
+
+describe('send/xdr approve builders (O4)', () => {
+  const sourceAccount = Keypair.random().publicKey();
+  const plan = planSend({
+    amountStroops: 10_000_009n,
+    destinationDomain: 6,
+    mintRecipient: '0x' + '11'.repeat(20),
+    maxFee: 100n,
+    sourceAccount,
+    network: 'testnet',
+  });
+  const common = { plan, sourceAccount, sourceSequence: '42', networkPassphrase: Networks.TESTNET };
+
+  function call(envelopeXdr: string) {
+    const c = xdr.TransactionEnvelope.fromXDR(envelopeXdr, 'base64')
+      .v1()
+      .tx()
+      .operations()[0]
+      ?.body()
+      .invokeHostFunctionOp()
+      .hostFunction()
+      .invokeContract();
+    return {
+      name: c?.functionName().toString(),
+      contract: Address.fromScAddress(c?.contractAddress() ?? xdr.ScAddress.scAddressTypeAccount(xdr.PublicKey.publicKeyTypeEd25519(Buffer.alloc(32)))).toString(),
+      args: c?.args() ?? [],
+    };
+  }
+
+  it('allowance query targets the USDC token with (from, spender)', () => {
+    const { name, contract, args } = call(buildAllowanceQueryXdr(common));
+    expect(name).toBe('allowance');
+    expect(contract).toBe(plan.burnToken);
+    expect(args.length).toBe(2);
+    expect(scValToNative(at(args, 0))).toBe(sourceAccount);
+    expect(scValToNative(at(args, 1))).toBe(plan.tokenMessengerMinterV2);
+  });
+
+  it('approve grants exactly the local burn amount to the TokenMessengerMinter with a bounded expiry', () => {
+    const { name, contract, args } = call(buildApproveXdr({ ...common, expirationLedger: 6000 }));
+    expect(name).toBe('approve');
+    expect(contract).toBe(plan.burnToken);
+    expect(args.length).toBe(4);
+    expect(scValToNative(at(args, 0))).toBe(sourceAccount);
+    expect(scValToNative(at(args, 1))).toBe(plan.tokenMessengerMinterV2);
+    expect(args[2]?.switch().name).toBe('scvI128');
+    expect(scValToNative(at(args, 2))).toBe(10_000_000n);
+    expect(args[3]?.switch().name).toBe('scvU32');
+    expect(args[3]?.u32()).toBe(6000);
+  });
+
+  it('rejects a non-positive expiration ledger', () => {
+    expect(() => buildApproveXdr({ ...common, expirationLedger: 0 })).toThrow(InvalidConfigError);
   });
 });

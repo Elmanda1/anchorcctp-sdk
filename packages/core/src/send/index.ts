@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { TransactionBuilder } from '@stellar/stellar-sdk';
+import { TransactionBuilder, scValToNative, xdr as stellarXdr } from '@stellar/stellar-sdk';
 import { AttestationClient } from '../attestation/index.js';
 import {
   AnchorCCTPError,
@@ -13,7 +13,7 @@ import type { SignerCallback, SorobanTransport } from '../forwarder/index.js';
 import type { Logger } from '../logger/index.js';
 import { planSend, type SendPlan } from './plan.js';
 import type { OutboundRecord, OutboundStore } from './store.js';
-import { buildDepositForBurnXdr } from './xdr.js';
+import { buildAllowanceQueryXdr, buildApproveXdr, buildDepositForBurnXdr } from './xdr.js';
 
 const STELLAR_DOMAIN_ID = 27;
 
@@ -186,6 +186,87 @@ async function resolvePriorBurn(
   );
 }
 
+const APPROVE_EXPIRY_LEDGERS = 1000;
+
+async function freshSequence(params: SendParams, ctx: SendContext): Promise<string> {
+  const seq = ctx.rpc.getAccountSequence
+    ? await ctx.rpc.getAccountSequence(params.sourceAccount)
+    : undefined;
+  if (!seq) {
+    throw new InvalidConfigError('SorobanTransport.getAccountSequence is required for send()');
+  }
+  return seq;
+}
+
+/** Reads an i128 from a simulation's `result.retval` (ScVal object or base64); null when unreadable. */
+function readI128Retval(sim: unknown): bigint | null {
+  const retval = (sim as { result?: { retval?: unknown } } | undefined)?.result?.retval;
+  if (retval === undefined || retval === null) return null;
+  try {
+    const sc =
+      typeof retval === 'string'
+        ? stellarXdr.ScVal.fromXDR(retval, 'base64')
+        : (retval as stellarXdr.ScVal);
+    const native: unknown = scValToNative(sc);
+    return typeof native === 'bigint' ? native : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Circle's TokenMessengerMinter pulls USDC with transfer_from, so the sender must approve it
+ * first. Submits an approve for exactly the burn amount (bounded expiry) only when the current
+ * allowance is short.
+ */
+async function ensureAllowance(
+  params: SendParams,
+  ctx: SendContext,
+  plan: SendPlan
+): Promise<void> {
+  const key = params.idempotencyKey;
+  const burnAmount = plan.cctpAmount * 10n;
+  const common = {
+    plan,
+    sourceAccount: params.sourceAccount,
+    networkPassphrase: ctx.networkPassphrase,
+  };
+
+  const querySim = await ctx.rpc.simulateTransaction(
+    buildAllowanceQueryXdr({ ...common, sourceSequence: await freshSequence(params, ctx) })
+  );
+  const queryErr = (querySim as { error?: string } | undefined)?.error;
+  if (queryErr) throw new BurnFailedError(key, `allowance query: ${queryErr}`);
+  const allowance = readI128Retval(querySim);
+  if (allowance === null) {
+    throw new BurnFailedError(key, 'allowance query returned an unreadable result');
+  }
+  if (allowance >= burnAmount) return;
+
+  if (!ctx.rpc.getLatestLedger) {
+    throw new InvalidConfigError(
+      'SorobanTransport.getLatestLedger is required for send() when a USDC approve is needed'
+    );
+  }
+  const approveXdr = buildApproveXdr({
+    ...common,
+    sourceSequence: await freshSequence(params, ctx),
+    expirationLedger: (await ctx.rpc.getLatestLedger()) + APPROVE_EXPIRY_LEDGERS,
+  });
+  const sim = await ctx.rpc.simulateTransaction(approveXdr);
+  const simErr = (sim as { error?: string } | undefined)?.error;
+  if (simErr) throw new BurnFailedError(key, `approve simulate: ${simErr}`);
+  const signed = await params.signer(ctx.rpc.assembleTransaction(approveXdr, sim));
+  const sent = await ctx.rpc.sendTransaction(signed);
+  if ((sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') || !sent.hash) {
+    throw new BurnFailedError(key, `approve send status=${sent.status}`);
+  }
+  const outcome = await confirmBurn(ctx, sent.hash);
+  if (outcome !== 'SUCCESS') {
+    throw new BurnFailedError(key, `approve transaction ${sent.hash} ${outcome.toLowerCase()}`);
+  }
+}
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -259,12 +340,10 @@ async function sendLocked(
   }
 
   if (record.status === 'pending') {
-    const seq = ctx.rpc.getAccountSequence
-      ? await ctx.rpc.getAccountSequence(params.sourceAccount)
-      : undefined;
-    if (!seq) {
-      throw new InvalidConfigError('SorobanTransport.getAccountSequence is required for send()');
-    }
+    await ensureAllowance(params, ctx, plan);
+
+    // Fetched after any approve so the burn uses the next sequence.
+    const seq = await freshSequence(params, ctx);
 
     const xdr = buildDepositForBurnXdr({
       plan,

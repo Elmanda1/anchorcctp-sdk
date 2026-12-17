@@ -38,6 +38,8 @@ export interface SorobanTransport {
    * **restored envelope XDR** to re-simulate.
    */
   restoreFootprint?(xdr: string): Promise<string>;
+  /** Latest ledger sequence; send() uses it to bound USDC approve expiry. */
+  getLatestLedger?(): Promise<number>;
 }
 
 /** Confirmation polling knobs — injectable so tests never sleep for real. */

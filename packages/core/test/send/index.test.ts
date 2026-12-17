@@ -1,4 +1,4 @@
-import { Keypair, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Keypair, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { send, type DestinationMinter } from '../../src/send/index.js';
 import { InMemoryOutboundStore } from '../../src/send/store.js';
 import { createEventEmitter } from '../../src/events/index.js';
@@ -11,7 +11,14 @@ import {
   IdempotencyConflictError,
   InvalidConfigError,
 } from '../../src/errors/index.js';
+import { planSend } from '../../src/send/plan.js';
 import type { SorobanTransport } from '../../src/forwarder/index.js';
+
+const at = (a: xdr.ScVal[], i: number): xdr.ScVal => {
+  const v = a[i];
+  if (!v) throw new Error('missing arg');
+  return v;
+};
 
 describe('send() orchestration (S5)', () => {
   const sourceAccount = Keypair.random().publicKey();
@@ -44,10 +51,14 @@ describe('send() orchestration (S5)', () => {
   const hashOf = (xdr: string): string =>
     TransactionBuilder.fromXDR(xdr, Networks.TESTNET).hash().toString('hex');
 
+  const bigAllowance = nativeToScVal(10n ** 30n, { type: 'i128' });
+
   function makeTransport(sendSpy = jest.fn()): SorobanTransport {
     return {
       getAccountSequence: async () => '100',
-      simulateTransaction: async () => ({}),
+      // Allowance reads (and the burn, which ignores it) see a large allowance.
+      simulateTransaction: async () => ({ result: { retval: bigAllowance } }),
+      getLatestLedger: async () => 5000,
       assembleTransaction: (xdr) => xdr,
       sendTransaction: async (signedXdr) => {
         sendSpy(signedXdr);
@@ -339,7 +350,7 @@ describe('send() orchestration (S5)', () => {
           ...baseCtx,
           rpc: {
             ...makeTransport(),
-            simulateTransaction: async () => ({ restorePreamble: {} }),
+            simulateTransaction: async () => ({ restorePreamble: {}, result: { retval: bigAllowance } }),
             restoreFootprint: async (xdr) => xdr,
             sendTransaction: async () => {
               sendCalls++;
@@ -598,5 +609,107 @@ describe('send() orchestration (S5)', () => {
     const again = await run();
     expect(again.status).toBe('attested');
     expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('USDC approve step (O4)', () => {
+    function callOf(envelopeXdr: string) {
+      const c = xdr.TransactionEnvelope.fromXDR(envelopeXdr, 'base64')
+        .v1()
+        .tx()
+        .operations()[0]
+        ?.body()
+        .invokeHostFunctionOp()
+        .hostFunction()
+        .invokeContract();
+      return { name: c?.functionName().toString() ?? '', args: c?.args() ?? [] };
+    }
+
+    function transport(allowance: bigint | 'unreadable', submitted: string[]): SorobanTransport {
+      return {
+        ...makeTransport(),
+        getLatestLedger: async () => 5000,
+        simulateTransaction: async (x: string) =>
+          callOf(x).name === 'allowance'
+            ? allowance === 'unreadable'
+              ? {}
+              : { result: { retval: nativeToScVal(allowance, { type: 'i128' }) } }
+            : {},
+        sendTransaction: async (signed: string) => {
+          submitted.push(callOf(signed).name);
+          return { status: 'PENDING', hash: hashOf(signed) };
+        },
+      };
+    }
+
+    const runWith = (rpc: SorobanTransport, key: string) =>
+      send(
+        {
+          amountStroops: 10_000_009n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          maxFee: 100n,
+          idempotencyKey: key,
+          sourceAccount,
+          signer: async (x) => x,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc,
+          attestationClient: makeAttestationClient(),
+          outboundStore: new InMemoryOutboundStore(),
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+        }
+      );
+
+    it('adds an approve step when allowance is short', async () => {
+      const submitted: string[] = [];
+      const approvals: { amount: bigint; spender: string; expiry: number }[] = [];
+      const rpc = transport(0n, submitted);
+      const inner = rpc.sendTransaction.bind(rpc);
+      rpc.sendTransaction = async (signed) => {
+        const c = callOf(signed);
+        if (c.name === 'approve') {
+          approvals.push({
+            amount: scValToNative(at(c.args, 2)) as bigint,
+            spender: scValToNative(at(c.args, 1)) as string,
+            expiry: c.args[3]?.u32() ?? 0,
+          });
+        }
+        return inner(signed);
+      };
+      const res = await runWith(rpc, 'idem-approve');
+      expect(submitted).toEqual(['approve', 'deposit_for_burn']);
+      expect(approvals).toHaveLength(1);
+      expect(approvals[0]?.amount).toBe(10_000_000n);
+      expect(approvals[0]?.spender).toBe(planSend({
+        amountStroops: 10_000_009n, destinationDomain: 6, mintRecipient: recipient,
+        maxFee: 100n, sourceAccount, network: 'testnet',
+      }).tokenMessengerMinterV2);
+      expect(approvals[0]?.expiry).toBe(6000);
+      expect(res.status).toBe('attested');
+    });
+
+    it('submits no approve when allowance already covers the burn', async () => {
+      const submitted: string[] = [];
+      await runWith(transport(10_000_000n, submitted), 'idem-allowed');
+      expect(submitted).toEqual(['deposit_for_burn']);
+    });
+
+    it('fails closed when the allowance cannot be read', async () => {
+      const submitted: string[] = [];
+      await expect(runWith(transport('unreadable', submitted), 'idem-unreadable')).rejects.toThrow(
+        BurnFailedError
+      );
+      expect(submitted).toEqual([]);
+    });
+
+    it('requires getLatestLedger when an approve is needed', async () => {
+      const submitted: string[] = [];
+      const rpc = { ...transport(0n, submitted), getLatestLedger: undefined };
+      await expect(runWith(rpc, 'idem-no-ledger')).rejects.toThrow(InvalidConfigError);
+      expect(submitted).toEqual([]);
+    });
   });
 });
