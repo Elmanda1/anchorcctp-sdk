@@ -148,8 +148,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Files:** `core/src/send/index.ts`, `core/test/send.test.ts`, `core/src/index.ts` · **Deps:** S3, S4, P8
 
 ### S6: EVM destination minter (Dev B, S)
-- [ ] `createEvmMinter` calls `receiveMessage(message, attestation)` on the pinned transmitter and refuses chainIds outside the allowlist
-- [ ] A nonce-already-used revert resolves as already minted, and other reverts throw `DestinationMintError`
+- [x] `createEvmMinter` calls `receiveMessage(message, attestation)` on the pinned transmitter and refuses chainIds outside the allowlist
+- [x] A nonce-already-used revert resolves as already minted, and other reverts throw `DestinationMintError`
 
 **Files:** `core/src/evm/minter.ts`, `core/test/evm-minter.test.ts` · **Deps:** S1, S2
 
@@ -157,8 +157,8 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `bash tasks/plan_verify.sh S4 S5 S6` all PASS, core coverage ≥90%, and the AGENTS.md §2 checklist is done for `send/`
 
 ### S7: CLI `anchor-cctp send` (Dev B, M)
-- [ ] Success prints the `SendResult` JSON on stdout with bigints as strings, and `--dry-run` never submits
-- [ ] A secret passed as a flag is refused. A missing `ANCHOR_CCTP_SENDER_SECRET`, or `--mint` without its key or RPC, prints `{error, code, remediation}` on stdout plus an `[ERROR]` line on stderr, and exits non-zero (spec §4.6)
+- [x] Success prints the `SendResult` JSON on stdout with bigints as strings, and `--dry-run` never submits
+- [x] A secret passed as a flag is refused. A missing `ANCHOR_CCTP_SENDER_SECRET`, or `--mint` without its key or RPC, prints `{error, code, remediation}` on stdout plus an `[ERROR]` line on stderr, and exits non-zero (spec §4.6)
 
 **Files:** `cli/src/commands/send.ts`, `cli/src/index.ts`, `cli/test/send.test.ts`, `packages/cli/README.md` · **Deps:** S5, S6
 
@@ -166,11 +166,12 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `npm run testnet:send` sends 1 USDC from Stellar testnet to Base Sepolia with `--mint`
 - [ ] `docs/evidence/phase2/d2-outbound-testnet.md` holds the CLI JSON, the Stellar burn hash, the EVM mint hash and both explorer links
 
+**Status:** `scripts/testnet-send.ts` and `npm run testnet:send` exist (`ffb35d4`); the funded run is still owed.
 **Files:** `scripts/testnet-send.ts`, `package.json` · **Deps:** S7, wallets funded
 
 ### S9: Outbound docs (Dev B, M)
-- [ ] The core README has a runnable `send()` example (npm install to a sent transfer in under 15 min)
-- [ ] `docs/SEP-CCTP.md`, `docs/api-reference.md` and `apps/docs` cover outbound
+- [x] The core README has a runnable `send()` example (npm install to a sent transfer in under 15 min)
+- [x] `docs/SEP-CCTP.md`, `docs/api-reference.md` and `apps/docs` cover outbound
 
 **Deps:** S5–S7
 
