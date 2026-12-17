@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { TransactionBuilder, scValToNative, xdr as stellarXdr } from '@stellar/stellar-sdk';
-import { AttestationClient } from '../attestation/index.js';
+import { AttestationClient, resolveAttestationBaseUrl } from '../attestation/index.js';
+import { fetchTransferFee } from '../attestation/fees.js';
+import { resolveMaxFee } from '../evm/burn.js';
+import { encodeHookData, type HookMetadata } from '../hooks/index.js';
 import {
   AnchorCCTPError,
   BurnFailedError,
@@ -27,8 +30,12 @@ export interface SendParams {
   mintRecipient: string;
   destinationCaller?: string;
   mode?: 'standard' | 'fast';
-  maxFee: bigint;
-  hookData?: Buffer;
+  /** Cap on the CCTP fee in 6-dp base units. When omitted it is sized from the Iris quote. */
+  maxFee?: bigint;
+  /** Buffer added to the quoted minimum fee when maxFee is omitted. Defaults to 1 bp. */
+  feeBufferBps?: number;
+  /** AnchorCCTP metadata carried in hookData; omitted means a plain deposit_for_burn. */
+  metadata?: HookMetadata;
   idempotencyKey: string;
   sourceAccount: string;
   signer: SignerCallback;
@@ -58,9 +65,19 @@ export interface SendContext {
   logger: Logger;
   confirmMaxAttempts?: number;
   confirmPollMs?: number;
+  /** Iris base URL for the fee quote; defaults to the sandbox/mainnet URL for `network`. */
+  irisBaseUrl?: string;
+  /** Injectable fetch for the fee quote. */
+  fetchImpl?: typeof fetch;
 }
 
-function fingerprintParams(params: SendParams, network: string): string {
+function encodeMetadata(metadata: HookMetadata | undefined): Buffer {
+  return metadata ? Buffer.from(encodeHookData({ metadata }).slice(2), 'hex') : Buffer.alloc(0);
+}
+
+function fingerprintParams(params: SendParams, network: string, hookData: Buffer): string {
+  // Fingerprint what the caller supplied (maxFee, else feeBufferBps), never the live quote:
+  // the quote moves between retries and must not turn a retry into an idempotency conflict.
   return createHash('sha256')
     .update(
       JSON.stringify({
@@ -70,8 +87,9 @@ function fingerprintParams(params: SendParams, network: string): string {
         mintRecipient: params.mintRecipient,
         destinationCaller: params.destinationCaller ?? '',
         mode: params.mode ?? 'standard',
-        maxFee: params.maxFee.toString(),
-        hookData: params.hookData ? params.hookData.toString('hex') : '',
+        maxFee: params.maxFee === undefined ? '' : params.maxFee.toString(),
+        feeBufferBps: params.maxFee === undefined ? (params.feeBufferBps ?? null) : null,
+        hookData: hookData.toString('hex'),
         sourceAccount: params.sourceAccount,
       })
     )
@@ -375,17 +393,36 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
     throw new InvalidConfigError('idempotencyKey is required for outbound send()');
   }
 
-  const plan = planSend({
+  const hookData = encodeMetadata(params.metadata);
+  const planInput = {
     amountStroops: params.amountStroops,
     destinationDomain: params.destinationDomain,
     mintRecipient: params.mintRecipient,
     destinationCaller: params.destinationCaller,
     mode: params.mode,
-    maxFee: params.maxFee,
-    hookData: params.hookData,
+    hookData,
     sourceAccount: params.sourceAccount,
     network: ctx.network,
-  });
+  };
+  let plan: SendPlan;
+  if (params.maxFee === undefined) {
+    // Validate everything first (throws on a bad amount/domain/recipient) so no quote is
+    // fetched for a send that cannot go out, then size the cap on the canonical 6-dp amount.
+    const draft = planSend({ ...planInput, maxFee: 0n });
+    const quote = await fetchTransferFee(STELLAR_DOMAIN_ID, params.destinationDomain, {
+      mode: 'standard',
+      baseUrl: ctx.irisBaseUrl ?? resolveAttestationBaseUrl(ctx.network),
+      ...(ctx.fetchImpl ? { fetch: ctx.fetchImpl } : {}),
+    });
+    const maxFee = resolveMaxFee(
+      draft.cctpAmount,
+      quote.minimumFeeBps,
+      params.feeBufferBps === undefined ? {} : { bufferBps: params.feeBufferBps }
+    );
+    plan = planSend({ ...planInput, maxFee });
+  } else {
+    plan = planSend({ ...planInput, maxFee: params.maxFee });
+  }
 
   const release = ctx.outboundStore.lock ? await ctx.outboundStore.lock(params.idempotencyKey) : undefined;
   if (release === null) {
@@ -395,7 +432,7 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
     );
   }
   try {
-    return await sendLocked(params, ctx, plan);
+    return await sendLocked(params, ctx, plan, hookData);
   } finally {
     release?.();
   }
@@ -404,9 +441,10 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
 async function sendLocked(
   params: SendParams,
   ctx: SendContext,
-  plan: SendPlan
+  plan: SendPlan,
+  hookData: Buffer
 ): Promise<SendResult> {
-  const fp = fingerprintParams(params, ctx.network);
+  const fp = fingerprintParams(params, ctx.network, hookData);
   let record = await ctx.outboundStore.get(params.idempotencyKey);
 
   if (record && record.paramsFingerprint !== fp) {

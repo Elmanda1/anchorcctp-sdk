@@ -17,9 +17,11 @@ import {
   BurnFailedError,
   DestinationMintError,
   FastTransferUnsupportedError,
+  FeeUnavailableError,
   IdempotencyConflictError,
   InvalidConfigError,
 } from '../../src/errors/index.js';
+import { decodeHookData } from '../../src/hooks/index.js';
 import { planSend } from '../../src/send/plan.js';
 import type { SorobanTransport } from '../../src/forwarder/index.js';
 
@@ -1065,6 +1067,90 @@ describe('send() orchestration (S5)', () => {
       ).rejects.toThrow(BurnFailedError);
       expect(sendSpy).not.toHaveBeenCalled();
       expect((await store.get('idem-feebump'))?.burnTxHash).toBeUndefined();
+    });
+  });
+
+  describe('spec 4.4 params: quoted maxFee and metadata', () => {
+    function burnCall(envelopeXdr: string) {
+      const c = xdr.TransactionEnvelope.fromXDR(envelopeXdr, 'base64')
+        .v1()
+        .tx()
+        .operations()[0]
+        ?.body()
+        .invokeHostFunctionOp()
+        .hostFunction()
+        .invokeContract();
+      return { name: c?.functionName().toString() ?? '', args: c?.args() ?? [] };
+    }
+    const run = async (
+      extra: Record<string, unknown>,
+      key: string,
+      ctxExtra: Record<string, unknown> = {}
+    ) => {
+      const submitted: string[] = [];
+      const rpc: SorobanTransport = {
+        ...makeTransport(),
+        sendTransaction: async (signed: string) => {
+          submitted.push(signed);
+          return { status: 'PENDING', hash: hashOf(signed) };
+        },
+      };
+      await send(
+        {
+          amountStroops: 10_000_000n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          idempotencyKey: key,
+          sourceAccount,
+          signer: async (x: string) => x,
+          ...extra,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc,
+          attestationClient: makeAttestationClient(),
+          outboundStore: new InMemoryOutboundStore(),
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+          ...ctxExtra,
+        }
+      );
+      return submitted.map(burnCall);
+    };
+
+    it('sizes maxFee from the Iris quote when omitted', async () => {
+      const urls: string[] = [];
+      const fetchImpl = (async (url: string) => {
+        urls.push(url);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { finalityThreshold: 1000, minimumFee: 1 },
+            { finalityThreshold: 2000, minimumFee: 1 },
+          ],
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+      const calls = await run({}, 'idem-quote', { fetchImpl });
+      expect(urls).toEqual(['https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/27/6']);
+      // 1 bp quote + 1 bp default buffer on 1_000_000 cctp = 200; the contract takes 7-dp (x10).
+      expect(scValToNative(at(calls[0]?.args ?? [], 6))).toBe(2000n);
+    });
+
+    it('fails closed when the quote is unavailable and maxFee is omitted', async () => {
+      const fetchImpl = (async () => ({ ok: false, status: 503 }) as unknown as Response) as unknown as typeof fetch;
+      await expect(run({}, 'idem-noquote', { fetchImpl })).rejects.toThrow(FeeUnavailableError);
+    });
+
+    it('encodes metadata into hook data', async () => {
+      const metadata = { memo: { type: 'text' as const, value: 'invoice-7' } };
+      const calls = await run({ maxFee: 100n, metadata }, 'idem-meta');
+      expect(calls[0]?.name).toBe('deposit_for_burn_with_hook');
+      const hook = scValToNative(at(calls[0]?.args ?? [], 8)) as Buffer;
+      expect(decodeHookData('0x' + Buffer.from(hook).toString('hex')).metadata).toEqual(metadata);
+      const plain = await run({ maxFee: 100n }, 'idem-nometa');
+      expect(plain[0]?.name).toBe('deposit_for_burn');
     });
   });
 });
