@@ -11,6 +11,8 @@ export interface OutboundRecord {
   maxFee: bigint;
   destinationDomain: number;
   burnTxHash?: string;
+  /** ISO time after which the persisted burn tx can no longer be included in a ledger. */
+  burnValidUntil?: string;
   message?: string;
   attestation?: string;
   mintTxHash?: string;

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { TransactionBuilder } from '@stellar/stellar-sdk';
 import { AttestationClient } from '../attestation/index.js';
 import {
   AnchorCCTPError,
@@ -57,6 +58,8 @@ export interface SendContext {
   logger: Logger;
   confirmMaxAttempts?: number;
   confirmPollMs?: number;
+  /** Clock in ms since epoch; injectable for tests. Defaults to Date.now. */
+  now?: () => number;
 }
 
 function fingerprintParams(params: SendParams, network: string): string {
@@ -90,6 +93,97 @@ function toResult(record: OutboundRecord): SendResult {
     ...(record.mintTxHash === undefined ? {} : { mintTxHash: record.mintTxHash }),
     destinationDomain: record.destinationDomain,
   };
+}
+
+const BURN_VALIDITY_MARGIN_MS = 30_000;
+const DEFAULT_CONFIRM_POLL_MS = 2000;
+
+function inspectSigned(
+  signedXdr: string,
+  passphrase: string
+): { hash: string; maxTimeSec: number } {
+  const tx = TransactionBuilder.fromXDR(signedXdr, passphrase);
+  const inner = 'innerTransaction' in tx ? tx.innerTransaction : tx;
+  const maxTime = Number(inner.timeBounds?.maxTime ?? 0);
+  if (!Number.isFinite(maxTime) || maxTime <= 0) {
+    throw new InvalidConfigError('burn transaction must carry a bounded timebounds.maxTime');
+  }
+  return { hash: tx.hash().toString('hex'), maxTimeSec: maxTime };
+}
+
+function withoutBurn(record: OutboundRecord): OutboundRecord {
+  const copy: OutboundRecord = { ...record, updatedAt: new Date().toISOString() };
+  delete copy.burnTxHash;
+  delete copy.burnValidUntil;
+  return copy;
+}
+
+async function clearBurn(ctx: SendContext, record: OutboundRecord): Promise<OutboundRecord> {
+  const cleared = withoutBurn(record);
+  await ctx.outboundStore.put(cleared);
+  return cleared;
+}
+
+/** Polls getTransaction; a thrown RPC error propagates and leaves the persisted hash in place. */
+async function confirmBurn(
+  ctx: SendContext,
+  hash: string
+): Promise<'SUCCESS' | 'FAILED' | 'UNCONFIRMED'> {
+  const maxAttempts = ctx.confirmMaxAttempts ?? 20;
+  const pollMs = ctx.confirmPollMs ?? DEFAULT_CONFIRM_POLL_MS;
+  for (let i = 0; i < maxAttempts; i++) {
+    const txStatus = (await ctx.rpc.getTransaction(hash)).status;
+    if (txStatus === 'SUCCESS') return 'SUCCESS';
+    if (txStatus === 'FAILED') return 'FAILED';
+    if (i < maxAttempts - 1 && pollMs > 0) await sleep(pollMs);
+  }
+  return 'UNCONFIRMED';
+}
+
+/**
+ * A pending record that already has a burn hash was submitted earlier. Never build a new
+ * burn until that one has either landed (continue), failed, or expired (rebuild).
+ */
+async function resolvePriorBurn(
+  record: OutboundRecord,
+  ctx: SendContext,
+  key: string
+): Promise<OutboundRecord> {
+  const hash = record.burnTxHash ?? '';
+  let status = 'UNKNOWN';
+  try {
+    status = (await ctx.rpc.getTransaction(hash)).status;
+  } catch {
+    status = 'UNKNOWN';
+  }
+  if (status === 'SUCCESS') {
+    const burned: OutboundRecord = {
+      ...record,
+      status: 'burned',
+      updatedAt: new Date().toISOString(),
+    };
+    await ctx.outboundStore.put(burned);
+    ctx.emitter.emit('onSendBurned', {
+      idempotencyKey: burned.idempotencyKey,
+      burnTxHash: hash,
+      destinationDomain: burned.destinationDomain,
+      cctpAmount: burned.cctpAmount,
+      dustStroops: burned.dustStroops,
+    });
+    return burned;
+  }
+  if (status === 'FAILED') {
+    return clearBurn(ctx, record);
+  }
+  const validUntilMs = record.burnValidUntil ? Date.parse(record.burnValidUntil) : Number.NaN;
+  const nowMs = (ctx.now ?? Date.now)();
+  if (Number.isFinite(validUntilMs) && nowMs > validUntilMs + BURN_VALIDITY_MARGIN_MS) {
+    return clearBurn(ctx, record);
+  }
+  throw new BurnFailedError(
+    key,
+    `earlier burn ${hash} is not confirmed and may still land (valid until ${record.burnValidUntil ?? 'unknown'}); retry after that time with the same idempotencyKey`
+  );
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -141,6 +235,10 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
     return toResult(record);
   }
 
+  if (record.status === 'pending' && record.burnTxHash) {
+    record = await resolvePriorBurn(record, ctx, params.idempotencyKey);
+  }
+
   if (record.status === 'pending') {
     const seq = ctx.rpc.getAccountSequence
       ? await ctx.rpc.getAccountSequence(params.sourceAccount)
@@ -176,43 +274,52 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
     const assembled = ctx.rpc.assembleTransaction(effectiveXdr, sim);
     const signed = await params.signer(assembled);
 
+    // Persist the tx hash and validity window BEFORE submitting, so a crash after
+    // sendTransaction can never lead to a second burn.
+    const { hash: burnHash, maxTimeSec } = inspectSigned(signed, ctx.networkPassphrase);
+    record = {
+      ...record,
+      burnTxHash: burnHash,
+      burnValidUntil: new Date(maxTimeSec * 1000).toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    await ctx.outboundStore.put(record);
+
     let sent = await ctx.rpc.sendTransaction(signed);
     if (sent.status === 'TRY_AGAIN_LATER') {
       await sleep(1000);
       sent = await ctx.rpc.sendTransaction(signed);
     }
-    if ((sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') || !sent.hash) {
+    if (sent.status === 'ERROR') {
+      // Definitively rejected: it can never land, so the next attempt may rebuild.
+      await clearBurn(ctx, record);
+      throw new BurnFailedError(params.idempotencyKey, `send status=${sent.status}`);
+    }
+    if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') {
       throw new BurnFailedError(params.idempotencyKey, `send status=${sent.status}`);
     }
 
-    const maxAttempts = ctx.confirmMaxAttempts ?? 20;
-    const pollMs = ctx.confirmPollMs ?? 0;
-    let confirmed = false;
-    for (let i = 0; i < maxAttempts; i++) {
-      const txStatus = (await ctx.rpc.getTransaction(sent.hash)).status;
-      if (txStatus === 'SUCCESS') {
-        confirmed = true;
-        break;
-      }
-      if (txStatus === 'FAILED') {
-        throw new BurnFailedError(params.idempotencyKey, 'burn transaction FAILED on Stellar');
-      }
-      if (i < maxAttempts - 1 && pollMs > 0) await sleep(pollMs);
+    const outcome = await confirmBurn(ctx, burnHash);
+    if (outcome === 'FAILED') {
+      await clearBurn(ctx, record);
+      throw new BurnFailedError(params.idempotencyKey, 'burn transaction FAILED on Stellar');
     }
-    if (!confirmed) {
-      throw new BurnFailedError(params.idempotencyKey, `burn transaction ${sent.hash} unconfirmed`);
+    if (outcome === 'UNCONFIRMED') {
+      throw new BurnFailedError(
+        params.idempotencyKey,
+        `burn transaction ${burnHash} unconfirmed; it may still land. Retry send() with the same idempotencyKey (it will not re-burn)`
+      );
     }
 
     record = {
       ...record,
       status: 'burned',
-      burnTxHash: sent.hash,
       updatedAt: new Date().toISOString(),
     };
     await ctx.outboundStore.put(record);
     ctx.emitter.emit('onSendBurned', {
       idempotencyKey: record.idempotencyKey,
-      burnTxHash: sent.hash,
+      burnTxHash: burnHash,
       destinationDomain: record.destinationDomain,
       cctpAmount: record.cctpAmount,
       dustStroops: record.dustStroops,

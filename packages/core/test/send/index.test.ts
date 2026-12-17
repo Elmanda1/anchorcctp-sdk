@@ -1,4 +1,4 @@
-import { Keypair, Networks } from '@stellar/stellar-sdk';
+import { Keypair, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { send, type DestinationMinter } from '../../src/send/index.js';
 import { InMemoryOutboundStore } from '../../src/send/store.js';
 import { createEventEmitter } from '../../src/events/index.js';
@@ -40,6 +40,10 @@ describe('send() orchestration (S5)', () => {
     });
   }
 
+  // The real RPC returns the tx hash derived from the envelope; the fake does the same.
+  const hashOf = (xdr: string): string =>
+    TransactionBuilder.fromXDR(xdr, Networks.TESTNET).hash().toString('hex');
+
   function makeTransport(sendSpy = jest.fn()): SorobanTransport {
     return {
       getAccountSequence: async () => '100',
@@ -47,7 +51,7 @@ describe('send() orchestration (S5)', () => {
       assembleTransaction: (xdr) => xdr,
       sendTransaction: async (signedXdr) => {
         sendSpy(signedXdr);
-        return { status: 'PENDING', hash: 'stellar-burn-hash-1' };
+        return { status: 'PENDING', hash: hashOf(signedXdr) };
       },
       getTransaction: async () => ({ status: 'SUCCESS' }),
     };
@@ -87,7 +91,7 @@ describe('send() orchestration (S5)', () => {
     );
 
     expect(res.status).toBe('minted');
-    expect(res.burnTxHash).toBe('stellar-burn-hash-1');
+    expect(res.burnTxHash).toMatch(/^[0-9a-f]{64}$/);
     expect(res.mintTxHash).toBe('0xevm_mint_hash');
     expect(res.cctpAmount).toBe(1_000_000n);
     expect(res.dustStroops).toBe(9n);
@@ -143,7 +147,7 @@ describe('send() orchestration (S5)', () => {
     );
     expect(sendSpy).toHaveBeenCalledTimes(1);
     expect(resumed.status).toBe('attested');
-    expect(resumed.burnTxHash).toBe('stellar-burn-hash-1');
+    expect(resumed.burnTxHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('send refuses fast mode from Stellar', async () => {
@@ -392,5 +396,121 @@ describe('send() orchestration (S5)', () => {
         }
       )
     ).rejects.toThrow(BurnFailedError);
+  });
+
+  it('does not re-burn after a crash between submit and store write', async () => {
+    const store = new InMemoryOutboundStore();
+    const sendSpy = jest.fn();
+    let crash = true;
+    const base = makeTransport(sendSpy);
+    const rpc: SorobanTransport = {
+      ...base,
+      getTransaction: async () => {
+        if (crash) {
+          crash = false;
+          throw new Error('process died after sendTransaction');
+        }
+        return { status: 'SUCCESS' };
+      },
+    };
+    const run = () =>
+      send(
+        {
+          amountStroops: 10_000_000n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          maxFee: 100n,
+          idempotencyKey: 'idem-crash',
+          sourceAccount,
+          signer: async (xdr) => xdr,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc,
+          attestationClient: makeAttestationClient(),
+          outboundStore: store,
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+        }
+      );
+
+    await expect(run()).rejects.toThrow('process died');
+    const res = await run();
+    expect(res.status).toBe('attested');
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rebuilds only after a pending burn can no longer land', async () => {
+    const store = new InMemoryOutboundStore();
+    const sendSpy = jest.fn();
+    let nowMs = Date.now();
+    const rpc: SorobanTransport = {
+      ...makeTransport(sendSpy),
+      getTransaction: async () => ({ status: 'NOT_FOUND' }),
+    };
+    const run = (r: SorobanTransport) =>
+      send(
+        {
+          amountStroops: 10_000_000n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          maxFee: 100n,
+          idempotencyKey: 'idem-expiry',
+          sourceAccount,
+          signer: async (xdr) => xdr,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc: r,
+          attestationClient: makeAttestationClient(),
+          outboundStore: store,
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+          confirmMaxAttempts: 1,
+          now: () => nowMs,
+        }
+      );
+    await expect(run(rpc)).rejects.toThrow(BurnFailedError);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    nowMs += 10 * 60 * 1000;
+    let polls = 0;
+    const res = await run({
+      ...makeTransport(sendSpy),
+      // First poll is the resume check on the expired burn; later polls confirm the rebuilt one.
+      getTransaction: async () => ({ status: polls++ === 0 ? 'NOT_FOUND' : 'SUCCESS' }),
+    });
+    expect(res.status).toBe('attested');
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('rebuilds when the earlier burn FAILED on chain', async () => {
+    const store = new InMemoryOutboundStore();
+    const sendSpy = jest.fn();
+    const ctx = (rpc: SorobanTransport) => ({
+      network: 'testnet' as const,
+      networkPassphrase: Networks.TESTNET,
+      rpc,
+      attestationClient: makeAttestationClient(),
+      outboundStore: store,
+      emitter: createEventEmitter(),
+      logger: createLogger('send-test', () => undefined),
+    });
+    const params = {
+      amountStroops: 10_000_000n,
+      destinationDomain: 6,
+      mintRecipient: recipient,
+      maxFee: 100n,
+      idempotencyKey: 'idem-failed-rebuild',
+      sourceAccount,
+      signer: async (xdr: string) => xdr,
+    };
+    await expect(
+      send(params, ctx({ ...makeTransport(sendSpy), getTransaction: async () => ({ status: 'FAILED' }) }))
+    ).rejects.toThrow(BurnFailedError);
+    const res = await send(params, ctx(makeTransport(sendSpy)));
+    expect(res.status).toBe('attested');
+    expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 });
