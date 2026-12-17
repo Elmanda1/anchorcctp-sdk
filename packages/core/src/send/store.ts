@@ -1,0 +1,67 @@
+import { IdempotencyConflictError, InvalidConfigError } from '../errors/index.js';
+
+export type OutboundStatus = 'pending' | 'burned' | 'attested' | 'minted';
+
+export interface OutboundRecord {
+  idempotencyKey: string;
+  paramsFingerprint: string;
+  status: OutboundStatus;
+  cctpAmount: bigint;
+  dustStroops: bigint;
+  maxFee: bigint;
+  destinationDomain: number;
+  burnTxHash?: string;
+  message?: string;
+  attestation?: string;
+  mintTxHash?: string;
+  updatedAt: string;
+}
+
+export interface OutboundStore {
+  get(idempotencyKey: string): Promise<OutboundRecord | null> | OutboundRecord | null;
+  put(record: OutboundRecord): Promise<void> | void;
+}
+
+const STATUS_RANK: Record<OutboundStatus, number> = {
+  pending: 0,
+  burned: 1,
+  attested: 2,
+  minted: 3,
+};
+
+/**
+ * Validates idempotency key fingerprint and monotonic status progression.
+ * Shared by both InMemoryOutboundStore and FileOutboundStore.
+ */
+export function assertValidOutboundUpdate(
+  existing: OutboundRecord | undefined,
+  next: OutboundRecord
+): void {
+  if (!existing) return;
+  if (existing.paramsFingerprint !== next.paramsFingerprint) {
+    throw new IdempotencyConflictError(next.idempotencyKey);
+  }
+  if (STATUS_RANK[next.status] < STATUS_RANK[existing.status]) {
+    throw new InvalidConfigError(
+      `Invalid outbound status transition from "${existing.status}" to "${next.status}"`
+    );
+  }
+}
+
+/**
+ * In-memory outbound store (test-only, data lost on restart). Use FileOutboundStore in production.
+ */
+export class InMemoryOutboundStore implements OutboundStore {
+  private readonly records = new Map<string, OutboundRecord>();
+
+  async get(idempotencyKey: string): Promise<OutboundRecord | null> {
+    return Promise.resolve(this.records.get(idempotencyKey) ?? null);
+  }
+
+  async put(record: OutboundRecord): Promise<void> {
+    const existing = this.records.get(record.idempotencyKey);
+    assertValidOutboundUpdate(existing, record);
+    this.records.set(record.idempotencyKey, { ...record });
+    return Promise.resolve();
+  }
+}

@@ -33,6 +33,21 @@ export interface DegradedPayload {
   reason: string;
 }
 
+export interface SendBurnedPayload {
+  idempotencyKey: string;
+  burnTxHash: string;
+  destinationDomain: number;
+  cctpAmount: bigint;
+  dustStroops: bigint;
+}
+
+export interface SendAttestedPayload {
+  idempotencyKey: string;
+  burnTxHash: string;
+  destinationDomain: number;
+  message: string;
+}
+
 export interface AnchorCCTPEvents {
   onReceiving: ReceivingPayload;
   onSettled: SettledPayload;
@@ -40,6 +55,8 @@ export interface AnchorCCTPEvents {
   onError: ErrorPayload;
   /** The spec's `transfer.degraded` event: Iris reported a delay (e.g. `insufficient_fee`) so Fast finality was lost. Fires at most once per receive(). */
   onDegraded: DegradedPayload;
+  'send.burned': SendBurnedPayload;
+  'send.attested': SendAttestedPayload;
 }
 
 export type EventKey = keyof AnchorCCTPEvents;

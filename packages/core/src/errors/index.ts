@@ -257,3 +257,68 @@ export class HookDataError extends AnchorCCTPError {
     super(`Invalid hookData: ${reason}.`);
   }
 }
+
+/**
+ * Thrown when Fast Transfer mode is requested on a source domain that does not support it (e.g. Stellar domain 27).
+ */
+export class FastTransferUnsupportedError extends AnchorCCTPError {
+  readonly code = 'FAST_TRANSFER_UNSUPPORTED';
+  readonly remediation = 'Use mode: "standard" when sending from a source domain where fastSource is false.';
+
+  constructor(public readonly sourceDomain: number) {
+    super(`Fast Transfer mode is not supported for source domain ${String(sourceDomain)}.`);
+  }
+}
+
+/**
+ * Thrown when an outbound destination domain is unsupported or targets Stellar (domain 27).
+ */
+export class DestinationNotSupportedError extends AnchorCCTPError {
+  readonly code = 'DESTINATION_NOT_SUPPORTED';
+  readonly remediation = 'Provide a supported non-Stellar destinationDomain (e.g. 6 for Base, 0 for Ethereum).';
+
+  constructor(public readonly destinationDomain: number, reason?: string) {
+    super(`Destination domain ${String(destinationDomain)} is not supported${reason ? `: ${reason}` : ''}.`);
+  }
+}
+
+/**
+ * Thrown when Soroban deposit_for_burn simulation or submission fails.
+ */
+export class BurnFailedError extends AnchorCCTPError {
+  readonly code = 'BURN_FAILED';
+  readonly remediation = 'Check sourceAccount balance, USDC trustline/allowance, and Soroban RPC simulation error.';
+
+  constructor(
+    public readonly idempotencyKey: string,
+    public readonly reason?: string,
+    public readonly sorobanErrorName?: string,
+    public readonly contractCode?: number
+  ) {
+    super(`Outbound burn failed for key ${idempotencyKey}${reason ? `: ${reason}` : ''}.`);
+  }
+}
+
+/**
+ * Thrown when an idempotencyKey is reused with different send parameters.
+ */
+export class IdempotencyConflictError extends AnchorCCTPError {
+  readonly code = 'IDEMPOTENCY_CONFLICT';
+  readonly remediation = 'Use a fresh idempotencyKey for new transfer parameters, or pass the exact original parameters to resume.';
+
+  constructor(public readonly idempotencyKey: string) {
+    super(`Idempotency key "${idempotencyKey}" was already used with different parameters.`);
+  }
+}
+
+/**
+ * Thrown when destination-chain minting (e.g. EVM receiveMessage) fails.
+ */
+export class DestinationMintError extends AnchorCCTPError {
+  readonly code = 'DESTINATION_MINT_FAILED';
+  readonly remediation = 'Verify destination RPC connectivity, gas balance, and MessageTransmitterV2 contract state.';
+
+  constructor(public readonly destinationDomain: number, public readonly reason?: string) {
+    super(`Destination mint failed on domain ${String(destinationDomain)}${reason ? `: ${reason}` : ''}.`);
+  }
+}
