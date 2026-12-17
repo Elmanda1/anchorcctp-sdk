@@ -8,8 +8,8 @@ Title: CCTP Inbound Deposits for Stellar Anchors
 Author: Juen (@Dyjuen)
 Status: Draft
 Created: 2026-10-01
-Updated: 2026-10-01
-Version: 0.0.1
+Updated: 2026-12-17
+Version: 0.0.2
 Discussion: https://github.com/orgs/stellar/discussions/2032
 ```
 
@@ -175,6 +175,29 @@ Source registry (authoritative in `@anchor-cctp/core-sdk` `CCTP_DOMAINS`,
 - Never silent, never unbounded. Refusal MUST surface an actionable error, not a
   hung transfer.
 
+### 3.8 Outbound transfers (Stellar to other domains)
+
+This section is informative. It describes how the reference implementation sends USDC from
+Stellar (domain 27); anchors that only receive can ignore it.
+
+- **Burn.** The sender calls `deposit_for_burn` on Circle's TokenMessengerMinterV2, or
+  `deposit_for_burn_with_hook` when `hookData` is non-empty. Attestation comes from Iris v2 and
+  the destination chain mints with `receiveMessage` on its MessageTransmitterV2.
+- **Approve first.** The TokenMessengerMinter pulls USDC with `transfer_from`, so the sender
+  approves the USDC SAC for exactly the burn amount, with a bounded expiry, before burning.
+  The reference implementation does this automatically when the allowance is short.
+- **Units.** On-chain amounts are stroops (7 decimals). The CCTP amount and `maxFee` are 6
+  decimals; the contract call carries them multiplied by 10 in the XDR. An amount that is not a
+  multiple of 10 stroops leaves the remainder (dust) with the sender; it is never burned.
+  `maxFee` must be at least 0 and below the 6-decimal amount.
+- **Idempotency.** Each transfer is keyed by a caller-supplied `idempotencyKey`. The burn
+  transaction hash is persisted before submission, a retry with the same key and parameters
+  resumes without burning again, and the same key with different parameters is rejected.
+- **Finality.** Stellar is a Standard-only source: Fast transfer requests fail with
+  `FAST_TRANSFER_UNSUPPORTED`.
+- **Destination.** `destinationDomain` must be allow-listed and not 27; `mintRecipient` is a
+  32-byte value (a 20-byte EVM address is left-padded) and not all zero.
+
 ### AnchorCCTP hookData metadata envelope (ACTP)
 
 Circle's `CctpForwarder` reads the start of the CCTP `hookData` and ignores any bytes after it.
@@ -241,7 +264,8 @@ mint recipient comes from the attested frame and the forwarder.
   replay/allow-list/shape gating to fail fast, never to approve funds.
 - **Alternatives rejected:** per-anchor bespoke plumbing (status quo, N× cost);
   SEP-6-only routing (forces interactive flows onto a headless transfer);
-  outbound scope (doubles threat surface; deferred to a later SEP).
+  making outbound part of the normative scope (doubles threat surface); §3.8 stays
+  informative.
 
 ## Security Concerns
 
@@ -259,3 +283,4 @@ mint recipient comes from the attested frame and the forwarder.
 ## Changelog
 
 - `v0.0.1`: Initial draft.
+- `v0.0.2` (2026-12-17): Add informative §3.8 on outbound transfers from Stellar.

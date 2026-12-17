@@ -17,6 +17,7 @@ Comprehensive reference documentation for `@anchor-cctp/core` and `@anchor-cctp/
 10. [Error Classes & Codes](#10-error-classes--codes)
 11. [CLI Commands](#11-cli-commands)
 12. [Source Hashes, Hooks and Fast Transfers](#12-source-hashes-hooks-and-fast-transfers)
+13. [Outbound `send()`](#13-outbound-send)
 
 ---
 
@@ -215,6 +216,7 @@ All errors inherit from `AnchorCCTPError` and include structured `code` and `rem
 | `anchor-cctp init` | Generates standard `stellar.toml` CCTP block. | JSON config summary to `stdout` |
 | `anchor-cctp verify <txHash>` | Queries and verifies Circle Iris attestation status. | JSON attestation status to `stdout` |
 | `anchor-cctp listen <address>` | Streams inbound CCTP transfers for a Stellar address. | NDJSON event stream to `stdout` |
+| `anchor-cctp send` | Burns USDC on Stellar, waits for attestation, optionally mints on EVM (`--mint`). Secrets come from `ANCHOR_CCTP_SENDER_SECRET` and `ANCHOR_CCTP_EVM_MINTER_KEY`, never flags. `--dry-run` prints the plan. | `SendResult` JSON to `stdout` |
 
 ---
 
@@ -308,3 +310,94 @@ import { assertWithinFastAllowance } from '@anchor-cctp/core-sdk';
 
 assertWithinFastAllowance(5_000_000n, 10_000_000n); // passes
 ```
+
+---
+
+## 13. Outbound `send()`
+
+Stellar (domain 27) to another CCTP domain, Standard transfers only.
+
+### `send(params, ctx)`
+
+```ts
+send(params: SendParams, ctx: SendContext): Promise<SendResult>
+```
+
+Plans the burn, approves the USDC SAC for the TokenMessengerMinterV2 if the allowance is short, burns, polls Iris v2, and mints through `params.destinationMinter` when given. Resumes from the persisted state for the same `idempotencyKey`; a minted record returns without any network call.
+
+### `SendParams`
+
+| Field | Type | Notes |
+|---|---|---|
+| `amountStroops` | `bigint` | 7-decimal units. Must be > 0 and at least `10n`. |
+| `destinationDomain` | `number` | Allow-listed, not 27. |
+| `mintRecipient` | `string` | 20- or 32-byte hex (`0x` optional); not all zero. |
+| `destinationCaller` | `string?` | Same format; defaults to 32 zero bytes (anyone may relay). |
+| `mode` | `'standard' \| 'fast'?` | `'fast'` throws `FastTransferUnsupportedError`. |
+| `maxFee` | `bigint` | Required. 6-decimal canonical units, `0n <= maxFee < cctpAmount`. Use `resolveMaxFee` with `fetchTransferFee`. |
+| `hookData` | `Buffer?` | Build with `encodeHookData`, convert with `Buffer.from(hex.slice(2), 'hex')`. |
+| `idempotencyKey` | `string` | Required, non-empty. |
+| `sourceAccount` | `string` | `G...` account that burns. |
+| `signer` | `SignerCallback` | Signs the approve and burn XDR; receives the assembled XDR. |
+| `destinationMinter` | `DestinationMinter?` | e.g. `createEvmMinter(...)`. Omit to stop at `attested`. |
+
+### `SendResult`
+
+`idempotencyKey`, `status` (`'burned' | 'attested' | 'minted'`), `burnTxHash`, `cctpAmount` (6-dp), `dustStroops`, `maxFee`, `destinationDomain`, and when available `message`, `attestation`, `mintTxHash`. A record still `pending` with a burn hash reports `burned`.
+
+### `SendContext`
+
+| Field | Notes |
+|---|---|
+| `network` | `'testnet' \| 'mainnet'`. |
+| `networkPassphrase` | Matching Stellar passphrase. |
+| `rpc` | `SorobanTransport`; `getAccountSequence` is required, `getLatestLedger` is required when an approve is needed, `restoreFootprint` is used when simulation asks for a restore. |
+| `attestationClient` | `AttestationClient`; use the sandbox base on testnet. |
+| `outboundStore` | `OutboundStore`. |
+| `emitter`, `logger` | Emits `onSendBurned` and `onSendAttested`. |
+| `confirmMaxAttempts`, `confirmPollMs` | Confirmation polling; defaults 20 and 2000 ms. |
+| `now` | Clock override for tests. |
+
+### `planSend(input)`
+
+Pure planner. Validates the domain, mode, amount, `maxFee` and addresses, splits the amount with `convert7to6`, and returns a `SendPlan` (`cctpAmount`, `dustStroops`, `mintRecipient` and `destinationCaller` as 32-byte buffers, `minFinalityThreshold` 2000, `hookData`, `tokenMessengerMinterV2`, `burnToken`). It never touches the network. `anchor-cctp send --dry-run` prints it.
+
+### `resolveOutboundContracts(network)`
+
+Returns `{ tokenMessengerMinterV2, messageTransmitterV2, usdcSac, evmMessageTransmitterV2 }`. Fails closed with `InvalidConfigError` on any other network value.
+
+| | Testnet | Mainnet |
+|---|---|---|
+| TokenMessengerMinterV2 | `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP` | `CAE2G5Z77UP7GYPYGFOWFGW7C7J6I4YP2AFGSADRKQY62SYUFLPNFTXL` |
+| MessageTransmitterV2 | `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY` | `CACMENFFJPJMSDAJQLX4R7K3SFZIW2LJSE3R2UMLGSWHFHS353FVXAZV` |
+| USDC SAC | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | `CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75` |
+| EVM MessageTransmitterV2 | `0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275` | `0x81D40F21F12A8F0E3252Bccb954D722d4c464B64` |
+
+The EVM singleton does not apply to EDGE (domain 28).
+
+### `OutboundStore` and `FileOutboundStore`
+
+`OutboundStore` has `get(key)`, `put(record)` and an optional `lock(key)` that returns a release function or `null` when the key is held. Record states only move forward: `pending` to `burned` to `attested` to `minted`. A `pending` record may carry `burnTxHash` and `burnValidUntil`; the hash is persisted before submission so a crash never causes a second burn. A different parameter fingerprint for the same key throws `IdempotencyConflictError`.
+
+`FileOutboundStore(path)` writes atomically (tmp file and rename) with mode `0600` and fails closed with `ReplayStoreError`. `put` holds `<path>.lock`, and `lock(key)` holds `<path>.<sha256(key)[:16]>.lock`. Stale lockfiles are not reclaimed: delete one by hand after confirming no `send()` runs. `InMemoryOutboundStore` is for tests only.
+
+### `createEvmMinter(opts)`
+
+```ts
+createEvmMinter({ walletClient, publicClient, chainId }): DestinationMinter
+```
+
+Calls `receiveMessage` on the pinned EVM MessageTransmitterV2 for an allow-listed testnet or mainnet `chainId` (otherwise `InvalidConfigError`). `mint(message, attestation)` returns `{ txHash }`, or `{ txHash: '', alreadyMinted: true }` when the nonce was already used and nothing was sent. Failures throw `DestinationMintError` carrying the message's destination domain; `-1` means unknown (undecodable message or invalid input).
+
+### Outbound error codes
+
+| Error Class | Code |
+|---|---|
+| `FastTransferUnsupportedError` | `FAST_TRANSFER_UNSUPPORTED` |
+| `DestinationNotSupportedError` | `DESTINATION_NOT_SUPPORTED` |
+| `BurnFailedError` | `BURN_FAILED` |
+| `IdempotencyConflictError` | `IDEMPOTENCY_CONFLICT` |
+| `DestinationMintError` | `DESTINATION_MINT_FAILED` |
+| `InvalidAmountError`, `InvalidAddressError`, `InvalidDomainError`, `InvalidConfigError` | `INVALID_AMOUNT`, `INVALID_ADDRESS`, `INVALID_DOMAIN`, `INVALID_CONFIG` |
+| `AttestationTimeoutError` | `ATTESTATION_TIMEOUT` |
+| `ReplayStoreError` | `REPLAY_STORE_UNAVAILABLE` |
