@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { Keypair, Networks, StrKey, TransactionBuilder, rpc } from '@stellar/stellar-sdk';
+import { Address, FeeBumpTransaction, Keypair, Networks, StrKey, TransactionBuilder, rpc } from '@stellar/stellar-sdk';
 import { createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
@@ -16,11 +16,13 @@ import {
   fetchTransferFee,
   parseStellarUnits,
   planSend,
+  resolveOutboundContracts,
   resolveMaxFee,
   send,
   type DestinationMinter,
   type EvmMinterOptions,
   type HookMetadata,
+  type OutboundContracts,
   type SendParams,
   type SendResult,
   type SorobanTransport,
@@ -33,6 +35,9 @@ const EVM_KEY_ENV = 'ANCHOR_CCTP_EVM_MINTER_KEY';
 const STELLAR_DOMAIN = 27;
 const DEFAULT_SOROBAN_TESTNET = 'https://soroban-testnet.stellar.org';
 const DEFAULT_IRIS_TESTNET = 'https://iris-api-sandbox.circle.com';
+const DEFAULT_MAX_XLM_FEE = '10';
+const ALLOWED_FUNCTIONS = ['deposit_for_burn', 'deposit_for_burn_with_hook', 'approve'];
+const UNEXPECTED_TX_REMEDIATION = 'Check --soroban-rpc-url points at a trusted Soroban RPC.';
 const DEFAULT_STORE = '.anchor-cctp/outbound.json';
 
 const SEND_SPEC: ArgSpec = {
@@ -54,6 +59,7 @@ const SEND_SPEC: ArgSpec = {
     '--soroban-rpc-url': 'value',
     '--base-url': 'value',
     '--store': 'value',
+    '--max-xlm-fee': 'value',
     '--dry-run': 'boolean',
   },
 };
@@ -84,10 +90,55 @@ export const defaultDeps: SendCommandDeps = {
   },
 };
 
+/** Raised by the signer guard when the assembled transaction is not the planned burn or approve. */
+export class UnexpectedTransactionError extends Error {
+  readonly code = 'UNEXPECTED_TRANSACTION';
+  readonly remediation = UNEXPECTED_TX_REMEDIATION;
+  constructor(reason: string) {
+    super(`Refusing to sign an unexpected transaction: ${reason}.`);
+    this.name = 'UnexpectedTransactionError';
+  }
+}
+
+export interface ExpectedSendTx {
+  passphrase: string;
+  source: string;
+  contracts: OutboundContracts;
+  maxFeeStroops: bigint;
+}
+
+/** Throws UnexpectedTransactionError unless the XDR is a plain tx invoking only the pinned burn/approve calls within the fee cap. */
+export function assertExpectedSendTx(xdr: string, exp: ExpectedSendTx): void {
+  const tx = TransactionBuilder.fromXDR(xdr, exp.passphrase);
+  if (tx instanceof FeeBumpTransaction) throw new UnexpectedTransactionError('fee-bump transactions are not accepted');
+  if (tx.source !== exp.source) throw new UnexpectedTransactionError('source account differs from the sender');
+  if (BigInt(tx.fee) > exp.maxFeeStroops) throw new UnexpectedTransactionError('fee exceeds --max-xlm-fee');
+  if (tx.operations.length === 0) throw new UnexpectedTransactionError('no operations');
+  const allowed = [exp.contracts.tokenMessengerMinterV2, exp.contracts.usdcSac];
+  for (const op of tx.operations) {
+    if (op.type !== 'invokeHostFunction') throw new UnexpectedTransactionError(`operation ${op.type} is not allowed`);
+    const invoke = op.func.invokeContract();
+    if (op.func.switch().name !== 'hostFunctionTypeInvokeContract') {
+      throw new UnexpectedTransactionError('host function is not a contract invocation');
+    }
+    const contract = Address.fromScAddress(invoke.contractAddress()).toString();
+    if (!allowed.includes(contract)) throw new UnexpectedTransactionError('contract is not the CCTP messenger or USDC');
+    const fn = invoke.functionName().toString();
+    if (!ALLOWED_FUNCTIONS.includes(fn)) throw new UnexpectedTransactionError(`function ${fn} is not allowed`);
+  }
+}
+
 function fail(error: string, code: string, remediation: string): number {
   process.stdout.write(JSON.stringify({ error, code, remediation }, null, 2) + '\n');
   process.stderr.write(`[ERROR] ${error}\n`);
   return 1;
+}
+
+function findUnexpected(err: unknown): UnexpectedTransactionError | undefined {
+  for (let e: unknown = err, i = 0; e instanceof Error && i < 5; e = (e as { cause?: unknown }).cause, i++) {
+    if (e instanceof UnexpectedTransactionError) return e;
+  }
+  return undefined;
 }
 
 function secretFlagUsed(args: string[]): boolean {
@@ -172,6 +223,17 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
       if (url !== undefined && !isAllowedUrl(url)) {
         return fail(`${flag} must use HTTPS: "${url}"`, 'INVALID_CONFIG', 'Use https:// URLs. http:// is only allowed for localhost.');
       }
+    }
+
+    const rawXlmFee = str('--max-xlm-fee') ?? DEFAULT_MAX_XLM_FEE;
+    let maxFeeStroops: bigint;
+    try {
+      maxFeeStroops = parseStellarUnits(rawXlmFee);
+    } catch {
+      maxFeeStroops = -1n;
+    }
+    if (maxFeeStroops <= 0n) {
+      return fail(`Invalid --max-xlm-fee "${rawXlmFee}".`, 'INVALID_OPTION_VALUE', 'Pass a positive decimal XLM amount with at most 7 decimal places, e.g. 10.');
     }
 
     let bufferBps: number | undefined;
@@ -275,6 +337,16 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
       idempotencyKey,
       sourceAccount,
       signer: (xdr: string) => {
+        try {
+          assertExpectedSendTx(xdr, {
+            passphrase,
+            source: signer.publicKey(),
+            contracts: resolveOutboundContracts(network),
+            maxFeeStroops,
+          });
+        } catch (e) {
+          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+        }
         const tx = TransactionBuilder.fromXDR(xdr, passphrase);
         tx.sign(signer);
         return Promise.resolve(tx.toXDR());
@@ -295,6 +367,8 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
     process.stderr.write(`[INFO] Transfer ${result.status}: burn ${result.burnTxHash}\n`);
     return 0;
   } catch (err: unknown) {
+    const unexpected = findUnexpected(err);
+    if (unexpected) return fail(unexpected.message, unexpected.code, unexpected.remediation);
     if (err instanceof AnchorCCTPError) {
       return fail(err.message, err.code, err.remediation);
     }

@@ -25,6 +25,7 @@ Keys come only from the environment. A secret passed as a flag is refused with `
 | `--network` | `testnet` or `mainnet` | `testnet` |
 | `--max-fee` | Max fee in USDC, up to 6 decimals. Otherwise quoted from Iris | |
 | `--fee-buffer-bps` | Extra basis points on the quoted fee | `1` |
+| `--max-xlm-fee` | Refuse to sign a transaction whose fee exceeds this many XLM (decimal, 7 places). Errors with `UNEXPECTED_TRANSACTION` if the RPC returns a different transaction | `10` |
 | `--memo`, `--anchor-tx-id`, `--route-id` | Hook metadata | |
 | `--mint` | Mint on EVM. Needs `--rpc-url` and `ANCHOR_CCTP_EVM_MINTER_KEY` | |
 | `--rpc-url` | EVM RPC URL | |

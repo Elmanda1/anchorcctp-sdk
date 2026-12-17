@@ -216,7 +216,7 @@ All errors inherit from `AnchorCCTPError` and include structured `code` and `rem
 | `anchor-cctp init` | Generates standard `stellar.toml` CCTP block. | JSON config summary to `stdout` |
 | `anchor-cctp verify <txHash>` | Queries and verifies Circle Iris attestation status. | JSON attestation status to `stdout` |
 | `anchor-cctp listen <address>` | Streams inbound CCTP transfers for a Stellar address. | NDJSON event stream to `stdout` |
-| `anchor-cctp send` | Burns USDC on Stellar, waits for attestation, optionally mints on EVM (`--mint`). Secrets come from `ANCHOR_CCTP_SENDER_SECRET` and `ANCHOR_CCTP_EVM_MINTER_KEY`, never flags. `--dry-run` prints the plan. | `SendResult` JSON to `stdout` |
+| `anchor-cctp send` | Burns USDC on Stellar, waits for attestation, optionally mints on EVM (`--mint`). Secrets come from `ANCHOR_CCTP_SENDER_SECRET` and `ANCHOR_CCTP_EVM_MINTER_KEY`, never flags. `--dry-run` prints the plan. The signer refuses any transaction that is not the planned burn or approve, or whose fee exceeds `--max-xlm-fee` (default 10 XLM): `UNEXPECTED_TRANSACTION`. | `SendResult` JSON to `stdout` |
 
 ---
 

@@ -1,15 +1,25 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Account, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
-import { IdempotencyConflictError, type SendParams, type SendResult } from '@anchor-cctp/core-sdk';
+import { Account, Contract, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
+import { IdempotencyConflictError, resolveOutboundContracts, type SendParams, type SendResult } from '@anchor-cctp/core-sdk';
 import { createServer } from 'node:http';
-import { defaultDeps, runSendCommand, type SendCommandDeps } from '../src/commands/send.js';
+import { assertExpectedSendTx, defaultDeps, runSendCommand, type SendCommandDeps } from '../src/commands/send.js';
 import { runCli } from './helpers.js';
 
 const RECIPIENT = '0x000000000000000000000000000000000000dEaD';
 const SECRET = Keypair.random().secret();
 const BASE = ['--amount', '1.5', '--to-domain', '6', '--recipient', RECIPIENT, '--idempotency-key', 'k1'];
+
+
+const TESTNET = resolveOutboundContracts('testnet');
+function buildTx(o: { source: string; contract?: string; fn?: string; fee?: string }): ReturnType<TransactionBuilder['build']> {
+  const op = new Contract(o.contract ?? TESTNET.tokenMessengerMinterV2).call(o.fn ?? 'deposit_for_burn', nativeToScVal(1, { type: 'u32' }));
+  return new TransactionBuilder(new Account(o.source, '1'), { fee: o.fee ?? '100000', networkPassphrase: Networks.TESTNET })
+    .addOperation(op)
+    .setTimeout(30)
+    .build();
+}
 
 function result(over: Partial<SendResult> = {}): SendResult {
   return {
@@ -89,11 +99,7 @@ describe('send command (in-process)', () => {
     const { deps, calls } = fakes();
     await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps);
     const kp = Keypair.fromSecret(SECRET);
-    const acct = new Account(kp.publicKey(), '1');
-    const tx = new TransactionBuilder(acct, { fee: '100', networkPassphrase: Networks.TESTNET })
-      .addOperation(Operation.bumpSequence({ bumpTo: '10' }))
-      .setTimeout(30)
-      .build();
+    const tx = buildTx({ source: kp.publicKey() });
     const first = calls[0];
     if (!first) throw new Error('send was not called');
     const signed = await first.signer(tx.toXDR());
@@ -261,6 +267,71 @@ describe('send command (in-process)', () => {
     expect(await runSendCommand(['--help'], fakes().deps)).toBe(0);
     expect(out).toBe('');
   });
+  describe('signer refuses unexpected transactions', () => {
+    const kp = Keypair.fromSecret(SECRET);
+    const signerOf = async (extra: string[] = []) => {
+      const { deps, calls } = fakes();
+      await runSendCommand([...BASE, '--max-fee', '0.01', ...extra, ...store()], deps);
+      const first = calls[0];
+      if (!first) throw new Error('send was not called');
+      return first.signer;
+    };
+    const other = Keypair.random().publicKey();
+    test.each([
+      ['a foreign contract', { source: kp.publicKey(), contract: TESTNET.messageTransmitterV2 }],
+      ['a wrong function', { source: kp.publicKey(), fn: 'transfer' }],
+      ['a different source', { source: other }],
+      ['a fee over the cap', { source: kp.publicKey(), fee: '100000001' }],
+    ])('refuses %s', async (_n, o) => {
+      const signer = await signerOf();
+      await expect(signer(buildTx(o).toXDR())).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
+    });
+    test('accepts approve on the USDC SAC and a fee at the cap', async () => {
+      const signer = await signerOf();
+      const xdr = buildTx({ source: kp.publicKey(), contract: TESTNET.usdcSac, fn: 'approve', fee: '100000000' }).toXDR();
+      expect(TransactionBuilder.fromXDR(await signer(xdr), Networks.TESTNET).signatures).toHaveLength(1);
+    });
+    test('--max-xlm-fee lowers the cap', async () => {
+      const signer = await signerOf(['--max-xlm-fee', '0.001']);
+      await expect(signer(buildTx({ source: kp.publicKey() }).toXDR())).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
+    });
+    test('invalid --max-xlm-fee is INVALID_OPTION_VALUE', async () => {
+      const { deps } = fakes();
+      expect(await runSendCommand([...BASE, '--max-fee', '0.01', '--max-xlm-fee', 'abc'], deps)).toBe(1);
+      expect(JSON.parse(out).code).toBe('INVALID_OPTION_VALUE');
+    });
+    test('command reports UNEXPECTED_TRANSACTION without the XDR', async () => {
+      const { deps } = fakes();
+      const bad = buildTx({ source: other }).toXDR();
+      (deps.send as jest.Mock).mockImplementationOnce((p: SendParams) => p.signer(bad).then(() => result()));
+      expect(await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps)).toBe(1);
+      const o = JSON.parse(out);
+      expect(o.code).toBe('UNEXPECTED_TRANSACTION');
+      expect(o.remediation).toContain('trusted Soroban RPC');
+      expect(out + err).not.toContain(bad);
+    });
+  });
+
+  describe('assertExpectedSendTx', () => {
+    const kp = Keypair.random();
+    const opts = { passphrase: Networks.TESTNET, source: kp.publicKey(), contracts: TESTNET, maxFeeStroops: 100_000_000n };
+    test('passes for a planned burn', () => {
+      expect(() => { assertExpectedSendTx(buildTx({ source: kp.publicKey() }).toXDR(), opts); }).not.toThrow();
+    });
+    test('rejects a non-invokeHostFunction operation', () => {
+      const tx = new TransactionBuilder(new Account(kp.publicKey(), '1'), { fee: '100', networkPassphrase: Networks.TESTNET })
+        .addOperation(Operation.bumpSequence({ bumpTo: '10' }))
+        .setTimeout(30)
+        .build();
+      expect(() => { assertExpectedSendTx(tx.toXDR(), opts); }).toThrow(/UNEXPECTED|unexpected/i);
+    });
+    test('rejects a fee-bump transaction', () => {
+      const inner = buildTx({ source: kp.publicKey() });
+      inner.sign(kp);
+      const fb = TransactionBuilder.buildFeeBumpTransaction(kp, '200000', inner, Networks.TESTNET);
+      expect(() => { assertExpectedSendTx(fb.toXDR(), opts); }).toThrow(/fee-bump/i);
+    });
+  });
 });
 
 describe('send command (spawned binary)', () => {
@@ -329,4 +400,5 @@ describe('send default deps', () => {
       server.close();
     }
   });
+
 });

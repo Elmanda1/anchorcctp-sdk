@@ -198,6 +198,7 @@ Keys are read only from the environment. Passing a secret as a flag (`--secret`,
 | `--network testnet\|mainnet` | Stellar network | `testnet` |
 | `--max-fee <usdc>` | Max CCTP fee (6 decimals); otherwise quoted from the Iris fee API | |
 | `--fee-buffer-bps <n>` | Extra bps added to the quoted fee | `1` |
+| `--max-xlm-fee <xlm>` | Refuse to sign a transaction whose fee exceeds this many XLM (decimal, 7 places). Errors with `UNEXPECTED_TRANSACTION` if the RPC returns a different transaction | `10` |
 | `--memo`, `--anchor-tx-id`, `--route-id` | Hook metadata | |
 | `--mint` | Mint on the EVM destination (needs `--rpc-url` and `ANCHOR_CCTP_EVM_MINTER_KEY`) | |
 | `--rpc-url <url>` | EVM RPC URL | |
@@ -207,7 +208,7 @@ Keys are read only from the environment. Passing a secret as a flag (`--secret`,
 | `--dry-run` | Validate and print the plan; never submits | |
 
 #### Output (stdout JSON)
-The `SendResult` with every bigint as a decimal string (`idempotencyKey`, `status`, `burnTxHash`, `cctpAmount`, `dustStroops`, `maxFee`, `destinationDomain`, and `message`, `attestation`, `mintTxHash` when available). Errors: `SECRET_FLAG_REFUSED`, `MISSING_SENDER_SECRET`, `INVALID_SENDER_SECRET`, `MISSING_EVM_MINTER_KEY`, `MISSING_RPC_URL`, `MISSING_SOROBAN_RPC_URL`, `INVALID_AMOUNT`, plus any core error code.
+The `SendResult` with every bigint as a decimal string (`idempotencyKey`, `status`, `burnTxHash`, `cctpAmount`, `dustStroops`, `maxFee`, `destinationDomain`, and `message`, `attestation`, `mintTxHash` when available). Errors: `SECRET_FLAG_REFUSED`, `MISSING_SENDER_SECRET`, `INVALID_SENDER_SECRET`, `MISSING_EVM_MINTER_KEY`, `MISSING_RPC_URL`, `MISSING_SOROBAN_RPC_URL`, `INVALID_AMOUNT`, `INVALID_OPTION_VALUE`, `UNEXPECTED_TRANSACTION`, plus any core error code.
 
 ---
 
