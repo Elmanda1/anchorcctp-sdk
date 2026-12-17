@@ -130,6 +130,16 @@ describe('anchor-cctp listen', () => {
     expect(o.code).toBe('INVALID_CONFIG');
   });
 
+  test('listen rejects an insecure horizon-url without echoing it', async () => {
+    const { stdout, stderr, code } = await runCli([
+      'listen', validAddress, '--horizon-url', 'http://horizon.example.com/key/SECRETKEY123'
+    ]);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('INVALID_CONFIG');
+    expect(stdout + stderr).not.toContain('SECRETKEY123');
+    expect(stdout + stderr).not.toContain('horizon.example.com');
+  });
+
   test('listen allows http localhost horizon-url', async () => {
     const { stdout, code } = await runCli([
       'listen', validAddress, '--simulate', '--horizon-url', 'http://127.0.0.1:8080'

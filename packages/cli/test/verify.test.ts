@@ -136,6 +136,16 @@ describe('anchor-cctp verify', () => {
     expect(o.code).toBe('INVALID_CONFIG');
   });
 
+  test('verify rejects an insecure base-url without echoing it', async () => {
+    const { stdout, stderr, code } = await runCli([
+      'verify', '0x' + 'aa'.repeat(32), '--base-url', 'http://iris.example.com/key/SECRETKEY123'
+    ]);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).code).toBe('INVALID_CONFIG');
+    expect(stdout + stderr).not.toContain('SECRETKEY123');
+    expect(stdout + stderr).not.toContain('iris.example.com');
+  });
+
   test('verify allows http localhost base-url', async () => {
     // http://127.0.0.1 is allowed for local testing — should fail with network error, not INVALID_CONFIG
     let stdoutData = '';

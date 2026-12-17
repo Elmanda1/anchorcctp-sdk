@@ -128,7 +128,7 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
       process.stdout.write(
         JSON.stringify(
           {
-            error: `baseUrl must use HTTPS: "${baseUrl}"`,
+            error: '--base-url must use HTTPS (value not shown).',
             code: 'INVALID_CONFIG',
             remediation: 'Use https:// for attestation API URLs. http:// is only allowed for localhost.',
           },
@@ -136,7 +136,7 @@ export async function runVerifyCommand(args: string[]): Promise<number> {
           2
         ) + '\n'
       );
-      process.stderr.write(`[ERROR] Non-HTTPS baseUrl rejected: ${baseUrl}\n`);
+      process.stderr.write('[ERROR] Non-HTTPS --base-url rejected.\n');
       return 1;
     }
   }

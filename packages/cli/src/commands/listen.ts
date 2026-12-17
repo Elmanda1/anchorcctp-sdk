@@ -150,11 +150,11 @@ export async function runListenCommand(args: string[]): Promise<number> {
     const isLocalhost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(options.horizonUrl);
     if (!options.horizonUrl.startsWith('https://') && !isLocalhost) {
       process.stdout.write(JSON.stringify({
-        error: `Horizon URL must use HTTPS: "${options.horizonUrl}"`,
+        error: '--horizon-url must use HTTPS (value not shown).',
         code: 'INVALID_CONFIG',
         remediation: 'Use https:// for Horizon URLs. http:// is only allowed for localhost.'
       }, null, 2) + '\n');
-      process.stderr.write(`[ERROR] Non-HTTPS Horizon URL rejected: ${options.horizonUrl}\n`);
+      process.stderr.write('[ERROR] Non-HTTPS --horizon-url rejected.\n');
       return 1;
     }
   }
