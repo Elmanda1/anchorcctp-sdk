@@ -24,6 +24,7 @@
     "check:coverage": "node scripts/check-coverage-floors.mjs",
     "test": "npm run test --workspace=@anchor-cctp/core-sdk && node scripts/check-coverage-floors.mjs && npm run test --workspace=@anchor-cctp/cli && npm run test --workspace=@anchor-cctp/demo",
     "typecheck": "tsc --build && tsc -p tsconfig.scripts.json --noEmit && tsc -p packages/core/tsconfig.test.json && tsc -p packages/cli/tsconfig.test.json && tsc -p apps/demo/tsconfig.json",
+    "testnet:send": "npm run build:cli && npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-send.ts",
     "testnet:receive": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-receive.ts",
     "testnet:auto": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-auto.ts",
     "testnet:deploy": "npx tsx --tsconfig tsconfig.scripts.json scripts/testnet-deploy.ts",
