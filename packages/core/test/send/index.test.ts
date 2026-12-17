@@ -1,5 +1,6 @@
 import {
   Keypair,
+  Memo,
   Networks,
   Transaction,
   TransactionBuilder,
@@ -1004,5 +1005,66 @@ describe('send() orchestration (S5)', () => {
       )
     ).rejects.toThrow(BurnFailedError);
     expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('signer output is bound to the assembled transaction', () => {
+    const baseParams = {
+      amountStroops: 10_000_000n,
+      destinationDomain: 6,
+      mintRecipient: recipient,
+      maxFee: 100n,
+      sourceAccount,
+    };
+    const ctxFor = (rpc: SorobanTransport, store: InMemoryOutboundStore) => ({
+      network: 'testnet' as const,
+      networkPassphrase: Networks.TESTNET,
+      rpc,
+      attestationClient: makeAttestationClient(),
+      outboundStore: store,
+      confirmMaxAttempts: 1,
+      emitter: createEventEmitter(),
+      logger: createLogger('send-test', () => undefined),
+    });
+
+    it('refuses a signed burn that differs from the assembled transaction', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const swapMemo = async (x: string): Promise<string> =>
+        TransactionBuilder.cloneFrom(
+          TransactionBuilder.fromXDR(x, Networks.TESTNET) as Transaction,
+          { fee: '100000' }
+        )
+          .addMemo(Memo.text('tampered'))
+          .build()
+          .toXDR();
+      await expect(
+        send(
+          { ...baseParams, idempotencyKey: 'idem-tamper', signer: swapMemo },
+          ctxFor(makeTransport(sendSpy), store)
+        )
+      ).rejects.toThrow(BurnFailedError);
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect((await store.get('idem-tamper'))?.burnTxHash).toBeUndefined();
+    });
+
+    it('refuses a fee-bump envelope from the signer', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const bump = async (x: string): Promise<string> =>
+        TransactionBuilder.buildFeeBumpTransaction(
+          Keypair.random(),
+          '1000000',
+          TransactionBuilder.fromXDR(x, Networks.TESTNET) as Transaction,
+          Networks.TESTNET
+        ).toXDR();
+      await expect(
+        send(
+          { ...baseParams, idempotencyKey: 'idem-feebump', signer: bump },
+          ctxFor(makeTransport(sendSpy), store)
+        )
+      ).rejects.toThrow(BurnFailedError);
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect((await store.get('idem-feebump'))?.burnTxHash).toBeUndefined();
+    });
   });
 });

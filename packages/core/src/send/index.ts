@@ -108,6 +108,38 @@ function inspectSigned(
   return { hash: tx.hash().toString('hex'), maxTimeSec: maxTime, sequence: inner.sequence };
 }
 
+/**
+ * The signer is caller-supplied and untrusted. A signature does not change a transaction hash,
+ * so requiring the signed hash to equal the assembled hash proves the signer only added
+ * signatures: same source, sequence, operations, fee and timebounds. Fee-bump envelopes wrap
+ * another transaction and are refused outright.
+ */
+function assertSignedMatchesAssembled(
+  assembledXdr: string,
+  signedXdr: string,
+  passphrase: string,
+  key: string,
+  label: string
+): void {
+  const reject = (why: string): never => {
+    throw new BurnFailedError(key, `signer returned a different transaction for the ${label}: ${why}`);
+  };
+  let assembled: ReturnType<typeof TransactionBuilder.fromXDR>;
+  let signed: ReturnType<typeof TransactionBuilder.fromXDR>;
+  try {
+    assembled = TransactionBuilder.fromXDR(assembledXdr, passphrase);
+    signed = TransactionBuilder.fromXDR(signedXdr, passphrase);
+  } catch {
+    return reject('the signed envelope could not be parsed');
+  }
+  if ('innerTransaction' in signed || 'innerTransaction' in assembled) {
+    return reject('fee-bump envelopes are not accepted');
+  }
+  if (signed.hash().toString('hex') !== assembled.hash().toString('hex')) {
+    return reject('its hash differs from the assembled transaction');
+  }
+}
+
 function withoutBurn(record: OutboundRecord): OutboundRecord {
   const copy: OutboundRecord = { ...record, updatedAt: new Date().toISOString() };
   delete copy.burnTxHash;
@@ -311,7 +343,9 @@ async function ensureAllowance(
   const sim = await ctx.rpc.simulateTransaction(approveXdr);
   const simErr = (sim as { error?: string } | undefined)?.error;
   if (simErr) throw new BurnFailedError(key, `approve simulate: ${simErr}`);
-  const signed = await params.signer(ctx.rpc.assembleTransaction(approveXdr, sim));
+  const assembledApprove = ctx.rpc.assembleTransaction(approveXdr, sim);
+  const signed = await params.signer(assembledApprove);
+  assertSignedMatchesAssembled(assembledApprove, signed, ctx.networkPassphrase, key, 'approve');
   const sent = await ctx.rpc.sendTransaction(signed);
   if ((sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') || !sent.hash) {
     throw new BurnFailedError(key, `approve send status=${sent.status}`);
@@ -439,6 +473,13 @@ async function sendLocked(
 
     const assembled = ctx.rpc.assembleTransaction(effectiveXdr, sim);
     const signed = await params.signer(assembled);
+    assertSignedMatchesAssembled(
+      assembled,
+      signed,
+      ctx.networkPassphrase,
+      params.idempotencyKey,
+      'burn'
+    );
 
     // Persist the tx hash and validity window BEFORE submitting, so a crash after
     // sendTransaction can never lead to a second burn.
