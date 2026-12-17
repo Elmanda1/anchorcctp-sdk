@@ -414,13 +414,18 @@ describe('send command (in-process)', () => {
 
   describe('URL redaction', () => {
     const KEYED = 'https://base-sepolia.g.alchemy.com/v2/SECRETKEY123';
-    test('an insecure --rpc-url is rejected without echoing the key', async () => {
+    test.each([
+      KEYED.replace('https', 'http'),
+      'https:/base-sepolia.g.alchemy.com/v2/SECRETKEY123',
+      'https:\\\\base-sepolia.g.alchemy.com\\v2\\SECRETKEY123',
+      'base-sepolia.g.alchemy.com/v2/SECRETKEY123',
+    ])('an insecure --rpc-url %s is rejected without echoing any of it', async (bad) => {
       const { deps } = fakes();
-      const bad = KEYED.replace('https', 'http');
       expect(await runSendCommand([...BASE, '--max-fee', '0.01', '--dry-run', '--rpc-url', bad], deps)).toBe(1);
       expect(JSON.parse(out).code).toBe('INVALID_CONFIG');
+      expect(JSON.parse(out).error).toContain('--rpc-url');
       expect(out + err).not.toContain('SECRETKEY123');
-      expect(out).toContain('http://base-sepolia.g.alchemy.com');
+      expect(out + err).not.toContain('alchemy');
     });
     test('an error from send containing the URL is redacted', async () => {
       const { deps } = fakes();
