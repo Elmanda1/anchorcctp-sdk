@@ -224,7 +224,7 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
     const rpcUrl = str('--rpc-url');
     for (const [flag, url] of [['--soroban-rpc-url', sorobanUrl], ['--base-url', baseUrl], ['--rpc-url', rpcUrl]] as const) {
       if (url !== undefined && !isAllowedUrl(url)) {
-        return fail(`${flag} must use HTTPS: "${url}"`, 'INVALID_CONFIG', 'Use https:// URLs. http:// is only allowed for localhost.');
+        return fail(`${flag} must use HTTPS: "${redactUrls(url)}"`, 'INVALID_CONFIG', 'Use https:// URLs. http:// is only allowed for localhost.');
       }
     }
 
