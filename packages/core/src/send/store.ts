@@ -22,6 +22,14 @@ export interface OutboundRecord {
 export interface OutboundStore {
   get(idempotencyKey: string): Promise<OutboundRecord | null> | OutboundRecord | null;
   put(record: OutboundRecord): Promise<void> | void;
+  /**
+   * Optional exclusive in-flight claim on an idempotency key. Returns a release function, or
+   * `null` when another send() already holds the key. send() holds it across the whole burn
+   * submission and releases it in `finally`, so concurrent callers can never both burn.
+   */
+  lock?(
+    idempotencyKey: string
+  ): Promise<(() => void) | null> | ((() => void) | null);
 }
 
 const STATUS_RANK: Record<OutboundStatus, number> = {
@@ -55,6 +63,15 @@ export function assertValidOutboundUpdate(
  */
 export class InMemoryOutboundStore implements OutboundStore {
   private readonly records = new Map<string, OutboundRecord>();
+  private readonly held = new Set<string>();
+
+  async lock(idempotencyKey: string): Promise<(() => void) | null> {
+    if (this.held.has(idempotencyKey)) return Promise.resolve(null);
+    this.held.add(idempotencyKey);
+    return Promise.resolve(() => {
+      this.held.delete(idempotencyKey);
+    });
+  }
 
   async get(idempotencyKey: string): Promise<OutboundRecord | null> {
     return Promise.resolve(this.records.get(idempotencyKey) ?? null);

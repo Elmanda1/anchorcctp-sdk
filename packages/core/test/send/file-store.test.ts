@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileOutboundStore } from '../../src/send/file-store.js';
@@ -57,5 +57,33 @@ describe('send/file-store (S3)', () => {
     writeFileSync(corruptFile, '{not valid json', 'utf8');
     const storeCorrupt = new FileOutboundStore(corruptFile);
     await expect(storeCorrupt.get('k')).rejects.toThrow(ReplayStoreError);
+  });
+
+  it('lock(key) is exclusive across store instances and released afterwards', async () => {
+    const file = join(dir, 'outbound.json');
+    const a = new FileOutboundStore(file);
+    const b = new FileOutboundStore(file);
+    const release = await a.lock('k1');
+    expect(release).not.toBeNull();
+    expect(await b.lock('k1')).toBeNull();
+    const other = await b.lock('k2');
+    expect(other).not.toBeNull();
+    other?.();
+    release?.();
+    const again = await b.lock('k1');
+    expect(again).not.toBeNull();
+    again?.();
+  });
+
+  it('put fails closed with ReplayStoreError while the store lockfile is held, and leaves no lock or tmp file', async () => {
+    const file = join(dir, 'outbound.json');
+    const store = new FileOutboundStore(file);
+    writeFileSync(`${file}.lock`, '', { flag: 'wx' });
+    await expect(store.put(makeRecord())).rejects.toThrow(ReplayStoreError);
+    rmSync(`${file}.lock`);
+
+    await store.put(makeRecord());
+    expect(existsSync(`${file}.lock`)).toBe(false);
+    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp') || f.endsWith('.lock'))).toEqual([]);
   });
 });

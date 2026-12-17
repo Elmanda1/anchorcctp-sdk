@@ -11,7 +11,7 @@ import {
 import type { AnchorCCTPEventEmitter } from '../events/index.js';
 import type { SignerCallback, SorobanTransport } from '../forwarder/index.js';
 import type { Logger } from '../logger/index.js';
-import { planSend } from './plan.js';
+import { planSend, type SendPlan } from './plan.js';
 import type { OutboundRecord, OutboundStore } from './store.js';
 import { buildDepositForBurnXdr } from './xdr.js';
 
@@ -210,6 +210,25 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
     network: ctx.network,
   });
 
+  const release = ctx.outboundStore.lock ? await ctx.outboundStore.lock(params.idempotencyKey) : undefined;
+  if (release === null) {
+    throw new BurnFailedError(
+      params.idempotencyKey,
+      'another send() with this idempotencyKey is in progress; wait for it to finish, then retry with the same key'
+    );
+  }
+  try {
+    return await sendLocked(params, ctx, plan);
+  } finally {
+    release?.();
+  }
+}
+
+async function sendLocked(
+  params: SendParams,
+  ctx: SendContext,
+  plan: SendPlan
+): Promise<SendResult> {
   const fp = fingerprintParams(params, ctx.network);
   let record = await ctx.outboundStore.get(params.idempotencyKey);
 

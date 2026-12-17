@@ -561,4 +561,42 @@ describe('send() orchestration (S5)', () => {
     expect(res.burnTxHash).toBe(hash);
     expect(sendSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('concurrent sends with one key burn once', async () => {
+    const store = new InMemoryOutboundStore();
+    const sendSpy = jest.fn();
+    const run = () =>
+      send(
+        {
+          amountStroops: 10_000_000n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          maxFee: 100n,
+          idempotencyKey: 'idem-concurrent',
+          sourceAccount,
+          signer: async (xdr) => xdr,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc: makeTransport(sendSpy),
+          attestationClient: makeAttestationClient(),
+          outboundStore: store,
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+        }
+      );
+
+    const results = await Promise.allSettled([run(), run()]);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.reason).toBeInstanceOf(BurnFailedError);
+
+    // The lock is released afterwards, so a later call resumes normally.
+    const again = await run();
+    expect(again.status).toBe('attested');
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
 });

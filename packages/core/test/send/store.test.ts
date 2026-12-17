@@ -48,4 +48,14 @@ describe('send/store (S3)', () => {
       store.put(baseRecord({ status: 'pending' }))
     ).rejects.toThrow(InvalidConfigError);
   });
+
+  it('lock(key) grants one holder at a time per key', async () => {
+    const store = new InMemoryOutboundStore();
+    const release = await store.lock('a');
+    expect(release).not.toBeNull();
+    expect(await store.lock('a')).toBeNull();
+    expect(await store.lock('b')).not.toBeNull();
+    release?.();
+    expect(await store.lock('a')).not.toBeNull();
+  });
 });
