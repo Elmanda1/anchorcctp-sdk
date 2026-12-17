@@ -96,6 +96,7 @@ export * from './hooks/index.js';
  */
 export * from './evm/hook.js';
 export * from './evm/burn.js';
+export * from './evm/minter.js';
 
 /**
  * Outbound CCTP (Stellar -> EVM/Solana) burn planner, XDR builder, and idempotent send().
