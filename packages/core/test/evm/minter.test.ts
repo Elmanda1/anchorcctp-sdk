@@ -5,7 +5,15 @@ import {
   EVM_MAINNET_MESSAGE_TRANSMITTER_V2,
 } from '../../src/send/addresses.js';
 
-const MSG = '0xaabbcc';
+// Minimal canonical CCTP v2 frame (376 bytes) whose destinationDomain (offset 8) is 5.
+const DEST_DOMAIN = 5;
+const MSG = ((): string => {
+  const buf = Buffer.alloc(376);
+  buf.writeUInt32BE(1, 0);
+  buf.writeUInt32BE(27, 4);
+  buf.writeUInt32BE(DEST_DOMAIN, 8);
+  return `0x${buf.toString('hex')}`;
+})();
 const ATT = '0xddeeff00';
 const TX: `0x${string}` = `0x${"ab".repeat(32)}`;
 
@@ -92,5 +100,20 @@ describe('createEvmMinter', () => {
     const f = fakes();
     f.publicClient.waitForTransactionReceipt.mockRejectedValueOnce(new Error('timeout'));
     await expect(createEvmMinter({ ...f, chainId: 84532 }).mint(MSG, ATT)).rejects.toBeInstanceOf(DestinationMintError);
+  });
+
+  test('reports the attested destination domain when the receipt reverted', async () => {
+    const f = fakes({ status: 'reverted' });
+    const err = await createEvmMinter({ ...f, chainId: 84532 }).mint(MSG, ATT).catch((e: unknown) => e);
+    expect((err as DestinationMintError).destinationDomain).toBe(DEST_DOMAIN);
+  });
+
+  test('rejects a hex payload that is not a CCTP v2 message with domain -1', async () => {
+    const f = fakes();
+    const err = await createEvmMinter({ ...f, chainId: 84532 }).mint('0xaabbcc', ATT).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DestinationMintError);
+    expect((err as DestinationMintError).destinationDomain).toBe(-1);
+    expect((err as DestinationMintError).reason).toBe('message is not a CCTP v2 message');
+    expect(f.publicClient.simulateContract).not.toHaveBeenCalled();
   });
 });

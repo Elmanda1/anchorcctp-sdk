@@ -1,4 +1,5 @@
 import { parseAbi } from 'viem';
+import { decodeCctpMessage } from '../cctp-message.js';
 import { DestinationMintError, InvalidConfigError } from '../errors/index.js';
 import type { DestinationMinter } from '../send/index.js';
 import {
@@ -12,6 +13,8 @@ const MESSAGE_TRANSMITTER_ABI = parseAbi([
 ]);
 const HEX_RE = /^0x(?:[0-9a-fA-F]{2})+$/;
 const USED_NONCE = 'Nonce already used';
+/** Domain reported in errors raised before the message could be decoded. */
+const UNKNOWN_DOMAIN = -1;
 const RECEIPT_TIMEOUT_MS = 120_000;
 
 /** Caller-supplied viem-like clients and the destination chain for the EVM minter. */
@@ -32,8 +35,8 @@ export interface EvmMintResult {
   alreadyMinted?: boolean;
 }
 
-function mintError(reason: string, cause?: unknown): DestinationMintError {
-  const err = new DestinationMintError(0, reason);
+function mintError(domain: number, reason: string, cause?: unknown): DestinationMintError {
+  const err = new DestinationMintError(domain, reason);
   if (cause !== undefined) (err as { cause?: unknown }).cause = cause;
   return err;
 }
@@ -42,7 +45,10 @@ function reasonOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Creates a DestinationMinter that calls MessageTransmitterV2.receiveMessage on the pinned EVM transmitter. */
+/**
+ * Creates a DestinationMinter that calls MessageTransmitterV2.receiveMessage on the pinned EVM transmitter.
+ * Errors carry the message's destination domain; domain -1 means unknown (message undecodable or invalid input).
+ */
 export function createEvmMinter(
   opts: EvmMinterOptions
 ): DestinationMinter & { mint(message: string, attestation: string): Promise<EvmMintResult> } {
@@ -54,8 +60,14 @@ export function createEvmMinter(
 
   return {
     async mint(message: string, attestation: string): Promise<EvmMintResult> {
-      if (!HEX_RE.test(message)) throw mintError('message must be non-empty even-length 0x hex');
-      if (!HEX_RE.test(attestation)) throw mintError('attestation must be non-empty even-length 0x hex');
+      if (!HEX_RE.test(message)) throw mintError(UNKNOWN_DOMAIN, 'message must be non-empty even-length 0x hex');
+      if (!HEX_RE.test(attestation)) throw mintError(UNKNOWN_DOMAIN, 'attestation must be non-empty even-length 0x hex');
+      let domain: number;
+      try {
+        domain = decodeCctpMessage(message).destinationDomain;
+      } catch (e) {
+        throw mintError(UNKNOWN_DOMAIN, 'message is not a CCTP v2 message', e);
+      }
       let request: unknown;
       try {
         ({ request } = await publicClient.simulateContract({
@@ -66,21 +78,21 @@ export function createEvmMinter(
         }));
       } catch (e) {
         if (reasonOf(e).includes(USED_NONCE)) return { txHash: '', alreadyMinted: true };
-        throw mintError('receiveMessage simulation failed', e);
+        throw mintError(domain, 'receiveMessage simulation failed', e);
       }
       let hash: `0x${string}`;
       try {
         hash = await walletClient.writeContract(request);
       } catch (e) {
-        throw mintError('receiveMessage submission failed', e);
+        throw mintError(domain, 'receiveMessage submission failed', e);
       }
       let status: string;
       try {
         ({ status } = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS }));
       } catch (e) {
-        throw mintError(`receipt not confirmed for ${hash}`, e);
+        throw mintError(domain, `receipt not confirmed for ${hash}`, e);
       }
-      if (status !== 'success') throw mintError(`receiveMessage reverted in ${hash}`);
+      if (status !== 'success') throw mintError(domain, `receiveMessage reverted in ${hash}`);
       return { txHash: hash };
     },
   };
