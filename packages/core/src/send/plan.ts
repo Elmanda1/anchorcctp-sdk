@@ -48,9 +48,15 @@ function decodeHexRecipient(raw: string): Buffer | undefined {
   return Buffer.from(hex, 'hex');
 }
 
+/** A 32-byte key is 32–44 base58 chars; checking first keeps the quadratic decoder off long input. */
+const BASE58_KEY_MIN_LEN = 32;
+const BASE58_KEY_MAX_LEN = 44;
+
 function decodeBase58Recipient(raw: string): Buffer | undefined {
+  const trimmed = raw.trim();
+  if (trimmed.length < BASE58_KEY_MIN_LEN || trimmed.length > BASE58_KEY_MAX_LEN) return undefined;
   try {
-    const bytes = decodeBase58(raw.trim());
+    const bytes = decodeBase58(trimmed);
     return bytes.length === 32 ? Buffer.from(bytes) : undefined;
   } catch {
     return undefined;

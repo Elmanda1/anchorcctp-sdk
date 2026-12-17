@@ -145,6 +145,12 @@ describe('send/plan (S4)', () => {
       expect(() => plan(5, evmRecipient)).toThrow(InvalidAddressError);
     });
 
+    it('refuses an oversized base58 recipient without decoding it', () => {
+      const started = Date.now();
+      expect(() => plan(5, '2'.repeat(200_000))).toThrow(InvalidAddressError);
+      expect(Date.now() - started).toBeLessThan(100);
+    });
+
     it('refuses base58 that is not 32 bytes and the all-zero key', () => {
       expect(() => plan(5, '3yZe7d')).toThrow(InvalidAddressError);
       expect(() => plan(5, '1'.repeat(32))).toThrow(InvalidAddressError);
