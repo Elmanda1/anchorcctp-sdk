@@ -55,8 +55,8 @@ export interface AnchorCCTPEvents {
   onError: ErrorPayload;
   /** The spec's `transfer.degraded` event: Iris reported a delay (e.g. `insufficient_fee`) so Fast finality was lost. Fires at most once per receive(). */
   onDegraded: DegradedPayload;
-  'send.burned': SendBurnedPayload;
-  'send.attested': SendAttestedPayload;
+  onSendBurned: SendBurnedPayload;
+  onSendAttested: SendAttestedPayload;
 }
 
 export type EventKey = keyof AnchorCCTPEvents;

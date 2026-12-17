@@ -210,7 +210,7 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
       updatedAt: new Date().toISOString(),
     };
     await ctx.outboundStore.put(record);
-    ctx.emitter.emit('send.burned', {
+    ctx.emitter.emit('onSendBurned', {
       idempotencyKey: record.idempotencyKey,
       burnTxHash: sent.hash,
       destinationDomain: record.destinationDomain,
@@ -234,7 +234,7 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
       updatedAt: new Date().toISOString(),
     };
     await ctx.outboundStore.put(record);
-    ctx.emitter.emit('send.attested', {
+    ctx.emitter.emit('onSendAttested', {
       idempotencyKey: record.idempotencyKey,
       burnTxHash: record.burnTxHash ?? '',
       destinationDomain: record.destinationDomain,

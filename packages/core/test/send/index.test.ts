@@ -53,12 +53,12 @@ describe('send() orchestration (S5)', () => {
     };
   }
 
-  it('burns, polls Iris, emits send.burned & send.attested, and mints when destinationMinter is provided', async () => {
+  it('burns, polls Iris, emits onSendBurned & onSendAttested, and mints when destinationMinter is provided', async () => {
     const store = new InMemoryOutboundStore();
     const emitter = createEventEmitter();
     const events: string[] = [];
-    emitter.on('send.burned', () => events.push('burned'));
-    emitter.on('send.attested', () => events.push('attested'));
+    emitter.on('onSendBurned', () => events.push('burned'));
+    emitter.on('onSendAttested', () => events.push('attested'));
 
     const minter: DestinationMinter = {
       mint: async () => ({ txHash: '0xevm_mint_hash' }),
