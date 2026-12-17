@@ -513,4 +513,52 @@ describe('send() orchestration (S5)', () => {
     expect(res.status).toBe('attested');
     expect(sendSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('an unconfirmed burn is never rebuilt', async () => {
+    const store = new InMemoryOutboundStore();
+    const sendSpy = jest.fn();
+    let txStatus = 'NOT_FOUND';
+    const rpc: SorobanTransport = {
+      ...makeTransport(sendSpy),
+      getTransaction: async () => ({ status: txStatus }),
+    };
+    const run = () =>
+      send(
+        {
+          amountStroops: 10_000_000n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          maxFee: 100n,
+          idempotencyKey: 'idem-unconfirmed-resume',
+          sourceAccount,
+          signer: async (xdr) => xdr,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc,
+          attestationClient: makeAttestationClient(),
+          outboundStore: store,
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+          confirmMaxAttempts: 3,
+          confirmPollMs: 0,
+        }
+      );
+
+    await expect(run()).rejects.toThrow(BurnFailedError);
+    const pending = await store.get('idem-unconfirmed-resume');
+    expect(pending?.status).toBe('pending');
+    const hash = pending?.burnTxHash;
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+
+    await expect(run()).rejects.toThrow(BurnFailedError);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    txStatus = 'SUCCESS';
+    const res = await run();
+    expect(res.status).toBe('attested');
+    expect(res.burnTxHash).toBe(hash);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+  });
 });
