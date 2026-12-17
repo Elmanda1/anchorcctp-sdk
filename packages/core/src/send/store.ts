@@ -15,6 +15,17 @@ export interface OutboundRecord {
   burnValidUntil?: string;
   /** Sequence number of the signed burn tx; proves whether it can still apply (see resolvePriorBurn). */
   burnSequence?: string;
+  /**
+   * Hashes of earlier burns that were cleared for a rebuild after the account sequence showed
+   * they had not applied. Append-only, kept for operator reconciliation; never deleted.
+   */
+  priorBurnHashes?: string[];
+  /**
+   * Set while a rebuild is pending: the first tx the rebuilt flow submits must take exactly this
+   * sequence (the old burn's slot), so the old and rebuilt burns can never both apply. Cleared
+   * once that tx has applied (SUCCESS or FAILED), since the slot is then consumed.
+   */
+  rebuildFromSequence?: string;
   message?: string;
   attestation?: string;
   mintTxHash?: string;

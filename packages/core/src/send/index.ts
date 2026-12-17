@@ -116,6 +116,13 @@ function withoutBurn(record: OutboundRecord): OutboundRecord {
   return copy;
 }
 
+/** The pinned slot is spent (its tx applied), so the next flow is free to take a fresh sequence. */
+function withoutPin(record: OutboundRecord): OutboundRecord {
+  const copy: OutboundRecord = { ...record };
+  delete copy.rebuildFromSequence;
+  return copy;
+}
+
 async function clearBurn(ctx: SendContext, record: OutboundRecord): Promise<OutboundRecord> {
   const cleared = withoutBurn(record);
   await ctx.outboundStore.put(cleared);
@@ -145,9 +152,11 @@ async function confirmBurn(
  *
  * The proof is the source account sequence: a tx with sequence S applies only while the
  * account's current sequence is S-1, and once anything consumes S it can never apply. So if
- * the current sequence is still below S, the old burn has not applied, and the rebuilt flow's
- * first tx takes a sequence <= S; at most one of the two can ever apply. Neither the local
- * clock nor RPC history (which is pruned) is trusted. Any unreadable state fails closed.
+ * the current sequence is still below S, the old burn has not applied. But it may still land
+ * before the rebuild reads the sequence again, so the record keeps the old hash in
+ * priorBurnHashes and sets rebuildFromSequence = S: the rebuilt flow's first tx must take
+ * exactly S (freshSequence enforces it), so at most one of the two can ever apply. Neither the
+ * local clock nor RPC history (which is pruned) is trusted. Any unreadable state fails closed.
  */
 async function resolvePriorBurn(
   record: OutboundRecord,
@@ -167,7 +176,7 @@ async function resolvePriorBurn(
   }
   if (status === 'SUCCESS') {
     const burned: OutboundRecord = {
-      ...record,
+      ...withoutPin(record),
       status: 'burned',
       updatedAt: new Date().toISOString(),
     };
@@ -182,7 +191,8 @@ async function resolvePriorBurn(
     return burned;
   }
   if (status === 'FAILED') {
-    return clearBurn(ctx, record);
+    // A FAILED tx still consumed its sequence, so any pinned slot is spent.
+    return clearBurn(ctx, withoutPin(record));
   }
   let current: bigint | undefined;
   let burnSeq: bigint | undefined;
@@ -201,7 +211,12 @@ async function resolvePriorBurn(
     );
   }
   if (current < burnSeq) {
-    return clearBurn(ctx, record);
+    // Not applied yet, but it may still land. Keep its hash and pin the rebuild to its slot.
+    return clearBurn(ctx, {
+      ...record,
+      priorBurnHashes: [...(record.priorBurnHashes ?? []), hash],
+      rebuildFromSequence: record.burnSequence,
+    });
   }
   throw new BurnFailedError(
     key,
@@ -211,12 +226,27 @@ async function resolvePriorBurn(
 
 const APPROVE_EXPIRY_LEDGERS = 1000;
 
-async function freshSequence(params: SendParams, ctx: SendContext): Promise<string> {
+/**
+ * Reads the account sequence. With `pinTo` (a rebuild after a sequence check) the account must
+ * be at exactly `pinTo - 1`, so the next tx takes the old burn's slot; anything else means the
+ * old burn may have landed and a human must reconcile, so nothing is submitted.
+ */
+async function freshSequence(
+  params: SendParams,
+  ctx: SendContext,
+  pinTo?: string
+): Promise<string> {
   const seq = ctx.rpc.getAccountSequence
     ? await ctx.rpc.getAccountSequence(params.sourceAccount)
     : undefined;
   if (!seq) {
     throw new InvalidConfigError('SorobanTransport.getAccountSequence is required for send()');
+  }
+  if (pinTo !== undefined && BigInt(seq) !== BigInt(pinTo) - 1n) {
+    throw new BurnFailedError(
+      params.idempotencyKey,
+      `account sequence ${seq} no longer matches the earlier burn's slot ${pinTo}; the earlier burn may have landed. Check it on a Stellar explorer/Horizon (see priorBurnHashes in the outbound record) before retrying; this send will not rebuild automatically`
+    );
   }
   return seq;
 }
@@ -245,8 +275,9 @@ function readI128Retval(sim: unknown): bigint | null {
 async function ensureAllowance(
   params: SendParams,
   ctx: SendContext,
-  plan: SendPlan
-): Promise<void> {
+  plan: SendPlan,
+  record: OutboundRecord
+): Promise<OutboundRecord> {
   const key = params.idempotencyKey;
   const burnAmount = plan.cctpAmount * 10n;
   const common = {
@@ -264,16 +295,17 @@ async function ensureAllowance(
   if (allowance === null) {
     throw new BurnFailedError(key, 'allowance query returned an unreadable result');
   }
-  if (allowance >= burnAmount) return;
+  if (allowance >= burnAmount) return record;
 
   if (!ctx.rpc.getLatestLedger) {
     throw new InvalidConfigError(
       'SorobanTransport.getLatestLedger is required for send() when a USDC approve is needed'
     );
   }
+  // If a rebuild is pending, the approve is the first tx and takes the old burn's slot.
   const approveXdr = buildApproveXdr({
     ...common,
-    sourceSequence: await freshSequence(params, ctx),
+    sourceSequence: await freshSequence(params, ctx, record.rebuildFromSequence),
     expirationLedger: (await ctx.rpc.getLatestLedger()) + APPROVE_EXPIRY_LEDGERS,
   });
   const sim = await ctx.rpc.simulateTransaction(approveXdr);
@@ -285,9 +317,16 @@ async function ensureAllowance(
     throw new BurnFailedError(key, `approve send status=${sent.status}`);
   }
   const outcome = await confirmBurn(ctx, sent.hash);
+  let next = record;
+  if (outcome !== 'UNCONFIRMED' && record.rebuildFromSequence !== undefined) {
+    // SUCCESS or FAILED both consumed the slot, so the old burn can never apply.
+    next = { ...withoutPin(record), updatedAt: new Date().toISOString() };
+    await ctx.outboundStore.put(next);
+  }
   if (outcome !== 'SUCCESS') {
     throw new BurnFailedError(key, `approve transaction ${sent.hash} ${outcome.toLowerCase()}`);
   }
+  return next;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -368,10 +407,11 @@ async function sendLocked(
   }
 
   if (record.status === 'pending') {
-    await ensureAllowance(params, ctx, plan);
+    record = await ensureAllowance(params, ctx, plan, record);
 
-    // Fetched after any approve so the burn uses the next sequence.
-    const seq = await freshSequence(params, ctx);
+    // Fetched after any approve so the burn uses the next sequence. If the approve did not take
+    // the old burn's slot (no approve needed), the burn must.
+    const seq = await freshSequence(params, ctx, record.rebuildFromSequence);
 
     const xdr = buildDepositForBurnXdr({
       plan,
@@ -422,7 +462,8 @@ async function sendLocked(
       sent = await ctx.rpc.sendTransaction(signed);
     }
     if (sent.status === 'ERROR') {
-      // Definitively rejected: it can never land, so the next attempt may rebuild.
+      // Definitively rejected: it can never land, so the next attempt may rebuild. It never
+      // entered the ledger, so it did not consume a pinned slot: keep rebuildFromSequence.
       await clearBurn(ctx, record);
       throw new BurnFailedError(params.idempotencyKey, `send status=${sent.status}`);
     }
@@ -432,7 +473,7 @@ async function sendLocked(
 
     const outcome = await confirmBurn(ctx, burnHash);
     if (outcome === 'FAILED') {
-      await clearBurn(ctx, record);
+      await clearBurn(ctx, withoutPin(record));
       throw new BurnFailedError(params.idempotencyKey, 'burn transaction FAILED on Stellar');
     }
     if (outcome === 'UNCONFIRMED') {
@@ -443,7 +484,7 @@ async function sendLocked(
     }
 
     record = {
-      ...record,
+      ...withoutPin(record),
       status: 'burned',
       updatedAt: new Date().toISOString(),
     };

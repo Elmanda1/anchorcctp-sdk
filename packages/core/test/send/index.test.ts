@@ -569,6 +569,139 @@ describe('send() orchestration (S5)', () => {
       ).sequence;
       expect(BigInt(newSeq)).toBeLessThanOrEqual(oldSeq);
     });
+
+    it('a burn that lands during rebuild is not burned twice', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const p = params('idem-lands-during-rebuild');
+      const notFound = async () => ({ status: 'NOT_FOUND' });
+      await expect(
+        send(p, ctxFor({ ...makeTransport(sendSpy), getTransaction: notFound }, store))
+      ).rejects.toThrow(BurnFailedError);
+      const oldHash = (await store.get(p.idempotencyKey))?.burnTxHash;
+      expect(oldHash).toMatch(/^[0-9a-f]{64}$/);
+
+      // The resume check sees 100 (never applied); by the time the rebuild reads it, the old burn
+      // has landed and the account is at 101.
+      let reads = 0;
+      await expect(
+        send(
+          p,
+          ctxFor(
+            {
+              ...makeTransport(sendSpy),
+              getTransaction: notFound,
+              getAccountSequence: async () => (reads++ === 0 ? '100' : '101'),
+            },
+            store
+          )
+        )
+      ).rejects.toThrow(BurnFailedError);
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      const rec = await store.get(p.idempotencyKey);
+      expect([rec?.burnTxHash, ...(rec?.priorBurnHashes ?? [])]).toContain(oldHash);
+    });
+
+    it('the rebuilt first transaction reuses the old burn sequence', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const p = params('idem-reuses-sequence');
+      await expect(
+        send(
+          p,
+          ctxFor({ ...makeTransport(sendSpy), getTransaction: async () => ({ status: 'NOT_FOUND' }) }, store)
+        )
+      ).rejects.toThrow(BurnFailedError);
+      const old = await store.get(p.idempotencyKey);
+      expect(old?.burnSequence).toBe('101');
+
+      let polls = 0;
+      const res = await send(
+        p,
+        ctxFor(
+          {
+            ...makeTransport(sendSpy),
+            getTransaction: async () => ({ status: polls++ === 0 ? 'NOT_FOUND' : 'SUCCESS' }),
+          },
+          store
+        )
+      );
+      expect(res.status).toBe('attested');
+      expect(sendSpy).toHaveBeenCalledTimes(2);
+      const firstRebuilt = TransactionBuilder.fromXDR(
+        sendSpy.mock.calls[1][0] as string,
+        Networks.TESTNET
+      ) as Transaction;
+      expect(firstRebuilt.sequence).toBe(old?.burnSequence);
+      expect((await store.get(p.idempotencyKey))?.priorBurnHashes).toContain(old?.burnTxHash);
+    });
+
+    it('pins the rebuilt approve to the old burn sequence, then burns on the next one', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const p = params('idem-pinned-approve');
+      await expect(
+        send(
+          p,
+          ctxFor({ ...makeTransport(sendSpy), getTransaction: async () => ({ status: 'NOT_FOUND' }) }, store)
+        )
+      ).rejects.toThrow(BurnFailedError);
+
+      let account = 100;
+      let polls = 0;
+      const seqOf = (x: string) => Number((TransactionBuilder.fromXDR(x, Networks.TESTNET) as Transaction).sequence);
+      const rpc: SorobanTransport = {
+        ...makeTransport(sendSpy),
+        simulateTransaction: async () => ({ result: { retval: nativeToScVal(0n, { type: 'i128' }) } }),
+        getAccountSequence: async () => String(account),
+        sendTransaction: async (signed) => {
+          sendSpy(signed);
+          account = seqOf(signed);
+          return { status: 'PENDING', hash: hashOf(signed) };
+        },
+        getTransaction: async () => ({ status: polls++ === 0 ? 'NOT_FOUND' : 'SUCCESS' }),
+      };
+      const res = await send(p, ctxFor(rpc, store));
+      expect(res.status).toBe('attested');
+      expect(sendSpy).toHaveBeenCalledTimes(3);
+      expect(seqOf(sendSpy.mock.calls[1][0] as string)).toBe(101);
+      expect(seqOf(sendSpy.mock.calls[2][0] as string)).toBe(102);
+      expect((await store.get(p.idempotencyKey))?.rebuildFromSequence).toBeUndefined();
+    });
+
+    it('a rejected pinned transaction keeps the pin so the next attempt pins again', async () => {
+      const store = new InMemoryOutboundStore();
+      const sendSpy = jest.fn();
+      const p = params('idem-pin-kept');
+      await expect(
+        send(
+          p,
+          ctxFor({ ...makeTransport(sendSpy), getTransaction: async () => ({ status: 'NOT_FOUND' }) }, store)
+        )
+      ).rejects.toThrow(BurnFailedError);
+
+      let polls = 0;
+      await expect(
+        send(
+          p,
+          ctxFor(
+            {
+              ...makeTransport(sendSpy),
+              getTransaction: async () => ({ status: polls++ === 0 ? 'NOT_FOUND' : 'SUCCESS' }),
+              sendTransaction: async () => ({ status: 'ERROR' }),
+            },
+            store
+          )
+        )
+      ).rejects.toThrow(BurnFailedError);
+      const rec = await store.get(p.idempotencyKey);
+      expect(rec?.burnTxHash).toBeUndefined();
+      expect(rec?.rebuildFromSequence).toBe('101');
+
+      const res = await send(p, ctxFor(makeTransport(sendSpy), store));
+      expect(res.status).toBe('attested');
+      expect((await store.get(p.idempotencyKey))?.rebuildFromSequence).toBeUndefined();
+    });
   });
 
   it('rebuilds when the earlier burn FAILED on chain', async () => {
