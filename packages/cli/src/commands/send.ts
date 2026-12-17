@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { Address, FeeBumpTransaction, Keypair, Networks, StrKey, TransactionBuilder, rpc } from '@stellar/stellar-sdk';
+import { Address, FeeBumpTransaction, Keypair, Networks, StrKey, TransactionBuilder, rpc, scValToNative, type Operation, type xdr } from '@stellar/stellar-sdk';
 import { createPublicClient, createWalletClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
@@ -37,7 +37,6 @@ const STELLAR_DOMAIN = 27;
 const DEFAULT_SOROBAN_TESTNET = 'https://soroban-testnet.stellar.org';
 const DEFAULT_IRIS_TESTNET = 'https://iris-api-sandbox.circle.com';
 const DEFAULT_MAX_XLM_FEE = '10';
-const ALLOWED_FUNCTIONS = ['deposit_for_burn', 'deposit_for_burn_with_hook', 'approve'];
 const UNEXPECTED_TX_REMEDIATION = 'Check --soroban-rpc-url points at a trusted Soroban RPC.';
 const DEFAULT_STORE = '.anchor-cctp/outbound.json';
 
@@ -105,28 +104,93 @@ export interface ExpectedSendTx {
   passphrase: string;
   source: string;
   contracts: OutboundContracts;
+  /** Cap on the transaction's XLM fee, in stroops. */
+  xlmFeeCapStroops: bigint;
+  /** Planned burn amount in local 7-dp units (cctpAmount * 10); also the approve amount. */
+  burnAmountStroops: bigint;
+  destinationDomain: number;
+  mintRecipient: Buffer;
+  destinationCaller: Buffer;
+  /** Planned USDC max fee in local 7-dp units (maxFee * 10). */
   maxFeeStroops: bigint;
+  minFinalityThreshold: number;
+  hookData: Buffer | undefined;
+  burnToken: string;
 }
 
-/** Throws UnexpectedTransactionError unless the XDR is a plain tx invoking only the pinned burn/approve calls within the fee cap. */
-export function assertExpectedSendTx(xdr: string, exp: ExpectedSendTx): void {
-  const tx = TransactionBuilder.fromXDR(xdr, exp.passphrase);
-  if (tx instanceof FeeBumpTransaction) throw new UnexpectedTransactionError('fee-bump transactions are not accepted');
-  if (tx.source !== exp.source) throw new UnexpectedTransactionError('source account differs from the sender');
-  if (BigInt(tx.fee) > exp.maxFeeStroops) throw new UnexpectedTransactionError('fee exceeds --max-xlm-fee');
-  if (tx.operations.length === 0) throw new UnexpectedTransactionError('no operations');
-  const allowed = [exp.contracts.tokenMessengerMinterV2, exp.contracts.usdcSac];
-  for (const op of tx.operations) {
-    if (op.type !== 'invokeHostFunction') throw new UnexpectedTransactionError(`operation ${op.type} is not allowed`);
-    const invoke = op.func.invokeContract();
-    if (op.func.switch().name !== 'hostFunctionTypeInvokeContract') {
-      throw new UnexpectedTransactionError('host function is not a contract invocation');
+const DEPOSIT_ARG_COUNT = 8;
+const APPROVE_ARG_COUNT = 4;
+
+function bad(reason: string): never {
+  throw new UnexpectedTransactionError(reason);
+}
+
+function sameBytes(v: unknown, expected: Buffer): boolean {
+  return v instanceof Uint8Array && Buffer.from(v).equals(expected);
+}
+
+function assertDepositArgs(native: unknown[], exp: ExpectedSendTx, hook: boolean): void {
+  if (native.length !== DEPOSIT_ARG_COUNT + (hook ? 1 : 0)) bad(`deposit call must have ${String(DEPOSIT_ARG_COUNT + (hook ? 1 : 0))} arguments`);
+  if (native[0] !== exp.source) bad('argument caller account does not match the sender');
+  if (native[1] !== exp.burnAmountStroops) bad('argument amount does not match the planned burn');
+  if (native[2] !== exp.destinationDomain) bad('argument destination domain does not match the plan');
+  if (!sameBytes(native[3], exp.mintRecipient)) bad('argument mint recipient does not match the plan');
+  if (native[4] !== exp.burnToken) bad('argument burn token is not the USDC token');
+  if (!sameBytes(native[5], exp.destinationCaller)) bad('argument destination caller does not match the plan');
+  if (native[6] !== exp.maxFeeStroops) bad('argument max fee does not match the plan');
+  if (native[7] !== exp.minFinalityThreshold) bad('argument finality threshold does not match the plan');
+  if (hook && (exp.hookData === undefined || !sameBytes(native[8], exp.hookData))) bad('argument hook data does not match the plan');
+}
+
+function assertApproveArgs(native: unknown[], exp: ExpectedSendTx): void {
+  if (native.length !== APPROVE_ARG_COUNT) bad(`approve call must have ${String(APPROVE_ARG_COUNT)} arguments`);
+  if (native[0] !== exp.source) bad('argument from does not match the sender');
+  if (native[1] !== exp.contracts.tokenMessengerMinterV2) bad('argument spender is not the CCTP messenger');
+  if (native[2] !== exp.burnAmountStroops) bad('argument amount does not match the planned burn');
+  if (typeof native[3] !== 'number') bad('argument expiration ledger is not a number');
+}
+
+function assertAuthEntries(op: Operation.InvokeHostFunction, invoke: xdr.InvokeContractArgs): void {
+  const own = invoke.toXDR('base64');
+  for (const entry of op.auth ?? []) {
+    if (entry.credentials().switch().name !== 'sorobanCredentialsSourceAccount') {
+      bad('authorization entry uses address credentials');
     }
-    const contract = Address.fromScAddress(invoke.contractAddress()).toString();
-    if (!allowed.includes(contract)) throw new UnexpectedTransactionError('contract is not the CCTP messenger or USDC');
-    const fn = invoke.functionName().toString();
-    if (!ALLOWED_FUNCTIONS.includes(fn)) throw new UnexpectedTransactionError(`function ${fn} is not allowed`);
+    const root = entry.rootInvocation();
+    if (root.subInvocations().length > 0) bad('authorization entry has a sub-invocation');
+    const fn = root.function();
+    if (fn.switch().name !== 'sorobanAuthorizedFunctionTypeContractFn') bad('authorization entry is not a contract call');
+    if (fn.contractFn().toXDR('base64') !== own) bad('authorization entry is for a different invocation');
   }
+}
+
+/** Throws UnexpectedTransactionError unless the XDR is a plain tx with exactly the planned burn or approve call, no extra authorizations, within the fee cap. */
+export function assertExpectedSendTx(xdrString: string, exp: ExpectedSendTx): void {
+  const tx = TransactionBuilder.fromXDR(xdrString, exp.passphrase);
+  if (tx instanceof FeeBumpTransaction) bad('fee-bump transactions are not accepted');
+  if (tx.source !== exp.source) bad('source account differs from the sender');
+  if (BigInt(tx.fee) > exp.xlmFeeCapStroops) bad('fee exceeds --max-xlm-fee');
+  if (tx.operations.length !== 1) bad('transaction must contain exactly one operation');
+  const op = tx.operations[0];
+  if (op?.type !== 'invokeHostFunction') bad(`operation ${op?.type ?? 'unknown'} is not allowed`);
+  if (op.func.switch().name !== 'hostFunctionTypeInvokeContract') bad('host function is not a contract invocation');
+  const invoke = op.func.invokeContract();
+  const contract = Address.fromScAddress(invoke.contractAddress()).toString();
+  const fn = invoke.functionName().toString();
+  const native: unknown[] = invoke.args().map((a): unknown => scValToNative(a));
+  const { tokenMessengerMinterV2, usdcSac } = exp.contracts;
+  const planned = exp.hookData !== undefined;
+  if (fn === 'deposit_for_burn' || fn === 'deposit_for_burn_with_hook') {
+    if (contract !== tokenMessengerMinterV2) bad('deposit call is not on the CCTP messenger');
+    if ((fn === 'deposit_for_burn_with_hook') !== planned) bad('hook usage does not match the plan');
+    assertDepositArgs(native, exp, planned);
+  } else if (fn === 'approve') {
+    if (contract !== usdcSac) bad('approve call is not on the USDC token');
+    assertApproveArgs(native, exp);
+  } else {
+    bad(`function ${fn} is not allowed`);
+  }
+  assertAuthEntries(op, invoke);
 }
 
 function fail(rawError: string, code: string, rawRemediation: string): number {
@@ -331,6 +395,16 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
     const storePath = resolve(process.cwd(), str('--store') ?? DEFAULT_STORE);
     mkdirSync(dirname(storePath), { recursive: true });
 
+    const plan = planSend({
+      amountStroops,
+      destinationDomain,
+      mintRecipient: recipient,
+      maxFee,
+      ...(hookData ? { hookData } : {}),
+      sourceAccount,
+      network,
+    });
+    const contracts = resolveOutboundContracts(network);
     const params: SendParams = {
       amountStroops,
       destinationDomain,
@@ -344,8 +418,16 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
           assertExpectedSendTx(xdr, {
             passphrase,
             source: signer.publicKey(),
-            contracts: resolveOutboundContracts(network),
-            maxFeeStroops,
+            contracts,
+            xlmFeeCapStroops: maxFeeStroops,
+            burnAmountStroops: plan.cctpAmount * 10n,
+            destinationDomain: plan.destinationDomain,
+            mintRecipient: plan.mintRecipient,
+            destinationCaller: plan.destinationCaller,
+            maxFeeStroops: plan.maxFee * 10n,
+            minFinalityThreshold: plan.minFinalityThreshold,
+            hookData: plan.hookData.length > 0 ? plan.hookData : undefined,
+            burnToken: plan.burnToken,
           });
         } catch (e) {
           return Promise.reject(e instanceof Error ? e : new Error(String(e)));

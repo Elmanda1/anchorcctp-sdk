@@ -1,10 +1,19 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Account, Contract, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
-import { IdempotencyConflictError, resolveOutboundContracts, type SendParams, type SendResult } from '@anchor-cctp/core-sdk';
+import { Account, Address, Contract, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import {
+  IdempotencyConflictError,
+  buildApproveXdr,
+  buildDepositForBurnXdr,
+  encodeHookData,
+  planSend,
+  resolveOutboundContracts,
+  type SendParams,
+  type SendResult,
+} from '@anchor-cctp/core-sdk';
 import { createServer } from 'node:http';
-import { assertExpectedSendTx, defaultDeps, runSendCommand, type SendCommandDeps } from '../src/commands/send.js';
+import { assertExpectedSendTx, defaultDeps, runSendCommand, type ExpectedSendTx, type SendCommandDeps } from '../src/commands/send.js';
 import { runCli } from './helpers.js';
 
 const RECIPIENT = '0x000000000000000000000000000000000000dEaD';
@@ -13,12 +22,96 @@ const BASE = ['--amount', '1.5', '--to-domain', '6', '--recipient', RECIPIENT, '
 
 
 const TESTNET = resolveOutboundContracts('testnet');
-function buildTx(o: { source: string; contract?: string; fn?: string; fee?: string }): ReturnType<TransactionBuilder['build']> {
-  const op = new Contract(o.contract ?? TESTNET.tokenMessengerMinterV2).call(o.fn ?? 'deposit_for_burn', nativeToScVal(1, { type: 'u32' }));
-  return new TransactionBuilder(new Account(o.source, '1'), { fee: o.fee ?? '100000', networkPassphrase: Networks.TESTNET })
-    .addOperation(op)
+const PASSPHRASE = Networks.TESTNET;
+const SENDER = Keypair.fromSecret(SECRET).publicKey();
+const HOOK = Buffer.from('aabbcc', 'hex');
+
+function planFor(over: { hookData?: Buffer; maxFee?: bigint; amountStroops?: bigint; recipient?: string; domain?: number } = {}) {
+  return planSend({
+    amountStroops: over.amountStroops ?? 15_000_000n,
+    destinationDomain: over.domain ?? 6,
+    mintRecipient: over.recipient ?? RECIPIENT,
+    maxFee: over.maxFee ?? 10_000n,
+    ...(over.hookData ? { hookData: over.hookData } : {}),
+    sourceAccount: SENDER,
+    network: 'testnet',
+  });
+}
+
+function expectedFor(plan = planFor(), source = SENDER): ExpectedSendTx {
+  return {
+    passphrase: PASSPHRASE,
+    source,
+    contracts: TESTNET,
+    xlmFeeCapStroops: 100_000_000n,
+    burnAmountStroops: plan.cctpAmount * 10n,
+    destinationDomain: plan.destinationDomain,
+    mintRecipient: plan.mintRecipient,
+    destinationCaller: plan.destinationCaller,
+    maxFeeStroops: plan.maxFee * 10n,
+    minFinalityThreshold: plan.minFinalityThreshold,
+    hookData: plan.hookData.length > 0 ? plan.hookData : undefined,
+    burnToken: plan.burnToken,
+  };
+}
+
+function depositXdr(plan = planFor(), source = SENDER): string {
+  return buildDepositForBurnXdr({ plan, sourceAccount: source, sourceSequence: '1', networkPassphrase: PASSPHRASE });
+}
+function approveXdr(plan = planFor(), source = SENDER): string {
+  return buildApproveXdr({ plan, sourceAccount: source, sourceSequence: '1', networkPassphrase: PASSPHRASE, expirationLedger: 1000 });
+}
+
+/** Builds a real invokeHostFunction tx from raw parts, optionally with auth entries and extra ops. */
+function rawTx(o: {
+  source?: string;
+  contract?: string;
+  fn?: string;
+  args?: xdr.ScVal[];
+  auth?: xdr.SorobanAuthorizationEntry[];
+  fee?: string;
+  extraOps?: number;
+}): string {
+  const base = new Contract(o.contract ?? TESTNET.tokenMessengerMinterV2).call(o.fn ?? 'deposit_for_burn', ...(o.args ?? []));
+  const func = base.body().invokeHostFunctionOp().hostFunction();
+  const b = new TransactionBuilder(new Account(o.source ?? SENDER, '1'), { fee: o.fee ?? '100000', networkPassphrase: PASSPHRASE });
+  b.addOperation(Operation.invokeHostFunction({ func, auth: o.auth ?? [] }));
+  for (let i = 0; i < (o.extraOps ?? 0); i++) b.addOperation(Operation.invokeHostFunction({ func, auth: [] }));
+  return b.setTimeout(30).build().toXDR();
+}
+
+function invocationFor(xdrStr: string, subs: xdr.SorobanAuthorizedInvocation[] = []): xdr.SorobanAuthorizedInvocation {
+  const tx = TransactionBuilder.fromXDR(xdrStr, PASSPHRASE);
+  const op = tx.operations[0];
+  if (op?.type !== 'invokeHostFunction') throw new Error('test setup');
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(op.func.invokeContract()),
+    subInvocations: subs,
+  });
+}
+function authEntry(inv: xdr.SorobanAuthorizedInvocation, kind: 'source' | 'address' = 'source'): xdr.SorobanAuthorizationEntry {
+  const credentials =
+    kind === 'source'
+      ? xdr.SorobanCredentials.sorobanCredentialsSourceAccount()
+      : xdr.SorobanCredentials.sorobanCredentialsAddress(
+          new xdr.SorobanAddressCredentials({
+            address: Address.fromString(Keypair.random().publicKey()).toScAddress(),
+            nonce: new xdr.Int64(1),
+            signatureExpirationLedger: 100,
+            signature: xdr.ScVal.scvVoid(),
+          })
+        );
+  return new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation: inv });
+}
+function withAuth(xdrStr: string, auth: xdr.SorobanAuthorizationEntry[]): string {
+  const tx = TransactionBuilder.fromXDR(xdrStr, PASSPHRASE);
+  const op = tx.operations[0];
+  if (op?.type !== 'invokeHostFunction') throw new Error('test setup');
+  return new TransactionBuilder(new Account(SENDER, '1'), { fee: '100000', networkPassphrase: PASSPHRASE })
+    .addOperation(Operation.invokeHostFunction({ func: op.func, auth }))
     .setTimeout(30)
-    .build();
+    .build()
+    .toXDR();
 }
 
 function result(over: Partial<SendResult> = {}): SendResult {
@@ -98,11 +191,9 @@ describe('send command (in-process)', () => {
   test('the signer signs the transaction XDR with the env key', async () => {
     const { deps, calls } = fakes();
     await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps);
-    const kp = Keypair.fromSecret(SECRET);
-    const tx = buildTx({ source: kp.publicKey() });
     const first = calls[0];
     if (!first) throw new Error('send was not called');
-    const signed = await first.signer(tx.toXDR());
+    const signed = await first.signer(depositXdr());
     expect(TransactionBuilder.fromXDR(signed, Networks.TESTNET).signatures).toHaveLength(1);
   });
 
@@ -268,7 +359,6 @@ describe('send command (in-process)', () => {
     expect(out).toBe('');
   });
   describe('signer refuses unexpected transactions', () => {
-    const kp = Keypair.fromSecret(SECRET);
     const signerOf = async (extra: string[] = []) => {
       const { deps, calls } = fakes();
       await runSendCommand([...BASE, '--max-fee', '0.01', ...extra, ...store()], deps);
@@ -278,22 +368,32 @@ describe('send command (in-process)', () => {
     };
     const other = Keypair.random().publicKey();
     test.each([
-      ['a foreign contract', { source: kp.publicKey(), contract: TESTNET.messageTransmitterV2 }],
-      ['a wrong function', { source: kp.publicKey(), fn: 'transfer' }],
-      ['a different source', { source: other }],
-      ['a fee over the cap', { source: kp.publicKey(), fee: '100000001' }],
-    ])('refuses %s', async (_n, o) => {
+      ['a foreign contract', rawTx({ contract: TESTNET.messageTransmitterV2 })],
+      ['a wrong function', rawTx({ fn: 'transfer' })],
+      ['a different source', depositXdr(planFor(), other)],
+      ['a fee over the cap', rawTx({ fee: '100000001' })],
+    ])('refuses %s', async (_n, x) => {
       const signer = await signerOf();
-      await expect(signer(buildTx(o).toXDR())).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
+      await expect(signer(x)).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
     });
-    test('accepts approve on the USDC SAC and a fee at the cap', async () => {
+    test('accepts the planned deposit and approve from the flags', async () => {
       const signer = await signerOf();
-      const xdr = buildTx({ source: kp.publicKey(), contract: TESTNET.usdcSac, fn: 'approve', fee: '100000000' }).toXDR();
-      expect(TransactionBuilder.fromXDR(await signer(xdr), Networks.TESTNET).signatures).toHaveLength(1);
+      expect(TransactionBuilder.fromXDR(await signer(depositXdr()), PASSPHRASE).signatures).toHaveLength(1);
+      expect(TransactionBuilder.fromXDR(await signer(approveXdr()), PASSPHRASE).signatures).toHaveLength(1);
+    });
+    test('metadata flags pin the hook deposit end to end', async () => {
+      const signer = await signerOf(['--memo', 'hi']);
+      const hook = Buffer.from(encodeHookData({ metadata: { memo: { type: 'text', value: 'hi' } } }).slice(2), 'hex');
+      expect(TransactionBuilder.fromXDR(await signer(depositXdr(planFor({ hookData: hook }))), PASSPHRASE).signatures).toHaveLength(1);
+      await expect(signer(depositXdr())).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
+    });
+    test('refuses a deposit whose amount differs from the --amount flag', async () => {
+      const signer = await signerOf();
+      await expect(signer(depositXdr(planFor({ amountStroops: 20_000_000n })))).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
     });
     test('--max-xlm-fee lowers the cap', async () => {
       const signer = await signerOf(['--max-xlm-fee', '0.001']);
-      await expect(signer(buildTx({ source: kp.publicKey() }).toXDR())).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
+      await expect(signer(depositXdr())).rejects.toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
     });
     test('invalid --max-xlm-fee is INVALID_OPTION_VALUE', async () => {
       const { deps } = fakes();
@@ -302,7 +402,7 @@ describe('send command (in-process)', () => {
     });
     test('command reports UNEXPECTED_TRANSACTION without the XDR', async () => {
       const { deps } = fakes();
-      const bad = buildTx({ source: other }).toXDR();
+      const bad = depositXdr(planFor(), other);
       (deps.send as jest.Mock).mockImplementationOnce((p: SendParams) => p.signer(bad).then(() => result()));
       expect(await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps)).toBe(1);
       const o = JSON.parse(out);
@@ -338,22 +438,127 @@ describe('send command (in-process)', () => {
 
   describe('assertExpectedSendTx', () => {
     const kp = Keypair.random();
-    const opts = { passphrase: Networks.TESTNET, source: kp.publicKey(), contracts: TESTNET, maxFeeStroops: 100_000_000n };
-    test('passes for a planned burn', () => {
-      expect(() => { assertExpectedSendTx(buildTx({ source: kp.publicKey() }).toXDR(), opts); }).not.toThrow();
+    const exp = expectedFor();
+    const bad = (x: string, e: ExpectedSendTx = exp, re = /unexpected/i) => {
+      expect(() => { assertExpectedSendTx(x, e); }).toThrow(re);
+    };
+    const argsOf = (x: string): xdr.ScVal[] => {
+      const op = TransactionBuilder.fromXDR(x, PASSPHRASE).operations[0];
+      if (op?.type !== 'invokeHostFunction') throw new Error('test setup');
+      return op.func.invokeContract().args();
+    };
+    const replaceArg = (x: string, i: number, v: xdr.ScVal, fn = 'deposit_for_burn', contract?: string): string => {
+      const a = [...argsOf(x)];
+      a[i] = v;
+      return rawTx({ fn, args: a, ...(contract ? { contract } : {}) });
+    };
+
+    test('passes for the planned deposit', () => {
+      expect(() => { assertExpectedSendTx(depositXdr(), exp); }).not.toThrow();
+    });
+    test('passes for the planned hook deposit', () => {
+      const plan = planFor({ hookData: HOOK });
+      expect(() => { assertExpectedSendTx(depositXdr(plan), expectedFor(plan)); }).not.toThrow();
+    });
+    test('passes for the planned approve', () => {
+      expect(() => { assertExpectedSendTx(approveXdr(), exp); }).not.toThrow();
     });
     test('rejects a non-invokeHostFunction operation', () => {
-      const tx = new TransactionBuilder(new Account(kp.publicKey(), '1'), { fee: '100', networkPassphrase: Networks.TESTNET })
+      const tx = new TransactionBuilder(new Account(SENDER, '1'), { fee: '100', networkPassphrase: PASSPHRASE })
         .addOperation(Operation.bumpSequence({ bumpTo: '10' }))
         .setTimeout(30)
         .build();
-      expect(() => { assertExpectedSendTx(tx.toXDR(), opts); }).toThrow(/UNEXPECTED|unexpected/i);
+      bad(tx.toXDR());
     });
     test('rejects a fee-bump transaction', () => {
-      const inner = buildTx({ source: kp.publicKey() });
+      const inner = TransactionBuilder.fromXDR(depositXdr(), PASSPHRASE);
+      if ('innerTransaction' in inner) throw new Error('test setup');
       inner.sign(kp);
-      const fb = TransactionBuilder.buildFeeBumpTransaction(kp, '200000', inner, Networks.TESTNET);
-      expect(() => { assertExpectedSendTx(fb.toXDR(), opts); }).toThrow(/fee-bump/i);
+      const fb = TransactionBuilder.buildFeeBumpTransaction(kp, '200000', inner, PASSPHRASE);
+      bad(fb.toXDR(), exp, /fee-bump/i);
+    });
+    test('rejects two operations', () => {
+      bad(rawTx({ args: argsOf(depositXdr()), extraOps: 1 }), exp, /exactly one/i);
+    });
+
+    describe('deposit arguments', () => {
+      const dep = depositXdr();
+      test.each([
+        ['amount', replaceArg(dep, 1, nativeToScVal(999n, { type: 'i128' })), /amount/],
+        ['destination domain', replaceArg(dep, 2, nativeToScVal(7, { type: 'u32' })), /domain/],
+        ['mint recipient', replaceArg(dep, 3, nativeToScVal(Buffer.alloc(32, 9), { type: 'bytes' })), /recipient/],
+        ['burn token', replaceArg(dep, 4, Address.fromString(TESTNET.messageTransmitterV2).toScVal()), /token/],
+        ['destination caller', replaceArg(dep, 5, nativeToScVal(Buffer.alloc(32, 9), { type: 'bytes' })), /caller/],
+        ['max fee', replaceArg(dep, 6, nativeToScVal(999n, { type: 'i128' })), /max fee/],
+        ['finality threshold', replaceArg(dep, 7, nativeToScVal(1000, { type: 'u32' })), /finality/],
+        ['caller account', replaceArg(dep, 0, Address.fromString(Keypair.random().publicKey()).toScVal()), /caller account/],
+      ])('rejects a wrong %s without echoing values', (_n, x, re) => {
+        bad(x, exp, re);
+      });
+      test('rejects a missing argument', () => {
+        bad(rawTx({ args: argsOf(dep).slice(0, 7) }), exp, /8 arguments/);
+      });
+      test('rejects deposit_for_burn on the USDC SAC', () => {
+        bad(rawTx({ contract: TESTNET.usdcSac, args: argsOf(dep) }), exp, /messenger/);
+      });
+      test('rejects the hook variant when no hook was planned', () => {
+        const x = rawTx({ fn: 'deposit_for_burn_with_hook', args: [...argsOf(dep), nativeToScVal(HOOK, { type: 'bytes' })] });
+        bad(x, exp, /hook/);
+      });
+      test('rejects plain deposit when a hook was planned', () => {
+        bad(dep, expectedFor(planFor({ hookData: HOOK })), /hook/);
+      });
+      test('rejects a hook deposit with different hook data', () => {
+        const plan = planFor({ hookData: HOOK });
+        const x = depositXdr(plan);
+        const wrong = replaceArg(x, 8, nativeToScVal(Buffer.from('dd', 'hex'), { type: 'bytes' }), 'deposit_for_burn_with_hook');
+        bad(wrong, expectedFor(plan), /hook/);
+      });
+    });
+
+    describe('approve arguments', () => {
+      const app = approveXdr();
+      test('rejects a wrong spender', () => {
+        bad(replaceArg(app, 1, Address.fromString(Keypair.random().publicKey()).toScVal(), 'approve', TESTNET.usdcSac), exp, /spender/);
+      });
+      test('rejects a wrong amount', () => {
+        bad(replaceArg(app, 2, nativeToScVal(1n, { type: 'i128' }), 'approve', TESTNET.usdcSac), exp, /amount/);
+      });
+      test('rejects a wrong owner', () => {
+        bad(replaceArg(app, 0, Address.fromString(Keypair.random().publicKey()).toScVal(), 'approve', TESTNET.usdcSac), exp, /from/);
+      });
+      test('rejects a non-numeric expiration ledger', () => {
+        bad(replaceArg(app, 3, nativeToScVal('x', { type: 'string' }), 'approve', TESTNET.usdcSac), exp, /expiration/);
+      });
+      test('rejects approve on the messenger contract', () => {
+        bad(rawTx({ fn: 'approve', args: argsOf(app) }), exp, /USDC/);
+      });
+      test('rejects a wrong argument count', () => {
+        bad(rawTx({ contract: TESTNET.usdcSac, fn: 'approve', args: argsOf(app).slice(0, 3) }), exp, /4 arguments/);
+      });
+    });
+
+    describe('auth entries', () => {
+      const dep = depositXdr();
+      test('accepts an entry matching the op', () => {
+        const x = withAuth(dep, [authEntry(invocationFor(dep))]);
+        expect(() => { assertExpectedSendTx(x, exp); }).not.toThrow();
+      });
+      test('rejects an entry for a different invocation', () => {
+        const other = rawTx({ contract: TESTNET.usdcSac, fn: 'transfer', args: argsOf(dep) });
+        bad(withAuth(dep, [authEntry(invocationFor(other))]), exp, /authorization/);
+      });
+      test('rejects an entry with a sub-invocation', () => {
+        const sub = invocationFor(rawTx({ contract: TESTNET.usdcSac, fn: 'approve', args: argsOf(approveXdr()) }));
+        bad(withAuth(dep, [authEntry(invocationFor(dep, [sub]))]), exp, /sub-invocation/);
+      });
+      test('rejects an entry with address credentials', () => {
+        bad(withAuth(dep, [authEntry(invocationFor(dep), 'address')]), exp, /credentials/);
+      });
+      test('rejects when any one of several entries is bad', () => {
+        const other = rawTx({ contract: TESTNET.usdcSac, fn: 'transfer', args: argsOf(dep) });
+        bad(withAuth(dep, [authEntry(invocationFor(dep)), authEntry(invocationFor(other))]), exp, /authorization/);
+      });
     });
   });
 });
