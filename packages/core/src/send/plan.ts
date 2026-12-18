@@ -38,15 +38,27 @@ export interface SendPlan {
   burnToken: string;
 }
 
-function decodeHexRecipient(raw: string): Buffer | undefined {
+function stripHexPrefix(raw: string): string {
   const trimmed = raw.trim();
-  let hex = trimmed.startsWith('0x') || trimmed.startsWith('0X') ? trimmed.slice(2) : trimmed;
-  if (hex.length === 40) {
-    hex = hex.padStart(64, '0');
-  }
-  if (hex.length !== 64 || !/^[0-9a-fA-F]+$/.test(hex)) return undefined;
+  return trimmed.startsWith('0x') || trimmed.startsWith('0X') ? trimmed.slice(2) : trimmed;
+}
+
+/** Hex of exactly `digits` digits (optional 0x), no padding. */
+function decodeHexRecipient(raw: string, digits: 40 | 64): Buffer | undefined {
+  const hex = stripHexPrefix(raw);
+  if (hex.length !== digits || !/^[0-9a-fA-F]+$/.test(hex)) return undefined;
   return Buffer.from(hex, 'hex');
 }
+
+/** EVM: 20-byte address (left-padded) or a 32-byte value whose top 12 bytes are zero. */
+function decodeEvmRecipient(raw: string): Buffer | undefined {
+  const short = decodeHexRecipient(raw, 40);
+  if (short) return Buffer.concat([Buffer.alloc(12, 0), short]);
+  const full = decodeHexRecipient(raw, 64);
+  return full?.subarray(0, 12).every((b) => b === 0) ? full : undefined;
+}
+
+const CAIRO_ADDRESS_LIMIT = 2n ** 251n;
 
 /** A 32-byte key is 32–44 base58 chars; checking first keeps the quadratic decoder off long input. */
 const BASE58_KEY_MIN_LEN = 32;
@@ -64,23 +76,52 @@ function decodeBase58Recipient(raw: string): Buffer | undefined {
 }
 
 /**
- * EVM destinations take hex (20 or 32 bytes), Solana (SVM) takes a base58 32-byte key, and
- * other networks accept either 32-byte form. The destination's networkType decides, so a
- * recipient meant for one network is never silently reinterpreted for another.
+ * Each destination accepts only its own native recipient format; the networkType decides, so a
+ * recipient meant for one network is never padded or reinterpreted for another.
+ * - EVM: hex, 40 digits (left-padded) or 64 digits whose top 12 bytes are zero (the mint uses only the low 20).
+ * - SVM: base58 32-byte key.
+ * - Move (Sui, Aptos): hex, exactly 64 digits. A 20-byte EVM address is rejected, never padded.
+ * - Cairo (Starknet): hex, exactly 64 digits and below 2^251 (ContractAddress range).
+ * - Any other networkType fails closed with DestinationNotSupportedError.
  */
-function encodeRecipientBytes32(raw: string, fieldName: string, networkType: string): Buffer {
-  const expected =
-    networkType === 'EVM'
-      ? 'a 20-byte or 32-byte hex address'
-      : networkType === 'SVM'
-        ? 'a base58-encoded 32-byte public key'
-        : 'a 32-byte hex address or a base58-encoded 32-byte key';
-  const buf =
-    networkType === 'EVM'
-      ? decodeHexRecipient(raw)
-      : networkType === 'SVM'
-        ? decodeBase58Recipient(raw)
-        : (decodeHexRecipient(raw) ?? decodeBase58Recipient(raw));
+function encodeRecipientBytes32(
+  raw: string,
+  fieldName: string,
+  networkType: string,
+  destinationDomain: number
+): Buffer {
+  let expected: string;
+  let buf: Buffer | undefined;
+  switch (networkType) {
+    case 'EVM':
+      expected = 'a 20-byte hex address (40 hex digits) or a 32-byte hex value with 12 zero high bytes';
+      buf = decodeEvmRecipient(raw);
+      break;
+    case 'SVM':
+      expected = 'a base58-encoded 32-byte public key';
+      buf = decodeBase58Recipient(raw);
+      break;
+    case 'Move':
+    case 'Cairo': {
+      expected = 'a 32-byte hex address (64 hex digits)';
+      buf = decodeHexRecipient(raw, 64);
+      if (buf && networkType === 'Cairo' && BigInt('0x' + buf.toString('hex')) >= CAIRO_ADDRESS_LIMIT) {
+        throw new InvalidAddressError(raw, `${fieldName} must be below 2^251 for a Cairo destination`);
+      }
+      if (!buf && /^[0-9a-fA-F]{40}$/.test(stripHexPrefix(raw))) {
+        throw new InvalidAddressError(
+          raw,
+          `${fieldName} must be ${expected} for a ${networkType} destination; a 20-byte EVM address is not valid there`
+        );
+      }
+      break;
+    }
+    default:
+      throw new DestinationNotSupportedError(
+        destinationDomain,
+        `unsupported networkType ${networkType} for recipient encoding`
+      );
+  }
   if (!buf) {
     throw new InvalidAddressError(raw, `${fieldName} must be ${expected} for a ${networkType} destination`);
   }
@@ -121,9 +162,9 @@ export function planSend(input: PlanSendInput): SendPlan {
     );
   }
 
-  const mintRecipient = encodeRecipientBytes32(input.mintRecipient, 'mintRecipient', networkType);
+  const mintRecipient = encodeRecipientBytes32(input.mintRecipient, 'mintRecipient', networkType, input.destinationDomain);
   const destinationCaller = input.destinationCaller
-    ? encodeRecipientBytes32(input.destinationCaller, 'destinationCaller', networkType)
+    ? encodeRecipientBytes32(input.destinationCaller, 'destinationCaller', networkType, input.destinationDomain)
     : Buffer.alloc(32, 0);
 
   const contracts = resolveOutboundContracts(input.network);
