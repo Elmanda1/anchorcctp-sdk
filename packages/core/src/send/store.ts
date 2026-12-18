@@ -36,11 +36,12 @@ export interface OutboundStore {
   get(idempotencyKey: string): Promise<OutboundRecord | null> | OutboundRecord | null;
   put(record: OutboundRecord): Promise<void> | void;
   /**
-   * Optional exclusive in-flight claim on an idempotency key. Returns a release function, or
+   * Required exclusive in-flight claim on an idempotency key; send() refuses a store without it
+   * because concurrent calls with one key could otherwise burn twice. Returns a release function, or
    * `null` when another send() already holds the key. send() holds it across the whole burn
    * submission and releases it in `finally`, so concurrent callers can never both burn.
    */
-  lock?(
+  lock(
     idempotencyKey: string
   ): Promise<(() => void) | null> | ((() => void) | null);
 }

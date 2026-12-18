@@ -392,6 +392,11 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
   if (!params.idempotencyKey) {
     throw new InvalidConfigError('idempotencyKey is required for outbound send()');
   }
+  if (typeof ctx.outboundStore.lock !== 'function') {
+    throw new InvalidConfigError(
+      'outboundStore.lock is missing: without an exclusive lock two send() calls with the same idempotencyKey can both burn. Implement lock(idempotencyKey) returning a release function, or null when the key is already held.'
+    );
+  }
 
   const hookData = encodeMetadata(params.metadata);
   const planInput = {
@@ -424,7 +429,7 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
     plan = planSend({ ...planInput, maxFee: params.maxFee });
   }
 
-  const release = ctx.outboundStore.lock ? await ctx.outboundStore.lock(params.idempotencyKey) : undefined;
+  const release = await ctx.outboundStore.lock(params.idempotencyKey);
   if (release === null) {
     throw new BurnFailedError(
       params.idempotencyKey,
@@ -434,7 +439,7 @@ export async function send(params: SendParams, ctx: SendContext): Promise<SendRe
   try {
     return await sendLocked(params, ctx, plan, hookData);
   } finally {
-    release?.();
+    release();
   }
 }
 

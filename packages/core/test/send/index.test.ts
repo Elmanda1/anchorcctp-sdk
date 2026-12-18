@@ -825,6 +825,46 @@ describe('send() orchestration (S5)', () => {
     expect(sendSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a store without lock', async () => {
+    const rpcSpy = jest.fn();
+    const signer = jest.fn(async (x: string) => x);
+    const rpc = makeTransport(rpcSpy);
+    const touched = jest.fn();
+    const guarded = new Proxy(rpc, {
+      get: (target, prop, receiver) => {
+        touched(String(prop));
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const inner = new InMemoryOutboundStore();
+    const lockless = { get: (k: string) => inner.get(k), put: (r: Parameters<typeof inner.put>[0]) => inner.put(r) };
+    await expect(
+      send(
+        {
+          amountStroops: 10_000_000n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          maxFee: 100n,
+          idempotencyKey: 'idem-nolock',
+          sourceAccount,
+          signer,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc: guarded,
+          attestationClient: makeAttestationClient(),
+          outboundStore: lockless as unknown as InMemoryOutboundStore,
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+        }
+      )
+    ).rejects.toBeInstanceOf(InvalidConfigError);
+    expect(touched).not.toHaveBeenCalled();
+    expect(rpcSpy).not.toHaveBeenCalled();
+    expect(signer).not.toHaveBeenCalled();
+  });
+
   describe('USDC approve step (O4)', () => {
     function callOf(envelopeXdr: string) {
       const c = xdr.TransactionEnvelope.fromXDR(envelopeXdr, 'base64')
