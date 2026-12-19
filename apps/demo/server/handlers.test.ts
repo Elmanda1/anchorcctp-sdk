@@ -1,13 +1,16 @@
 // apps/demo/server/handlers.test.ts
 // Framework-free handler + KV store tests. Fake in-memory KV mirrors kv.ts.
 import { describe, it, expect, vi } from 'vitest';
-import { Keypair } from '@stellar/stellar-sdk';
+import { Keypair, Networks, TransactionBuilder, nativeToScVal, scValToNative } from '@stellar/stellar-sdk';
 import {
   buildCsp,
   CSP,
   handleFees,
   handleInitiate,
   handleSettle,
+  handleSendInitiate,
+  handleSendStatus,
+  handleSendSubmit,
   handleStatus,
   trustedClientIp,
   SECURITY_HEADERS,
@@ -21,6 +24,7 @@ import {
   MemoryIntentStore,
   MemoryLock,
   MemoryReplayStore,
+  MemorySendIntentStore,
   KvIntentStore,
   RedisReplayStore,
   assertColdStartEnv,
@@ -49,6 +53,9 @@ import feesEntry, { createHandler as createFeesRoute } from '../../../api/fees.j
 import initiateEntry, { createHandler as createInitiateRoute } from '../../../api/receive/initiate.js';
 import settleEntry, { createHandler as createSettleRoute } from '../../../api/receive/settle.js';
 import statusEntry, { createHandler as createStatusRoute } from '../../../api/receive/status.js';
+import sendInitiateEntry, { createHandler as createSendInitiateRoute } from '../../../api/send/initiate.js';
+import sendStatusEntry, { createHandler as createSendStatusRoute } from '../../../api/send/status.js';
+import sendSubmitEntry, { createHandler as createSendSubmitRoute } from '../../../api/send/submit.js';
 import { serverlessDeps, serverlessHeaders } from './serverless.js';
 
 /** Unique temp path for a real FileReplayStore (F1 tests). */
@@ -1831,5 +1838,290 @@ describe('vercel entrypoints', () => {
     expect(() =>
       serverlessDeps({ ...base, KV_REST_API_URL: 'https://kv.example', KV_REST_API_TOKEN: 'tok' }),
     ).toThrow(/STELLAR_SECRET/);
+  });
+});
+
+// ─── Outbound send API (Stellar → Base), unsigned XDR for Freighter ──────────
+
+describe('outbound send API', () => {
+  const kp = Keypair.random();
+  const SOURCE = kp.publicKey();
+  const EVM = '0x' + '11'.repeat(20);
+  const ORIGIN = 'http://localhost:5173';
+  const IRIS = 'https://iris-api-sandbox.circle.com';
+  // 100.0000007 USDC in stroops: 100_000_000 base-6 + 7 stroops of dust.
+  const STROOPS = '1000000007';
+  const HEADERS = serverlessHeaders({});
+  const get = (path: string) =>
+    new Request(`https://demo.anchorcctp.com${path}`, { headers: { 'x-real-ip': '9.9.9.9' } });
+  const post = (path: string, payload: unknown) =>
+    new Request(`https://demo.anchorcctp.com${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-real-ip': '9.9.9.9', origin: ORIGIN },
+      body: JSON.stringify(payload),
+    });
+
+  function fnOf(xdr: string): { name: string; args: unknown[] } {
+    const tx = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
+    const [first] = (tx as unknown as { operations: { func: { invokeContract(): { functionName(): Buffer; args(): never[] } } }[] })
+      .operations;
+    if (!first) throw new Error('no operation');
+    const op = first.func.invokeContract();
+    return { name: op.functionName().toString(), args: op.args().map((a) => scValToNative(a) as unknown) };
+  }
+
+  function fakeRpc(allowance: bigint) {
+    const submitted: string[] = [];
+    let confirm = 'SUCCESS';
+    let seq = 100;
+    return {
+      submitted,
+      setConfirm: (s: string) => { confirm = s; },
+      rpc: {
+        async simulateTransaction(xdr: string) {
+          if (fnOf(xdr).name === 'allowance') {
+            return { result: { retval: nativeToScVal(allowance, { type: 'i128' }) } };
+          }
+          return {};
+        },
+        assembleTransaction: (xdr: string) => xdr,
+        async sendTransaction(signed: string) {
+          submitted.push(signed);
+          return {
+            status: 'PENDING',
+            hash: TransactionBuilder.fromXDR(signed, Networks.TESTNET).hash().toString('hex'),
+          };
+        },
+        async getTransaction() { return { status: confirm }; },
+        async getAccountSequence() { return String(seq++); },
+        async getLatestLedger() { return 5000; },
+      },
+    };
+  }
+
+  function irisFetch(opts: { complete?: boolean } = {}): typeof fetch {
+    return (async (url: string) => {
+      if (url.includes('/v2/burn/USDC/fees/27/6')) {
+        return jsonResponse([{ finalityThreshold: 2000, minimumFee: 1 }]);
+      }
+      if (url.includes('/v2/messages/27')) {
+        return opts.complete === false
+          ? jsonResponse({ messages: [] }, 404)
+          : jsonResponse({
+              messages: [
+                {
+                  status: 'complete',
+                  attestation: '0x' + 'cd'.repeat(65),
+                  message: '0x' + 'ab'.repeat(150),
+                  decodedMessage: { destinationDomain: '6' },
+                },
+              ],
+            });
+      }
+      return jsonResponse({}, 404);
+    }) as unknown as typeof fetch;
+  }
+
+  function sendDeps(allowance: bigint, over: Partial<HandlerDeps> = {}, irisOpts: { complete?: boolean } = {}) {
+    const t = fakeRpc(allowance);
+    let n = 0;
+    const deps = fakeDeps({
+      attestationBaseUrl: IRIS,
+      fetch: irisFetch(irisOpts),
+      allowedOrigins: [ORIGIN],
+      newIntentId: () => `send_${String(++n)}`,
+      sendIntents: new MemorySendIntentStore(),
+      settleTransport: {
+        sponsorAccount: G,
+        rpc: t.rpc,
+        readSequence: async () => '1',
+        networkPassphrase: Networks.TESTNET,
+      },
+      ...over,
+    });
+    return { deps, ...t };
+  }
+
+  const body = (over: Record<string, unknown> = {}) => ({
+    sourceAccount: SOURCE,
+    amount: STROOPS,
+    destinationDomain: 6,
+    mintRecipient: EVM,
+    origin: ORIGIN,
+    ip: '9.9.9.9',
+    ...over,
+  });
+
+  const sign = (xdr: string): string => {
+    const tx = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
+    tx.sign(kp);
+    return tx.toXDR();
+  };
+
+  const bodyOf = (r: HandlerResult) => r.body as Record<string, any>;
+
+  it('send initiate returns unsigned deposit_for_burn XDR', async () => {
+    const { deps } = sendDeps(10n ** 12n);
+    const res = await handleSendInitiate(body(), deps);
+    expect(res.status).toBe(200);
+    const b = bodyOf(res);
+    expect(b.step).toBe('burn');
+    expect(b.intentId).toBe('send_1');
+    expect(b.networkPassphrase).toBe(Networks.TESTNET);
+    const { name, args } = fnOf(b.xdr);
+    expect(name).toBe('deposit_for_burn');
+    // (caller, amount, destination_domain, mint_recipient, burn_token, destination_caller, max_fee, min_finality)
+    expect(args[0]).toBe(SOURCE);
+    expect(args[1]).toBe(1_000_000_000n); // 100_000_000 base-6 * 10
+    expect(args[2]).toBe(6);
+    expect(Buffer.from(args[3] as Uint8Array).toString('hex')).toBe('00'.repeat(12) + '11'.repeat(20));
+    expect(args[6]).toBe(200_000n); // ceil(100_000_000 * (1+1) bps) = 20_000 base-6, *10
+    expect(args[7]).toBe(2000);
+    // unsigned and bigint-safe preview
+    expect(TransactionBuilder.fromXDR(b.xdr, Networks.TESTNET).signatures).toHaveLength(0);
+    expect(b.preview).toMatchObject({
+      cctpAmount: '100000000',
+      dustStroops: '7',
+      maxFee: '20000',
+      minimumFeeBps: 1,
+    });
+  });
+
+  it('send initiate asks for an approve when the allowance is short, then submit returns the burn XDR', async () => {
+    const { deps, submitted } = sendDeps(0n);
+    const init = bodyOf(await handleSendInitiate(body(), deps));
+    expect(init.step).toBe('approve');
+    const approve = fnOf(init.xdr);
+    expect(approve.name).toBe('approve');
+    expect(approve.args[2]).toBe(1_000_000_000n); // exactly the burn amount
+    expect(approve.args[3]).toBe(6000); // latest ledger 5000 + bounded expiry
+
+    const sub = await handleSendSubmit(
+      { intentId: init.intentId, signedXdr: sign(init.xdr), origin: ORIGIN, ip: '9.9.9.9' },
+      deps,
+    );
+    expect(sub.status).toBe(200);
+    expect(submitted).toHaveLength(1);
+    expect(bodyOf(sub).step).toBe('burn');
+    expect(fnOf(bodyOf(sub).xdr).name).toBe('deposit_for_burn');
+  });
+
+  it('send initiate with a memo builds deposit_for_burn_with_hook', async () => {
+    const { deps } = sendDeps(10n ** 12n);
+    const res = bodyOf(await handleSendInitiate(body({ memo: 'invoice-42' }), deps));
+    const { name, args } = fnOf(res.xdr);
+    expect(name).toBe('deposit_for_burn_with_hook');
+    expect(Buffer.from(args[8] as Uint8Array).toString('latin1')).toContain('invoice-42');
+  });
+
+  it('send submit rejects a signed XDR for a different transaction and submits nothing', async () => {
+    const a = sendDeps(10n ** 12n);
+    const first = bodyOf(await handleSendInitiate(body(), a.deps));
+    const other = bodyOf(await handleSendInitiate(body({ amount: '2000000000' }), a.deps));
+    const res = await handleSendSubmit(
+      { intentId: first.intentId, signedXdr: sign(other.xdr), origin: ORIGIN, ip: '9.9.9.9' },
+      a.deps,
+    );
+    expect(res.status).toBe(400);
+    expect(bodyOf(res).error.code).toBe('XDR_MISMATCH');
+    expect(a.submitted).toHaveLength(0);
+  });
+
+  it('send submit rejects unknown intents and garbage XDR', async () => {
+    const { deps, submitted } = sendDeps(10n ** 12n);
+    const unknown = await handleSendSubmit({ intentId: 'nope', signedXdr: 'AAAA', origin: ORIGIN, ip: '1.1.1.1' }, deps);
+    expect(unknown.status).toBe(404);
+    const init = bodyOf(await handleSendInitiate(body(), deps));
+    const garbage = await handleSendSubmit({ intentId: init.intentId, signedXdr: 'not-xdr', origin: ORIGIN, ip: '1.1.1.1' }, deps);
+    expect(garbage.status).toBe(400);
+    expect(submitted).toHaveLength(0);
+  });
+
+  it('send initiate rejects bad domain, bad amounts and bad addresses', async () => {
+    const { deps } = sendDeps(10n ** 12n, { maxMintBase6: 50_000_000n });
+    const cases: [Record<string, unknown>, number, string][] = [
+      [{ destinationDomain: 0 }, 400, 'INVALID_PARAMS'],
+      [{ destinationDomain: 5 }, 400, 'INVALID_PARAMS'],
+      [{ amount: '0' }, 400, 'INVALID_PARAMS'],
+      [{ amount: '-5' }, 400, 'INVALID_PARAMS'],
+      [{ amount: '1.5' }, 400, 'INVALID_PARAMS'],
+      [{ amount: 100 }, 400, 'INVALID_PARAMS'],
+      [{ amount: '5' }, 400, 'INVALID_PARAMS'], // below one micro-USDC
+      [{ amount: STROOPS }, 400, 'AMOUNT_TOO_LARGE'],
+      [{ mintRecipient: '0x1234' }, 400, 'INVALID_PARAMS'],
+      [{ mintRecipient: 'G' + 'A'.repeat(55) }, 400, 'INVALID_PARAMS'],
+      [{ sourceAccount: 'GNOPE' }, 400, 'INVALID_PARAMS'],
+      [{ memo: 'x'.repeat(200) }, 400, 'INVALID_PARAMS'],
+      [{ origin: 'https://evil.example' }, 403, 'FORBIDDEN'],
+    ];
+    for (const [over, status, code] of cases) {
+      const res = await handleSendInitiate(body(over), deps);
+      expect([JSON.stringify(over), res.status]).toEqual([JSON.stringify(over), status]);
+      expect(bodyOf(res).error.code).toBe(code);
+    }
+  });
+
+  it('send status reports attesting until Iris has a complete message, then the mint inputs', async () => {
+    const pending = sendDeps(10n ** 12n, {}, { complete: false });
+    const init = bodyOf(await handleSendInitiate(body(), pending.deps));
+    const burn = await handleSendSubmit(
+      { intentId: init.intentId, signedXdr: sign(init.xdr), origin: ORIGIN, ip: '9.9.9.9' },
+      pending.deps,
+    );
+    const { burnTxHash } = bodyOf(burn);
+    const wait = await handleSendStatus({ burnTxHash, ip: '9.9.9.9' }, pending.deps);
+    expect(bodyOf(wait)).toEqual({ status: 'attesting' });
+
+    const done = { ...pending.deps, fetch: irisFetch() };
+    const ready = await handleSendStatus({ intentId: init.intentId, ip: '9.9.9.9' }, done);
+    expect(bodyOf(ready)).toEqual({
+      status: 'attested',
+      message: '0x' + 'ab'.repeat(150),
+      attestation: '0x' + 'cd'.repeat(65),
+      destinationDomain: 6,
+      mintRecipient: EVM,
+    });
+  });
+
+  it('send submit replayed after the burn returns the stored result without resubmitting', async () => {
+    const { deps, submitted } = sendDeps(10n ** 12n);
+    const init = bodyOf(await handleSendInitiate(body(), deps));
+    const signedXdr = sign(init.xdr);
+    const first = await handleSendSubmit({ intentId: init.intentId, signedXdr, origin: ORIGIN, ip: '9.9.9.9' }, deps);
+    const again = await handleSendSubmit({ intentId: init.intentId, signedXdr, origin: ORIGIN, ip: '9.9.9.9' }, deps);
+    expect(bodyOf(first)).toMatchObject({ step: 'attesting' });
+    expect(again.body).toEqual(first.body);
+    expect(submitted).toHaveLength(1);
+  });
+
+  it('send submit reports an unconfirmed transaction and keeps the intent retryable', async () => {
+    const { deps, setConfirm } = sendDeps(10n ** 12n, { sendConfirm: { maxAttempts: 1, pollMs: 0 } });
+    const init = bodyOf(await handleSendInitiate(body(), deps));
+    setConfirm('NOT_FOUND');
+    const res = await handleSendSubmit({ intentId: init.intentId, signedXdr: sign(init.xdr), origin: ORIGIN, ip: '9.9.9.9' }, deps);
+    expect(res.status).toBe(502);
+    expect(bodyOf(res).error.code).toBe('TX_UNCONFIRMED');
+  });
+
+  it('send routes: wrappers pass through to the handlers', async () => {
+    const { deps } = sendDeps(10n ** 12n);
+    const res = await createSendInitiateRoute(deps, HEADERS)(
+      new Request('https://demo.anchorcctp.com/api/send/initiate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: ORIGIN },
+        body: JSON.stringify({ sourceAccount: SOURCE, amount: STROOPS, destinationDomain: 6, mintRecipient: EVM }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { step: string }).step).toBe('burn');
+    const status = await createSendStatusRoute(deps, HEADERS)(get('/api/send/status'));
+    expect(status.status).toBe(400);
+    const submit = await createSendSubmitRoute(deps, HEADERS)(post('/api/send/submit', {}));
+    expect(submit.status).toBe(400);
+    expect((await sendInitiateEntry.fetch(new Request('https://x/api/send/initiate'))).status).toBe(405);
+    expect((await sendSubmitEntry.fetch(new Request('https://x/api/send/submit'))).status).toBe(405);
+    expect(
+      (await sendStatusEntry.fetch(new Request('https://x/api/send/status', { method: 'POST' }))).status,
+    ).toBe(405);
   });
 });

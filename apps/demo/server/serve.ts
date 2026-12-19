@@ -10,13 +10,16 @@ import {
   buildCsp,
   handleFees,
   handleInitiate,
+  handleSendInitiate,
+  handleSendStatus,
+  handleSendSubmit,
   handleSettle,
   handleStatus,
   trustedClientIp,
   NO_STORE,
 } from './handlers.js';
 import type { HandlerDeps, HandlerResult } from './handlers.js';
-import { MemoryBuckets, MemoryFeeCache, MemoryIntentStore, MemoryLock, SETTLE_MAX_RETRIES } from './kv.js';
+import { MemoryBuckets, MemoryFeeCache, MemoryIntentStore, MemoryLock, MemorySendIntentStore, SETTLE_MAX_RETRIES } from './kv.js';
 import { Horizon, Networks } from '@stellar/stellar-sdk';
 
 // ─── Env ─────────────────────────────────────────────────────────────────────
@@ -91,6 +94,7 @@ const handlerDeps: HandlerDeps = {
   locks: new MemoryLock(),
   buckets: new MemoryBuckets(),
   feeCache: new MemoryFeeCache(),
+  sendIntents: new MemorySendIntentStore(),
   cctp: cctpClient ? cctpClient.client : simCctp,
   attestationBaseUrl: env.CIRCLE_ATTESTATION_BASE_URL,
   allowedOrigins: ALLOWED_ORIGINS,
@@ -258,6 +262,37 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     sendHandlerResult(
       res,
       await handleSettle({ ...(parsed as Record<string, unknown>), ip: getIp(req) }, handlerDeps),
+    );
+    return;
+  }
+
+  // ─── Outbound send (Stellar -> Base): unsigned XDR out, signed XDR in ─
+  if (method === 'GET' && url.startsWith('/api/send/status')) {
+    const q = parseQuery(url);
+    sendHandlerResult(res, await handleSendStatus({ ...q, ip: getIp(req) }, handlerDeps));
+    return;
+  }
+  if (method === 'POST' && url.startsWith('/api/send/initiate')) {
+    const parsed = await readJsonBody(req, res);
+    if (parsed === undefined) return;
+    sendHandlerResult(
+      res,
+      await handleSendInitiate(
+        { ...(parsed as Record<string, unknown>), origin: req.headers.origin, ip: getIp(req) },
+        handlerDeps,
+      ),
+    );
+    return;
+  }
+  if (method === 'POST' && url.startsWith('/api/send/submit')) {
+    const parsed = await readJsonBody(req, res);
+    if (parsed === undefined) return;
+    sendHandlerResult(
+      res,
+      await handleSendSubmit(
+        { ...(parsed as Record<string, unknown>), origin: req.headers.origin, ip: getIp(req) },
+        handlerDeps,
+      ),
     );
     return;
   }

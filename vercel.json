@@ -15,7 +15,10 @@
   ],
   "functions": {
     "api/receive/status.ts": { "maxDuration": 30 },
-    "api/receive/settle.ts": { "maxDuration": 300 }
+    "api/receive/settle.ts": { "maxDuration": 300 },
+    "api/send/initiate.ts": { "maxDuration": 30 },
+    "api/send/submit.ts": { "maxDuration": 60 },
+    "api/send/status.ts": { "maxDuration": 30 }
   },
   "headers": [
     {

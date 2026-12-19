@@ -4,12 +4,24 @@
 // call these; neither the request nor the response object leaks in here.
 // ponytail: server-only module — never bundled for browser.
 
-import { StrKey } from '@stellar/stellar-sdk';
+import { Networks, StrKey, TransactionBuilder, scValToNative, xdr } from '@stellar/stellar-sdk';
 import {
   assertSupportedDomain,
+  buildAllowanceQueryXdr,
+  buildApproveXdr,
+  buildDepositForBurnXdr,
+  encodeHookData,
   fetchTransferFee,
   normalizeBurnTxHash,
+  planSend,
+  resolveMaxFee,
+  AttestationClient,
+  AttestationRequestError,
   AttestationTimeoutError,
+  AttestationVerificationError,
+  DestinationNotSupportedError,
+  FastTransferUnsupportedError,
+  HookDataError,
   FeeUnavailableError,
   InvalidAddressError,
   InvalidAmountError,
@@ -21,6 +33,7 @@ import {
 } from '@anchor-cctp/core-sdk';
 import type {
   IReplayStoreAdapter,
+  SendPlan,
   ReceiveParams,
   ReceiveResult,
   SettlementRecord,
@@ -34,6 +47,8 @@ import type {
   FeeCacheEntry,
   IntentStore,
   LockStore,
+  SendIntent,
+  SendIntentStore,
   StoredIntent,
 } from './kv.js';
 import { DEFAULT_FAST_WINDOW_MS, FEE_CACHE_TTL_MS, SETTLE_LOCK_TTL_MS } from './kv.js';
@@ -147,6 +162,10 @@ export interface HandlerDeps {
   fastWindowMs?: number;
   /** Sponsor + Soroban transport + live sequence reader for the mint. */
   settleTransport?: SettleTransport;
+  /** Outbound send intents (Stellar -> Base). Absent ⇒ the send API answers 503. */
+  sendIntents?: SendIntentStore;
+  /** Confirmation polling for a relayed outbound transaction. Defaults: 20 polls, 1500 ms. */
+  sendConfirm?: { maxAttempts: number; pollMs: number };
 }
 
 interface AttestationProbe {
@@ -803,4 +822,437 @@ export async function handleFees(input: ApiInput, deps: HandlerDeps): Promise<Ha
     fastTierAvailable: entry.fast !== null,
     cachedAt: entry.cachedAt,
   });
+}
+
+
+// ─── Outbound send: Stellar → Base (Bridge Kit step flow) ────────────────────
+// approve → deposit_for_burn → attestation → (browser) mint. The server never signs
+// and never holds a user key: it prepares unsigned XDR, relays the signed envelope
+// after proving it is the transaction it prepared, and reports attestation status.
+
+/** The demo only sends to Base (domain 6 on both Base mainnet and Base Sepolia). */
+export const SEND_DESTINATION_DOMAIN = 6;
+const STELLAR_DOMAIN = 27;
+const MAX_MEMO_CHARS = 64;
+const APPROVE_EXPIRY_LEDGERS = 1000;
+const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+const AMOUNT_RE = /^[0-9]{1,25}$/;
+const STELLAR_TX_HASH_RE = /^[0-9a-f]{64}$/;
+
+interface SendContextReady {
+  rpc: SettleTransport['rpc'];
+  networkPassphrase: string;
+  network: 'testnet' | 'mainnet';
+  store: SendIntentStore;
+}
+
+function sendContext(deps: HandlerDeps): SendContextReady | HandlerResult {
+  const transport = deps.settleTransport;
+  const passphrase = transport?.networkPassphrase;
+  const network =
+    passphrase === Networks.PUBLIC ? 'mainnet' : passphrase === Networks.TESTNET ? 'testnet' : null;
+  if (!transport || !passphrase || !network || !deps.sendIntents) {
+    return fail(503, 'SEND_UNAVAILABLE', 'Outbound send is not configured on this deployment.');
+  }
+  return { rpc: transport.rpc, networkPassphrase: passphrase, network, store: deps.sendIntents };
+}
+
+function isResult(value: SendContextReady | HandlerResult): value is HandlerResult {
+  return 'status' in value && 'headers' in value;
+}
+
+function checkSendOrigin(input: ApiInput, deps: HandlerDeps): HandlerResult | null {
+  if (!deps.allowedOrigins) return null;
+  const origin = typeof input.origin === 'string' ? input.origin : '';
+  return deps.allowedOrigins.includes(origin) ? null : fail(403, 'FORBIDDEN', 'Request from disallowed origin.');
+}
+
+/** Typed core validation errors are the caller's fault: 400, never a 5xx. */
+function isInputError(err: unknown): boolean {
+  return (
+    err instanceof InvalidAmountError ||
+    err instanceof InvalidAddressError ||
+    err instanceof InvalidDomainError ||
+    err instanceof DestinationNotSupportedError ||
+    err instanceof FastTransferUnsupportedError ||
+    err instanceof HookDataError
+  );
+}
+
+function sendFailure(err: unknown): HandlerResult {
+  if (isInputError(err)) return invalidParams(err);
+  if (err instanceof FeeUnavailableError) {
+    return fail(503, 'FEE_UNAVAILABLE', 'Fee quote unavailable. Retry shortly.', err);
+  }
+  return fail(502, 'SEND_FAILED', 'The send could not be prepared. Retry shortly.', err);
+}
+
+function hookDataOf(memo: string | undefined): Buffer {
+  return memo === undefined
+    ? Buffer.alloc(0)
+    : Buffer.from(encodeHookData({ metadata: { memo: { type: 'text', value: memo } } }).slice(2), 'hex');
+}
+
+function planOf(intent: SendIntent, network: 'testnet' | 'mainnet'): SendPlan {
+  return planSend({
+    amountStroops: BigInt(intent.amountStroops),
+    destinationDomain: intent.destinationDomain,
+    mintRecipient: intent.mintRecipient,
+    mode: 'standard',
+    maxFee: BigInt(intent.maxFee),
+    hookData: hookDataOf(intent.memo),
+    sourceAccount: intent.sourceAccount,
+    network,
+  });
+}
+
+/** Reads an i128 from a simulation's `result.retval` (ScVal object or base64); null when unreadable. */
+function readAllowance(sim: unknown): bigint | null {
+  const retval = (sim as { result?: { retval?: unknown } } | undefined)?.result?.retval;
+  if (retval === undefined || retval === null) return null;
+  try {
+    const sc = typeof retval === 'string' ? xdr.ScVal.fromXDR(retval, 'base64') : (retval as xdr.ScVal);
+    const native: unknown = scValToNative(sc);
+    return typeof native === 'bigint' ? native : null;
+  } catch {
+    return null;
+  }
+}
+
+class SendStepError extends Error {
+  constructor(
+    readonly code: string,
+    readonly remediation: string,
+  ) {
+    super(code);
+  }
+}
+
+/** Simulates + assembles an unsigned tx so the wallet can sign it as-is. */
+async function prepareXdr(ctx: SendContextReady, builtXdr: string): Promise<{ xdr: string; hash: string }> {
+  const sim = await ctx.rpc.simulateTransaction(builtXdr);
+  const err = (sim as { error?: string } | undefined)?.error;
+  if (err) throw new SendStepError('SIMULATION_FAILED', `Simulation failed: ${redact(err)}`);
+  if ((sim as { restorePreamble?: unknown } | undefined)?.restorePreamble) {
+    throw new SendStepError(
+      'SIMULATION_FAILED',
+      'Ledger state needs a restore before this transaction can run. Retry later.',
+    );
+  }
+  const assembled = ctx.rpc.assembleTransaction(builtXdr, sim);
+  const hash = TransactionBuilder.fromXDR(assembled, ctx.networkPassphrase).hash().toString('hex');
+  return { xdr: assembled, hash };
+}
+
+async function sourceSequence(ctx: SendContextReady, account: string): Promise<string> {
+  if (!ctx.rpc.getAccountSequence) {
+    throw new SendStepError('SEND_UNAVAILABLE', 'The Soroban transport cannot read account sequences.');
+  }
+  return ctx.rpc.getAccountSequence(account);
+}
+
+async function prepareBurn(ctx: SendContextReady, intent: SendIntent) {
+  const plan = planOf(intent, ctx.network);
+  return prepareXdr(
+    ctx,
+    buildDepositForBurnXdr({
+      plan,
+      sourceAccount: intent.sourceAccount,
+      sourceSequence: await sourceSequence(ctx, intent.sourceAccount),
+      networkPassphrase: ctx.networkPassphrase,
+    }),
+  );
+}
+
+async function prepareApproveOrBurn(
+  ctx: SendContextReady,
+  intent: SendIntent,
+): Promise<{ step: 'approve' | 'burn'; xdr: string; hash: string }> {
+  const plan = planOf(intent, ctx.network);
+  const common = {
+    plan,
+    sourceAccount: intent.sourceAccount,
+    networkPassphrase: ctx.networkPassphrase,
+  };
+  const query = await ctx.rpc.simulateTransaction(
+    buildAllowanceQueryXdr({ ...common, sourceSequence: await sourceSequence(ctx, intent.sourceAccount) }),
+  );
+  if ((query as { error?: string } | undefined)?.error) {
+    throw new SendStepError('SIMULATION_FAILED', 'The USDC allowance could not be read.');
+  }
+  const allowance = readAllowance(query);
+  if (allowance === null) {
+    throw new SendStepError('SIMULATION_FAILED', 'The USDC allowance returned an unreadable result.');
+  }
+  if (allowance >= plan.cctpAmount * 10n) return { step: 'burn', ...(await prepareBurn(ctx, intent)) };
+
+  if (!ctx.rpc.getLatestLedger) {
+    throw new SendStepError('SEND_UNAVAILABLE', 'The Soroban transport cannot read the latest ledger.');
+  }
+  const approve = await prepareXdr(
+    ctx,
+    buildApproveXdr({
+      ...common,
+      sourceSequence: await sourceSequence(ctx, intent.sourceAccount),
+      expirationLedger: (await ctx.rpc.getLatestLedger()) + APPROVE_EXPIRY_LEDGERS,
+    }),
+  );
+  return { step: 'approve', ...approve };
+}
+
+function stepFailure(e: unknown): HandlerResult {
+  if (e instanceof SendStepError) {
+    return fail(e.code === 'SEND_UNAVAILABLE' ? 503 : 502, e.code, e.remediation);
+  }
+  return sendFailure(e);
+}
+
+/**
+ * `POST /api/send/initiate`: validates at the boundary, sizes maxFee from the Iris quote
+ * exactly as core's `send()` does, plans the burn, and returns the first unsigned
+ * step (`approve` when the allowance is short, else `burn`) as prepared XDR.
+ */
+export async function handleSendInitiate(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+  const ip = input.ip ?? 'unknown';
+  if (!(await deps.buckets.consumeIp('initiate', ip))) {
+    return fail(429, 'RATE_LIMITED', 'Too many initiate requests. Slow down.');
+  }
+  const forbidden = checkSendOrigin(input, deps);
+  if (forbidden) return forbidden;
+  const ctx = sendContext(deps);
+  if (isResult(ctx)) return ctx;
+
+  const sourceAccount = typeof input.sourceAccount === 'string' ? input.sourceAccount.trim() : '';
+  if (!StrKey.isValidEd25519PublicKey(sourceAccount)) {
+    return fail(400, 'INVALID_PARAMS', 'sourceAccount must be a valid G... Stellar account.');
+  }
+  const amountRaw = typeof input.amount === 'string' ? input.amount.trim() : '';
+  if (!AMOUNT_RE.test(amountRaw)) {
+    return fail(400, 'INVALID_PARAMS', 'amount must be a positive integer string of stroops (7 decimals).');
+  }
+  const amountStroops = BigInt(amountRaw);
+  if (amountStroops <= 0n) {
+    return fail(400, 'INVALID_PARAMS', 'amount must be greater than zero.');
+  }
+  if (toDomain(input.destinationDomain) !== SEND_DESTINATION_DOMAIN) {
+    return fail(400, 'INVALID_PARAMS', `destinationDomain must be ${String(SEND_DESTINATION_DOMAIN)} (Base).`);
+  }
+  const mintRecipient = typeof input.mintRecipient === 'string' ? input.mintRecipient.trim() : '';
+  if (!EVM_ADDRESS_RE.test(mintRecipient)) {
+    return fail(400, 'INVALID_PARAMS', 'mintRecipient must be a 0x-prefixed 20-byte EVM address.');
+  }
+  let memo: string | undefined;
+  if (input.memo !== undefined && input.memo !== null && input.memo !== '') {
+    if (typeof input.memo !== 'string' || input.memo.length > MAX_MEMO_CHARS) {
+      return fail(400, 'INVALID_PARAMS', `memo must be a string of at most ${String(MAX_MEMO_CHARS)} characters.`);
+    }
+    memo = input.memo;
+  }
+
+  try {
+    const baseUrl = (deps.attestationBaseUrl ?? '').replace(/\/+$/, '');
+    if (!baseUrl) {
+      return fail(503, 'FEE_UNAVAILABLE', 'Fee quotes are unavailable. Retry later.');
+    }
+    const base = {
+      amountStroops,
+      destinationDomain: SEND_DESTINATION_DOMAIN,
+      mintRecipient,
+      mode: 'standard' as const,
+      hookData: hookDataOf(memo),
+      sourceAccount,
+      network: ctx.network,
+    };
+    // Validate everything before fetching a quote, then size the cap on the 6-dp amount.
+    const draft = planSend({ ...base, maxFee: 0n });
+    if (deps.maxMintBase6 !== undefined && draft.cctpAmount > deps.maxMintBase6) {
+      return fail(400, 'AMOUNT_TOO_LARGE', 'Amount exceeds the demo send cap.');
+    }
+    const quote = await fetchTransferFee(STELLAR_DOMAIN, SEND_DESTINATION_DOMAIN, {
+      mode: 'standard',
+      baseUrl,
+      ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    });
+    const maxFee = resolveMaxFee(draft.cctpAmount, quote.minimumFeeBps);
+
+    const intent: SendIntent = {
+      intentId: deps.newIntentId ? deps.newIntentId() : defaultIntentId(),
+      sourceAccount,
+      amountStroops: String(amountStroops),
+      destinationDomain: SEND_DESTINATION_DOMAIN,
+      mintRecipient,
+      ...(memo === undefined ? {} : { memo }),
+      maxFee: String(maxFee),
+      step: 'burn',
+      assembledHash: '',
+      createdAt: nowMs(deps),
+    };
+    const prepared = await prepareApproveOrBurn(ctx, intent);
+    intent.step = prepared.step;
+    intent.assembledHash = prepared.hash;
+    await ctx.store.put(intent);
+
+    return ok(200, {
+      intentId: intent.intentId,
+      step: prepared.step,
+      xdr: prepared.xdr,
+      networkPassphrase: ctx.networkPassphrase,
+      preview: {
+        cctpAmount: String(draft.cctpAmount),
+        dustStroops: String(draft.dustStroops),
+        maxFee: String(maxFee),
+        minimumFeeBps: quote.minimumFeeBps,
+        finalityThreshold: quote.finalityThreshold,
+      },
+    });
+  } catch (e) {
+    return stepFailure(e);
+  }
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function confirmTx(deps: HandlerDeps, rpc: SettleTransport['rpc'], hash: string) {
+  const maxAttempts = deps.sendConfirm?.maxAttempts ?? 20;
+  const pollMs = deps.sendConfirm?.pollMs ?? 1500;
+  for (let i = 0; i < maxAttempts; i++) {
+    const { status } = await rpc.getTransaction(hash);
+    if (status === 'SUCCESS' || status === 'FAILED') return status;
+    if (i < maxAttempts - 1 && pollMs > 0) await sleep(pollMs);
+  }
+  return 'UNCONFIRMED' as const;
+}
+
+function attestingBody(intent: SendIntent): { step: 'attesting'; burnTxHash: string } {
+  return { step: 'attesting', burnTxHash: intent.burnTxHash ?? '' };
+}
+
+/**
+ * `POST /api/send/submit`: relays a wallet-signed envelope. The signed transaction hash
+ * (signature-independent) must equal the hash of the XDR this server prepared, so the
+ * wallet can only have added signatures. Approve → returns the prepared burn XDR; burn →
+ * records the burn hash. A replay for an already-burned intent returns the stored result.
+ */
+export async function handleSendSubmit(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+  const ip = input.ip ?? 'unknown';
+  const forbidden = checkSendOrigin(input, deps);
+  if (forbidden) return forbidden;
+  const ctx = sendContext(deps);
+  if (isResult(ctx)) return ctx;
+
+  const intentId = typeof input.intentId === 'string' ? input.intentId.trim() : '';
+  const signedXdr = typeof input.signedXdr === 'string' ? input.signedXdr.trim() : '';
+  if (!intentId || !signedXdr) {
+    return fail(400, 'INVALID_PARAMS', 'intentId and signedXdr are required.');
+  }
+  if (!(await deps.buckets.consumeSubject('settle', ip, intentId))) {
+    return fail(429, 'RATE_LIMITED', 'Too many submit attempts for this transfer. Slow down.');
+  }
+  const intent = await ctx.store.get(intentId);
+  if (!intent) return fail(404, 'NO_INTENT', 'Unknown or expired intent. POST /api/send/initiate again.');
+  if (intent.step === 'attesting') return ok(200, attestingBody(intent));
+
+  const lockKey = `send:${intentId}`;
+  const token = await deps.locks.acquire(lockKey, SETTLE_LOCK_TTL_MS);
+  if (!token) return fail(429, 'RATE_LIMITED', 'A submit is already in flight for this intent.');
+  try {
+    // Re-read under the lock: a concurrent submit may have finished the step.
+    const current = await ctx.store.get(intentId);
+    if (!current) return fail(404, 'NO_INTENT', 'Unknown or expired intent. POST /api/send/initiate again.');
+    if (current.step === 'attesting') return ok(200, attestingBody(current));
+
+    let signedHash: string;
+    try {
+      const tx = TransactionBuilder.fromXDR(signedXdr, ctx.networkPassphrase);
+      if ('innerTransaction' in tx) throw new Error('fee-bump');
+      signedHash = tx.hash().toString('hex');
+    } catch {
+      return fail(400, 'INVALID_PARAMS', 'signedXdr is not a valid transaction envelope for this network.');
+    }
+    if (signedHash !== current.assembledHash) {
+      return fail(400, 'XDR_MISMATCH', 'The signed transaction is not the one this server prepared. Nothing was submitted.');
+    }
+
+    const sent = await ctx.rpc.sendTransaction(signedXdr);
+    if ((sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') || !sent.hash) {
+      return fail(502, 'TX_REJECTED', `The network rejected the transaction (${redact(sent.status)}).`);
+    }
+    const outcome = await confirmTx(deps, ctx.rpc, sent.hash);
+    if (outcome === 'FAILED') {
+      return fail(502, 'TX_FAILED', `Transaction ${sent.hash} failed on-chain. Start again from initiate.`);
+    }
+    if (outcome === 'UNCONFIRMED') {
+      return fail(502, 'TX_UNCONFIRMED', `Transaction ${sent.hash} is not confirmed yet. Retry submit with the same signed XDR.`);
+    }
+
+    if (current.step === 'approve') {
+      const burn = await prepareBurn(ctx, current);
+      await ctx.store.put({ ...current, step: 'burn', assembledHash: burn.hash });
+      return ok(200, { step: 'burn', xdr: burn.xdr, networkPassphrase: ctx.networkPassphrase });
+    }
+    const burned: SendIntent = { ...current, step: 'attesting', burnTxHash: sent.hash };
+    await ctx.store.put(burned);
+    return ok(200, attestingBody(burned));
+  } catch (e) {
+    return stepFailure(e);
+  } finally {
+    await deps.locks.release(lockKey, token);
+  }
+}
+
+/**
+ * `GET /api/send/status?burnTxHash=… | intentId=…`: one Iris v2 probe per call
+ * (source domain 27, destination domain 6) — serverless friendly, never a long poll.
+ */
+export async function handleSendStatus(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+  const ip = input.ip ?? 'unknown';
+  if (!(await deps.buckets.consumeIp('status', ip))) {
+    return fail(429, 'RATE_LIMITED', 'Too many status requests. Slow down.');
+  }
+  if (!deps.sendIntents) return sendContext(deps) as HandlerResult;
+  const store = deps.sendIntents;
+
+  const intentId = typeof input.intentId === 'string' ? input.intentId.trim() : '';
+  const hashRaw = typeof input.burnTxHash === 'string' ? input.burnTxHash.trim().replace(/^0x/i, '').toLowerCase() : '';
+  let intent: SendIntent | null;
+  if (intentId) {
+    intent = await store.get(intentId);
+  } else if (STELLAR_TX_HASH_RE.test(hashRaw)) {
+    intent = await store.findByBurn(hashRaw);
+  } else {
+    return fail(400, 'INVALID_PARAMS', 'Provide intentId or a 64-hex burnTxHash.');
+  }
+  if (!intent) return fail(404, 'NO_INTENT', 'Unknown or expired intent.');
+  if (!intent.burnTxHash) return fail(409, 'NOT_BURNED', 'This intent has no confirmed burn yet.');
+
+  const baseUrl = (deps.attestationBaseUrl ?? '').replace(/\/+$/, '');
+  if (!baseUrl) return fail(503, 'ATTESTATION_UNAVAILABLE', 'Attestation lookups are unavailable. Retry later.');
+
+  const client = new AttestationClient({
+    baseUrl,
+    ...(deps.fetch ? { fetchImpl: deps.fetch } : {}),
+    maxRetries: 1,
+    pollIntervalMs: 0,
+    timeoutMs: IRIS_TIMEOUT_MS,
+    logger: () => undefined,
+  });
+  try {
+    const result = await client.pollAttestationByTx(STELLAR_DOMAIN, intent.burnTxHash, undefined, {
+      expectedDestinationDomain: intent.destinationDomain,
+    });
+    if (result.status !== 'complete' || !result.attestation) return ok(200, { status: 'attesting' });
+    return ok(200, {
+      status: 'attested',
+      message: result.message,
+      attestation: result.attestation,
+      destinationDomain: intent.destinationDomain,
+      mintRecipient: intent.mintRecipient,
+    });
+  } catch (e) {
+    if (e instanceof AttestationTimeoutError) return ok(200, { status: 'attesting' });
+    if (e instanceof AttestationRequestError || e instanceof AttestationVerificationError) {
+      return fail(502, 'ATTESTATION_UNAVAILABLE', 'Circle returned an unusable attestation response. Retry shortly.', e);
+    }
+    return fail(502, 'ATTESTATION_UNAVAILABLE', 'The attestation lookup failed. Retry shortly.', e);
+  }
 }
