@@ -48,6 +48,6 @@ Stdout is the send result, with every bigint as a decimal string:
 }
 ```
 
-`message`, `attestation` and `mintTxHash` appear when available. An error prints JSON with `error`, `code` and `remediation`, and exits 1. CLI codes: `SECRET_FLAG_REFUSED`, `MISSING_SENDER_SECRET`, `INVALID_SENDER_SECRET`, `MISSING_EVM_MINTER_KEY`, `MISSING_RPC_URL`, `MISSING_SOROBAN_RPC_URL`, `INVALID_AMOUNT`. Core error codes pass through.
+`message`, `attestation` and `mintTxHash` appear when available. An error prints JSON with `error`, `code` and `remediation`, and exits 1. CLI codes: `SECRET_FLAG_REFUSED`, `MISSING_SENDER_SECRET`, `INVALID_SENDER_SECRET`, `MISSING_EVM_MINTER_KEY`, `MISSING_RPC_URL`, `MISSING_SOROBAN_RPC_URL`, `INVALID_AMOUNT`, `UNSUPPORTED_MINT_CHAIN`, `MINT_CHAIN_MISMATCH`, `MINT_NETWORK_MISMATCH` (the `--mint` RPC chain is unknown, not the `--to-domain` chain, or on the wrong `--network`; all raised before the burn). Core error codes pass through.
 
 Stellar cannot send Fast transfers, so there is no `--fast` flag. See [Outbound send](../core/send).

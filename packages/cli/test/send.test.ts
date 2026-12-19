@@ -398,6 +398,60 @@ describe('send command (in-process)', () => {
     expect(err).not.toContain('11'.repeat(32));
   });
 
+  describe('--mint chain check', () => {
+    async function runWithChain(chainId: number, extra: string[] = []) {
+      process.env.ANCHOR_CCTP_EVM_MINTER_KEY = '0x' + '11'.repeat(32);
+      const f = fakes();
+      (f.deps.createEvmClients as jest.Mock).mockResolvedValue({
+        walletClient: { writeContract: jest.fn() },
+        publicClient: { simulateContract: jest.fn(), waitForTransactionReceipt: jest.fn() },
+        chainId,
+      });
+      const code = await runSendCommand(
+        [...BASE, '--max-fee', '0.01', '--mint', '--rpc-url', 'https://rpc.example/secret-path', ...extra, ...store()],
+        f.deps
+      );
+      return { ...f, code };
+    }
+
+    test('burns when the RPC chain is the --to-domain on the --network', async () => {
+      const { code, sendFn } = await runWithChain(84532, ['--network', 'testnet']);
+      expect(code).toBe(0);
+      expect(sendFn).toHaveBeenCalledTimes(1);
+    });
+
+    test('refuses an unmapped chain before burning', async () => {
+      const { code, sendFn } = await runWithChain(999999);
+      expect(code).toBe(1);
+      const o = JSON.parse(out);
+      expect(o.code).toBe('UNSUPPORTED_MINT_CHAIN');
+      expect(o.remediation).toEqual(expect.any(String));
+      expect(err).toContain('[ERROR]');
+      expect(out + err).not.toContain('secret-path');
+      expect(sendFn).not.toHaveBeenCalled();
+    });
+
+    test('refuses a chain on another domain before burning', async () => {
+      const { code, sendFn } = await runWithChain(421614);
+      expect(code).toBe(1);
+      const o = JSON.parse(out);
+      expect(o.code).toBe('MINT_CHAIN_MISMATCH');
+      expect(o.remediation).toContain('6');
+      expect(out + err).not.toContain('secret-path');
+      expect(sendFn).not.toHaveBeenCalled();
+    });
+
+    test('refuses a mainnet chain under --network testnet before burning', async () => {
+      const { code, sendFn } = await runWithChain(8453, ['--network', 'testnet']);
+      expect(code).toBe(1);
+      const o = JSON.parse(out);
+      expect(o.code).toBe('MINT_NETWORK_MISMATCH');
+      expect(o.remediation).toContain('testnet');
+      expect(out + err).not.toContain('secret-path');
+      expect(sendFn).not.toHaveBeenCalled();
+    });
+  });
+
   test('flag-borne secrets are refused in-process', async () => {
     const { deps, sendFn } = fakes();
     for (const a of [['--secret', 'x'], ['--private-key=0xabc'], ['--minter-key', 'y']]) {

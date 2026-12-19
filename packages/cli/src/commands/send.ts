@@ -11,6 +11,7 @@ import {
   createEventEmitter,
   createEvmMinter,
   createLogger,
+  evmDomainForChainId,
   createSorobanTransport,
   encodeHookData,
   fetchTransferFee,
@@ -404,7 +405,30 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
     const signer = keypair;
     let destinationMinter: DestinationMinter | undefined;
     if (mint && rpcUrl !== undefined && evmKey !== undefined) {
-      destinationMinter = createEvmMinter(await deps.createEvmClients(rpcUrl, evmKey));
+      const clients = await deps.createEvmClients(rpcUrl, evmKey);
+      const chain = evmDomainForChainId(clients.chainId);
+      if (chain === undefined) {
+        return fail(
+          `The --rpc-url is on chain ${String(clients.chainId)}, which is not a supported mint chain.`,
+          'UNSUPPORTED_MINT_CHAIN',
+          'Nothing was burned. Point --rpc-url at a supported EVM chain for the destination domain (see `anchor-cctp domains`).'
+        );
+      }
+      if (chain.domain !== destinationDomain) {
+        return fail(
+          `The --rpc-url is on chain ${String(clients.chainId)} (domain ${String(chain.domain)}), not --to-domain ${String(destinationDomain)}.`,
+          'MINT_CHAIN_MISMATCH',
+          `Nothing was burned. Point --rpc-url at the EVM chain for domain ${String(destinationDomain)} on ${network}.`
+        );
+      }
+      if (chain.network !== network) {
+        return fail(
+          `The --rpc-url is on a ${chain.network} chain (${String(clients.chainId)}) but --network is ${network}.`,
+          'MINT_NETWORK_MISMATCH',
+          `Nothing was burned. Point --rpc-url at the ${network} chain for domain ${String(destinationDomain)}, or change --network.`
+        );
+      }
+      destinationMinter = createEvmMinter(clients);
     }
 
     const storePath = resolve(process.cwd(), str('--store') ?? DEFAULT_STORE);

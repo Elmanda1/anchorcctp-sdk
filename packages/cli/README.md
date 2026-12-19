@@ -208,7 +208,7 @@ Keys are read only from the environment. Passing a secret as a flag (`--secret`,
 | `--dry-run` | Validate and print the plan; never submits | |
 
 #### Output (stdout JSON)
-The `SendResult` with every bigint as a decimal string (`idempotencyKey`, `status`, `burnTxHash`, `cctpAmount`, `dustStroops`, `maxFee`, `destinationDomain`, and `message`, `attestation`, `mintTxHash` when available). Errors: `SECRET_FLAG_REFUSED`, `MISSING_SENDER_SECRET`, `INVALID_SENDER_SECRET`, `MISSING_EVM_MINTER_KEY`, `MISSING_RPC_URL`, `MISSING_SOROBAN_RPC_URL`, `INVALID_AMOUNT`, `INVALID_OPTION_VALUE`, `UNEXPECTED_TRANSACTION`, plus any core error code.
+The `SendResult` with every bigint as a decimal string (`idempotencyKey`, `status`, `burnTxHash`, `cctpAmount`, `dustStroops`, `maxFee`, `destinationDomain`, and `message`, `attestation`, `mintTxHash` when available). Errors: `SECRET_FLAG_REFUSED`, `MISSING_SENDER_SECRET`, `INVALID_SENDER_SECRET`, `MISSING_EVM_MINTER_KEY`, `MISSING_RPC_URL`, `MISSING_SOROBAN_RPC_URL`, `INVALID_AMOUNT`, `INVALID_OPTION_VALUE`, `UNEXPECTED_TRANSACTION`, `UNSUPPORTED_MINT_CHAIN`, `MINT_CHAIN_MISMATCH`, `MINT_NETWORK_MISMATCH` (the `--mint` RPC chain is unknown, not the `--to-domain` chain, or on the wrong `--network`; all raised before the burn), plus any core error code.
 
 ---
 

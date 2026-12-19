@@ -388,7 +388,7 @@ The EVM singleton does not apply to EDGE (domain 28).
 createEvmMinter({ walletClient, publicClient, chainId }): DestinationMinter
 ```
 
-Calls `receiveMessage` on the pinned EVM MessageTransmitterV2 for an allow-listed testnet or mainnet `chainId` (otherwise `InvalidConfigError`). `mint(message, attestation)` returns `{ txHash }`, or `{ txHash: '', alreadyMinted: true }` when the nonce was already used and nothing was sent. Failures throw `DestinationMintError` carrying the message's destination domain; `-1` means unknown (undecodable message or invalid input).
+Calls `receiveMessage` on the pinned EVM MessageTransmitterV2 for a `chainId` in the pinned `EVM_CHAINS_BY_CHAIN_ID` table (otherwise `InvalidConfigError`; look one up with `evmDomainForChainId`). `mint` refuses, with `DestinationMintError` and before any client call, a message whose destination domain differs from the table's domain for that chain. `mint(message, attestation)` returns `{ txHash }`, or `{ txHash: '', alreadyMinted: true }` when the nonce was already used and nothing was sent. Failures throw `DestinationMintError` carrying the message's destination domain; `-1` means unknown (undecodable message or invalid input).
 
 ### Outbound error codes
 
