@@ -12,6 +12,7 @@
     "types": ["vite/client", "node"],
     "paths": {
       "@anchor-cctp/core-sdk/domains": ["../../packages/core/dist/domains/index.d.ts"],
+      "@anchor-cctp/core-sdk/evm": ["../../packages/core/dist/evm/minter.d.ts"],
       "@anchor-cctp/core-sdk/decimals": ["../../packages/core/dist/decimals/index.d.ts"],
       "@shared/*": ["../../node_modules/@stellar/freighter-api/build/@shared/*"]
     }
