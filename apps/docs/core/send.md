@@ -12,7 +12,6 @@ import {
   createEventEmitter,
   createLogger,
   createSorobanTransport,
-  encodeHookData,
   parseStellarUnits,
   send,
 } from '@anchor-cctp/core-sdk';
@@ -25,7 +24,7 @@ const result = await send(
     amountStroops: parseStellarUnits('1'),
     destinationDomain: 6, // Base
     mintRecipient: '0x000000000000000000000000000000000000dEaD',
-    maxFee: 1_000n, // required, 6-decimal units (0.001 USDC)
+    maxFee: 1_000n, // optional, 6-decimal units (0.001 USDC); omit it to use the Iris quote plus feeBufferBps
     idempotencyKey: 'invoice-42',
     sourceAccount: keypair.publicKey(),
     signer: async (xdr) => {
@@ -33,7 +32,7 @@ const result = await send(
       tx.sign(keypair);
       return tx.toXDR();
     },
-    hookData: Buffer.from(encodeHookData({ metadata: { routeId: 'demo' } }).slice(2), 'hex'),
+    metadata: { routeId: 'demo' }, // encoded into hookData by send()
   },
   {
     network: 'testnet',
@@ -53,7 +52,7 @@ const result = await send(
 | Field | Unit |
 |---|---|
 | `amountStroops` | 7 decimals. At least `10n`. |
-| `maxFee` | 6 decimals, required, below the burn amount. |
+| `maxFee` | 6 decimals, optional, below the burn amount. When omitted, `send()` quotes the fee from Iris and adds `feeBufferBps` (default 1). |
 
 The burn is in 6-decimal units. An amount that is not a multiple of 10 stroops leaves dust with the sender, and `result.dustStroops` reports it. Get a fee quote with `fetchTransferFee` and convert it with `resolveMaxFee`. See [Fast transfers](./fast-transfers).
 
@@ -61,7 +60,7 @@ The burn is in 6-decimal units. An amount that is not a multiple of 10 stroops l
 
 1. `planSend` validates the destination domain, amount, `maxFee` and addresses.
 2. If the USDC allowance for the TokenMessengerMinter is short, `send()` submits an approve for exactly the burn amount. You do not call it.
-3. The burn runs through `deposit_for_burn`, or `deposit_for_burn_with_hook` when `hookData` is set.
+3. The burn runs through `deposit_for_burn`, or `deposit_for_burn_with_hook` when `metadata` is set.
 4. `send()` polls Iris for the attestation.
 5. With a `destinationMinter`, it mints on the destination.
 

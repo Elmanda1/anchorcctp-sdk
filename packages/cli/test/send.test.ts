@@ -185,7 +185,8 @@ describe('send command (in-process)', () => {
     expect(calls[0]?.destinationDomain).toBe(6);
     expect(calls[0]?.maxFee).toBe(10_000n);
     expect(calls[0]?.sourceAccount).toBe(Keypair.fromSecret(SECRET).publicKey());
-    expect(calls[0]?.hookData?.length).toBeGreaterThan(0);
+    expect(calls[0]?.metadata).toEqual({ memo: { type: 'text', value: 'hi' } });
+    expect(calls[0]).not.toHaveProperty('hookData');
   });
 
   test('the signer signs the transaction XDR with the env key', async () => {
@@ -216,10 +217,19 @@ describe('send command (in-process)', () => {
     expect(JSON.parse(out).code).toBe('MISSING_SENDER_SECRET');
   });
 
-  test('send omits hookData without metadata flags', async () => {
+  test('send omits metadata without metadata flags', async () => {
     const { deps, calls } = fakes();
     expect(await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps)).toBe(0);
-    expect(calls[0]?.hookData).toBeUndefined();
+    expect(calls[0]?.metadata).toBeUndefined();
+  });
+
+  test('a base58 recipient for a non-EVM destination flows through to send', async () => {
+    const { deps, calls } = fakes();
+    const solanaMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    const args = BASE.map((a, i, all) => (all[i - 1] === '--recipient' ? solanaMint : all[i - 1] === '--to-domain' ? '5' : a));
+    expect(await runSendCommand([...args, '--max-fee', '0.01', ...store()], deps)).toBe(0);
+    expect(calls[0]?.destinationDomain).toBe(5);
+    expect(calls[0]?.mintRecipient).toBe(solanaMint);
   });
 
   test('dry-run never calls send and needs no secret', async () => {

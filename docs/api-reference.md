@@ -331,11 +331,12 @@ Plans the burn, approves the USDC SAC for the TokenMessengerMinterV2 if the allo
 |---|---|---|
 | `amountStroops` | `bigint` | 7-decimal units. Must be > 0 and at least `10n`. |
 | `destinationDomain` | `number` | Allow-listed, not 27. |
-| `mintRecipient` | `string` | 20- or 32-byte hex (`0x` optional); not all zero. |
+| `mintRecipient` | `string` | In the destination's own format: 20- or 32-byte hex for EVM, base58 for Solana-type destinations; not all zero. |
 | `destinationCaller` | `string?` | Same format; defaults to 32 zero bytes (anyone may relay). |
 | `mode` | `'standard' \| 'fast'?` | `'fast'` throws `FastTransferUnsupportedError`. |
-| `maxFee` | `bigint` | Required. 6-decimal canonical units, `0n <= maxFee < cctpAmount`. Use `resolveMaxFee` with `fetchTransferFee`. |
-| `hookData` | `Buffer?` | Build with `encodeHookData`, convert with `Buffer.from(hex.slice(2), 'hex')`. |
+| `maxFee` | `bigint?` | Optional. 6-decimal canonical units, `0n <= maxFee < cctpAmount`. When omitted, `send()` quotes the fee from Iris. |
+| `feeBufferBps` | `number?` | Buffer added to the quoted minimum fee when `maxFee` is omitted. Defaults to 1 bp. |
+| `metadata` | `HookMetadata?` | AnchorCCTP metadata; `send()` encodes it into hookData. Omit for a plain burn. |
 | `idempotencyKey` | `string` | Required, non-empty. |
 | `sourceAccount` | `string` | `G...` account that burns. |
 | `signer` | `SignerCallback` | Signs the approve and burn XDR; receives the assembled XDR. |

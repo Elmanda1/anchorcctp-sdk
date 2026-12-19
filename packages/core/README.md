@@ -168,7 +168,6 @@ import {
   createEvmMinter,
   createLogger,
   createSorobanTransport,
-  encodeHookData,
   fetchTransferFee,
   parseStellarUnits,
   resolveMaxFee,
@@ -185,7 +184,8 @@ emitter.on('onSendAttested', (e) => console.log('attested', e.idempotencyKey));
 // 1 USDC = 10_000_000 stroops (7 decimals). The burn is in 6-decimal units; dust stays with the sender.
 const amountStroops = parseStellarUnits('1');
 const cctpAmount = amountStroops / 10n;
-// maxFee is required and uses 6-decimal canonical units. Quote it from Iris and add a buffer.
+// maxFee is optional and uses 6-decimal canonical units. Omit it and send() quotes the fee from
+// Iris itself, adding feeBufferBps (default 1 bp). Pass it to pin the cap yourself.
 const quote = await fetchTransferFee(27, 6, { mode: 'standard' });
 const maxFee = resolveMaxFee(cctpAmount, quote.minimumFeeBps);
 
@@ -216,11 +216,8 @@ const result = await send(
       return tx.toXDR();
     },
     destinationMinter,
-    // Optional metadata: hookData is a Buffer built with encodeHookData.
-    hookData: Buffer.from(
-      encodeHookData({ metadata: { routeId: 'demo' } }).slice(2),
-      'hex'
-    ),
+    // Optional metadata: send() encodes it into hookData for you.
+    metadata: { routeId: 'demo' },
   },
   {
     network: 'testnet',

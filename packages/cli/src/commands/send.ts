@@ -267,7 +267,7 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
     if (destinationDomain === undefined) return failNotInteger('--to-domain', rawDomain);
 
     const recipient = str('--recipient');
-    if (recipient === undefined) return fail('Missing required option --recipient.', 'MISSING_ARGUMENT', 'Pass --recipient <0x address> on the destination chain.');
+    if (recipient === undefined) return fail('Missing required option --recipient.', 'MISSING_ARGUMENT', 'Pass --recipient <address> in the destination chain format (0x hex for EVM, base58 for Solana).');
     const idempotencyKey = str('--idempotency-key');
     if (idempotencyKey === undefined || idempotencyKey.trim() === '') {
       return fail('Missing required option --idempotency-key.', 'MISSING_IDEMPOTENCY_KEY', 'Pass a unique non-empty --idempotency-key; reuse it to resume the same transfer.');
@@ -360,8 +360,9 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
     if (memo !== undefined) metadata.memo = { type: 'text', value: memo };
     if (anchorTx !== undefined) metadata.anchorTransactionId = anchorTx;
     if (routeId !== undefined) metadata.routeId = routeId;
-    const hookData =
-      Object.keys(metadata).length > 0 ? Buffer.from(encodeHookData({ metadata }).slice(2), 'hex') : undefined;
+    const hasMetadata = Object.keys(metadata).length > 0;
+    // Same encoding core send() applies to params.metadata; the signing guard pins these bytes.
+    const hookData = hasMetadata ? Buffer.from(encodeHookData({ metadata }).slice(2), 'hex') : undefined;
 
     if (dryRun) {
       const plan = planSend({
@@ -411,7 +412,7 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
       destinationDomain,
       mintRecipient: recipient,
       maxFee,
-      ...(hookData ? { hookData } : {}),
+      ...(hasMetadata ? { metadata } : {}),
       idempotencyKey,
       sourceAccount,
       signer: (xdr: string) => {
