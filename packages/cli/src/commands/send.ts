@@ -93,9 +93,10 @@ export const defaultDeps: SendCommandDeps = {
 /** Raised by the signer guard when the assembled transaction is not the planned burn or approve. */
 export class UnexpectedTransactionError extends Error {
   readonly code = 'UNEXPECTED_TRANSACTION';
-  readonly remediation = UNEXPECTED_TX_REMEDIATION;
-  constructor(reason: string) {
+  readonly remediation: string;
+  constructor(reason: string, remediation: string = UNEXPECTED_TX_REMEDIATION) {
     super(`Refusing to sign an unexpected transaction: ${reason}.`);
+    this.remediation = remediation;
     this.name = 'UnexpectedTransactionError';
   }
 }
@@ -113,6 +114,8 @@ export interface ExpectedSendTx {
   destinationCaller: Buffer;
   /** Planned USDC max fee in local 7-dp units (maxFee * 10). */
   maxFeeStroops: bigint;
+  /** True when maxFeeStroops is the CLI's own Iris quote (no --max-fee), which core re-quotes. */
+  maxFeeQuoted?: boolean;
   minFinalityThreshold: number;
   hookData: Buffer | undefined;
   burnToken: string;
@@ -137,7 +140,15 @@ function assertDepositArgs(native: unknown[], exp: ExpectedSendTx, hook: boolean
   if (!sameBytes(native[3], exp.mintRecipient)) bad('argument mint recipient does not match the plan');
   if (native[4] !== exp.burnToken) bad('argument burn token is not the USDC token');
   if (!sameBytes(native[5], exp.destinationCaller)) bad('argument destination caller does not match the plan');
-  if (native[6] !== exp.maxFeeStroops) bad('argument max fee does not match the plan');
+  if (native[6] !== exp.maxFeeStroops) {
+    if (exp.maxFeeQuoted === true) {
+      throw new UnexpectedTransactionError(
+        'the fee quote changed during the send, so the max fee argument no longer matches the CLI quote',
+        'Nothing was signed. Retry the same command with the same --idempotency-key, or pass --max-fee to fix the fee.'
+      );
+    }
+    bad('argument max fee does not match the plan');
+  }
   if (native[7] !== exp.minFinalityThreshold) bad('argument finality threshold does not match the plan');
   if (hook && (exp.hookData === undefined || !sameBytes(native[8], exp.hookData))) bad('argument hook data does not match the plan');
 }
@@ -341,6 +352,7 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
 
     const cctpAmount = convert7to6(amountStroops).cctpAmount;
     let maxFee: bigint;
+    let fixedMaxFee: bigint | undefined;
     const rawMaxFee = str('--max-fee');
     if (rawMaxFee !== undefined) {
       const parsed = parseUsdc6(rawMaxFee);
@@ -348,6 +360,7 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
         return fail(`Invalid --max-fee "${rawMaxFee}".`, 'INVALID_AMOUNT', 'Pass a decimal USDC fee with at most 6 decimal places.');
       }
       maxFee = parsed;
+      fixedMaxFee = parsed;
     } else {
       const fee = await deps.fetchTransferFee(STELLAR_DOMAIN, destinationDomain, { mode: 'standard', baseUrl });
       maxFee = resolveMaxFee(cctpAmount, fee.minimumFeeBps, bufferBps === undefined ? {} : { bufferBps });
@@ -411,7 +424,8 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
       amountStroops,
       destinationDomain,
       mintRecipient: recipient,
-      maxFee,
+      // Omitted --max-fee: core quotes at send time so retries keep one fingerprint.
+      ...(fixedMaxFee !== undefined ? { maxFee: fixedMaxFee } : bufferBps !== undefined ? { feeBufferBps: bufferBps } : {}),
       ...(hasMetadata ? { metadata } : {}),
       idempotencyKey,
       sourceAccount,
@@ -427,6 +441,7 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
             mintRecipient: plan.mintRecipient,
             destinationCaller: plan.destinationCaller,
             maxFeeStroops: plan.maxFee * 10n,
+            maxFeeQuoted: fixedMaxFee === undefined,
             minFinalityThreshold: plan.minFinalityThreshold,
             hookData: plan.hookData.length > 0 ? plan.hookData : undefined,
             burnToken: plan.burnToken,
@@ -445,6 +460,7 @@ export async function runSendCommand(args: string[], deps: SendCommandDeps = def
       network,
       networkPassphrase: passphrase,
       rpc: deps.createTransport(sorobanUrl, passphrase),
+      ...(baseUrl ? { irisBaseUrl: baseUrl } : {}),
       attestationClient: new AttestationClient({ network, ...(baseUrl ? { baseUrl } : {}) }),
       outboundStore: new FileOutboundStore(storePath),
       emitter: createEventEmitter(),

@@ -246,12 +246,56 @@ describe('send command (in-process)', () => {
     expect(o.hookData).toBe('0x');
   });
 
-  test('maxFee falls back to the fee API plus buffer', async () => {
-    const { deps, feeFn, calls } = fakes();
+  test('without --max-fee send() gets no maxFee so core quotes the fee itself', async () => {
+    const { deps, calls } = fakes();
     expect(await runSendCommand([...BASE, ...store()], deps)).toBe(0);
-    expect(feeFn).toHaveBeenCalledWith(27, 6, expect.objectContaining({ mode: 'standard' }));
-    // ceil(1_500_000 * (1.3 + 1) / 10000) = 345
-    expect(calls[0]?.maxFee).toBe(345n);
+    expect(calls[0]?.maxFee).toBeUndefined();
+    expect(calls[0]?.feeBufferBps).toBeUndefined();
+  });
+
+  test('--fee-buffer-bps is passed to send() when --max-fee is omitted', async () => {
+    const { deps, calls } = fakes();
+    expect(await runSendCommand([...BASE, '--fee-buffer-bps', '3', ...store()], deps)).toBe(0);
+    expect(calls[0]?.maxFee).toBeUndefined();
+    expect(calls[0]?.feeBufferBps).toBe(3);
+  });
+
+  test('--max-fee is passed through as a fixed maxFee', async () => {
+    const { deps, calls } = fakes();
+    expect(await runSendCommand([...BASE, '--max-fee', '0.01', ...store()], deps)).toBe(0);
+    expect(calls[0]?.maxFee).toBe(10_000n);
+  });
+
+  test('--base-url is the quote endpoint core uses too', async () => {
+    const { deps, sendFn } = fakes();
+    const sendMock = sendFn as unknown as jest.Mock<Promise<SendResult>, [SendParams, unknown]>;
+    expect(await runSendCommand([...BASE, '--base-url', 'https://iris.example.com', ...store()], deps)).toBe(0);
+    expect(sendMock.mock.calls[0]?.[1]).toMatchObject({ irisBaseUrl: 'https://iris.example.com' });
+  });
+
+  test('retries with the same key keep the same fingerprint inputs while the quote moves', async () => {
+    const { deps, feeFn, calls } = fakes();
+    const a = store();
+    expect(await runSendCommand([...BASE, ...a], deps)).toBe(0);
+    feeFn.mockResolvedValue({ minimumFeeBps: 4.2, finalityThreshold: 2000 });
+    expect(await runSendCommand([...BASE, ...a], deps)).toBe(0);
+    const pick = (p: SendParams | undefined) => ({ maxFee: p?.maxFee, feeBufferBps: p?.feeBufferBps, key: p?.idempotencyKey, amount: p?.amountStroops });
+    expect(pick(calls[1])).toEqual(pick(calls[0]));
+  });
+
+  test('the signer refuses when the quote moved and says to retry with the same key', async () => {
+    const { deps, calls } = fakes();
+    const out0 = await runSendCommand([...BASE, ...store()], deps);
+    expect(out0).toBe(0);
+    const first = calls[0];
+    if (!first) throw new Error('send was not called');
+    // CLI quote: ceil(1_500_000 * 2.3 / 10000) = 345; core saw a different quote.
+    const moved = depositXdr(planFor({ maxFee: 700n }));
+    const e = await first.signer(moved).catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: 'UNEXPECTED_TRANSACTION' });
+    expect((e as Error).message).toContain('fee quote changed');
+    expect((e as { remediation: string }).remediation).toContain('same --idempotency-key');
+    expect((e as Error).message + (e as { remediation: string }).remediation).not.toContain(moved);
   });
 
   test('a typed core error maps to its code', async () => {

@@ -23,7 +23,7 @@ Keys come only from the environment. A secret passed as a flag is refused with `
 | `--recipient` | Destination address (required) | |
 | `--idempotency-key` | Unique non-empty key (required) | |
 | `--network` | `testnet` or `mainnet` | `testnet` |
-| `--max-fee` | Max fee in USDC, up to 6 decimals. Otherwise quoted from Iris | |
+| `--max-fee` | Max fee in USDC, up to 6 decimals. Without it the fee is quoted at send time, and retries with the same `--idempotency-key` resume. With it the value is fixed for that key | |
 | `--fee-buffer-bps` | Extra basis points on the quoted fee | `1` |
 | `--max-xlm-fee` | Refuse to sign a transaction whose fee exceeds this many XLM (decimal, 7 places). Errors with `UNEXPECTED_TRANSACTION` if the RPC returns a different transaction | `10` |
 | `--memo`, `--anchor-tx-id`, `--route-id` | Hook metadata | |

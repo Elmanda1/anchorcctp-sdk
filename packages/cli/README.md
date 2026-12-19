@@ -186,7 +186,7 @@ anchor-cctp send --amount 1 --to-domain 6 --recipient 0x... --idempotency-key in
   --mint --rpc-url https://sepolia.base.org
 ```
 
-Keys are read only from the environment. Passing a secret as a flag (`--secret`, `--private-key`, ... or any Stellar seed value) is refused with `SECRET_FLAG_REFUSED`. Reuse the same `--idempotency-key` to resume an interrupted transfer.
+Keys are read only from the environment. Passing a secret as a flag (`--secret`, `--private-key`, ... or any Stellar seed value) is refused with `SECRET_FLAG_REFUSED`. Reuse the same `--idempotency-key` to resume an interrupted transfer. Without `--max-fee` the fee is quoted at send time and retries with the same key resume; if Iris moves the quote between attempts the signer refuses (`UNEXPECTED_TRANSACTION`) and a retry with the same key resumes. With `--max-fee` the value is fixed for that key.
 
 #### Options
 | Flag | Description | Default |
@@ -196,7 +196,7 @@ Keys are read only from the environment. Passing a secret as a flag (`--secret`,
 | `--recipient <addr>` | Destination address (required) | |
 | `--idempotency-key <str>` | Unique non-empty key (required) | |
 | `--network testnet\|mainnet` | Stellar network | `testnet` |
-| `--max-fee <usdc>` | Max CCTP fee (6 decimals); otherwise quoted from the Iris fee API | |
+| `--max-fee <usdc>` | Max CCTP fee (6 decimals); without it the fee is quoted at send time and retries with the same key resume; with it the value is fixed for that key | |
 | `--fee-buffer-bps <n>` | Extra bps added to the quoted fee | `1` |
 | `--max-xlm-fee <xlm>` | Refuse to sign a transaction whose fee exceeds this many XLM (decimal, 7 places). Errors with `UNEXPECTED_TRANSACTION` if the RPC returns a different transaction | `10` |
 | `--memo`, `--anchor-tx-id`, `--route-id` | Hook metadata | |
