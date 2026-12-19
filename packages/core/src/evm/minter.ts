@@ -6,7 +6,7 @@ import {
   EVM_MAINNET_MESSAGE_TRANSMITTER_V2,
   EVM_TESTNET_MESSAGE_TRANSMITTER_V2,
 } from '../send/addresses.js';
-import { MAINNET_CHAIN_IDS, TESTNET_CHAIN_IDS } from './burn.js';
+import { evmDomainForChainId } from './chains.js';
 
 const MESSAGE_TRANSMITTER_ABI = parseAbi([
   'function receiveMessage(bytes message, bytes attestation) returns (bool success)',
@@ -53,10 +53,11 @@ export function createEvmMinter(
   opts: EvmMinterOptions
 ): DestinationMinter & { mint(message: string, attestation: string): Promise<EvmMintResult> } {
   const { walletClient, publicClient, chainId } = opts;
-  let transmitter: `0x${string}`;
-  if (TESTNET_CHAIN_IDS.has(chainId)) transmitter = EVM_TESTNET_MESSAGE_TRANSMITTER_V2;
-  else if (MAINNET_CHAIN_IDS.has(chainId)) transmitter = EVM_MAINNET_MESSAGE_TRANSMITTER_V2;
-  else throw new InvalidConfigError(`chainId=${String(chainId)} is not an allow-listed EVM chain for minting`);
+  const chain = evmDomainForChainId(chainId);
+  if (chain === undefined) {
+    throw new InvalidConfigError(`chainId=${String(chainId)} is not a known EVM chain for minting`);
+  }
+  const transmitter = chain.network === 'mainnet' ? EVM_MAINNET_MESSAGE_TRANSMITTER_V2 : EVM_TESTNET_MESSAGE_TRANSMITTER_V2;
 
   return {
     async mint(message: string, attestation: string): Promise<EvmMintResult> {
@@ -67,6 +68,12 @@ export function createEvmMinter(
         domain = decodeCctpMessage(message).destinationDomain;
       } catch (e) {
         throw mintError(UNKNOWN_DOMAIN, 'message is not a CCTP v2 message', e);
+      }
+      if (domain !== chain.domain) {
+        throw mintError(
+          domain,
+          `message is for domain ${String(domain)} but chainId=${String(chainId)} is domain ${String(chain.domain)}`
+        );
       }
       let request: unknown;
       try {

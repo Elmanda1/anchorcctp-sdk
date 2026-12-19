@@ -5,15 +5,17 @@ import {
   EVM_MAINNET_MESSAGE_TRANSMITTER_V2,
 } from '../../src/send/addresses.js';
 
-// Minimal canonical CCTP v2 frame (376 bytes) whose destinationDomain (offset 8) is 5.
-const DEST_DOMAIN = 5;
-const MSG = ((): string => {
+// Minimal canonical CCTP v2 frame (376 bytes) with the given destinationDomain (offset 8).
+function msgFor(domain: number): string {
   const buf = Buffer.alloc(376);
   buf.writeUInt32BE(1, 0);
   buf.writeUInt32BE(27, 4);
-  buf.writeUInt32BE(DEST_DOMAIN, 8);
+  buf.writeUInt32BE(domain, 8);
   return `0x${buf.toString('hex')}`;
-})();
+}
+// Base (domain 6) is the destination of every message sent to chain 84532 / 8453.
+const DEST_DOMAIN = 6;
+const MSG = msgFor(DEST_DOMAIN);
 const ATT = '0xddeeff00';
 const TX: `0x${string}` = `0x${"ab".repeat(32)}`;
 
@@ -32,6 +34,18 @@ describe('createEvmMinter', () => {
     const f = fakes();
     expect(() => createEvmMinter({ ...f, chainId: 999999 })).toThrow(InvalidConfigError);
     expect(f.publicClient.simulateContract).not.toHaveBeenCalled();
+  });
+
+  test('refuses a message for another destination domain before any client call', async () => {
+    const f = fakes();
+    const wrong = msgFor(3);
+    const err = await createEvmMinter({ ...f, chainId: 84532 }).mint(wrong, ATT).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DestinationMintError);
+    expect((err as DestinationMintError).destinationDomain).toBe(3);
+    expect((err as Error).message).toContain('6');
+    expect((err as Error).message).not.toContain(wrong);
+    expect(f.publicClient.simulateContract).not.toHaveBeenCalled();
+    expect(f.walletClient.writeContract).not.toHaveBeenCalled();
   });
 
   test('rejects a message that is not even-length 0x hex without calling clients', async () => {

@@ -97,6 +97,8 @@ export * from './hooks/index.js';
 export * from './evm/hook.js';
 export * from './evm/burn.js';
 export * from './evm/minter.js';
+/** EVM chain ID to CCTP domain table and the `evmDomainForChainId` lookup. */
+export * from './evm/chains.js';
 
 /**
  * Outbound CCTP (Stellar -> EVM/Solana) burn planner, XDR builder, and idempotent send().
