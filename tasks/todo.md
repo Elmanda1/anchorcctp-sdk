@@ -166,7 +166,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `npm run testnet:send` sends 1 USDC from Stellar testnet to Base Sepolia with `--mint`
 - [ ] `docs/evidence/phase2/d2-outbound-testnet.md` holds the CLI JSON, the Stellar burn hash, the EVM mint hash and both explorer links
 
-**Status:** `scripts/testnet-send.ts` and `npm run testnet:send` exist (`ffb35d4`); the funded run is still owed.
+**Status:** `scripts/testnet-send.ts` and `npm run testnet:send` exist (`a160d0d`); the funded run is still owed.
 **Files:** `scripts/testnet-send.ts`, `package.json` · **Deps:** S7, wallets funded
 
 ### S9: Outbound docs (Dev B, M)
