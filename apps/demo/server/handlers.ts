@@ -1173,16 +1173,31 @@ export async function handleSendSubmit(input: ApiInput, deps: HandlerDeps): Prom
       return fail(400, 'XDR_MISMATCH', 'The signed transaction is not the one this server prepared. Nothing was submitted.');
     }
 
-    const sent = await ctx.rpc.sendTransaction(signedXdr);
-    if ((sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') || !sent.hash) {
-      return fail(502, 'TX_REJECTED', `The network rejected the transaction (${redact(sent.status)}).`);
+    // A retry after TX_UNCONFIRMED may find the first submit landed: look the hash up
+    // before resubmitting so a landed tx is never sent twice (a lookup error means unknown).
+    let landed: string | undefined;
+    try {
+      landed = (await ctx.rpc.getTransaction(signedHash)).status;
+    } catch {
+      landed = undefined;
     }
-    const outcome = await confirmTx(deps, ctx.rpc, sent.hash);
+    let txHash = signedHash;
+    let outcome: 'SUCCESS' | 'FAILED' | 'UNCONFIRMED';
+    if (landed === 'SUCCESS' || landed === 'FAILED') {
+      outcome = landed;
+    } else {
+      const sent = await ctx.rpc.sendTransaction(signedXdr);
+      if ((sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') || !sent.hash) {
+        return fail(502, 'TX_REJECTED', `The network rejected the transaction (${redact(sent.status)}).`);
+      }
+      txHash = sent.hash;
+      outcome = await confirmTx(deps, ctx.rpc, sent.hash);
+    }
     if (outcome === 'FAILED') {
-      return fail(502, 'TX_FAILED', `Transaction ${sent.hash} failed on-chain. Start again from initiate.`);
+      return fail(502, 'TX_FAILED', `Transaction ${txHash} failed on-chain. Start again from initiate.`);
     }
     if (outcome === 'UNCONFIRMED') {
-      return fail(502, 'TX_UNCONFIRMED', `Transaction ${sent.hash} is not confirmed yet. Retry submit with the same signed XDR.`);
+      return fail(502, 'TX_UNCONFIRMED', `Transaction ${txHash} is not confirmed yet. Retry submit with the same signed XDR.`);
     }
 
     if (current.step === 'approve') {
@@ -1190,7 +1205,7 @@ export async function handleSendSubmit(input: ApiInput, deps: HandlerDeps): Prom
       await ctx.store.put({ ...current, step: 'burn', assembledHash: burn.hash });
       return ok(200, { step: 'burn', xdr: burn.xdr, networkPassphrase: ctx.networkPassphrase });
     }
-    const burned: SendIntent = { ...current, step: 'attesting', burnTxHash: sent.hash };
+    const burned: SendIntent = { ...current, step: 'attesting', burnTxHash: txHash };
     await ctx.store.put(burned);
     return ok(200, attestingBody(burned));
   } catch (e) {

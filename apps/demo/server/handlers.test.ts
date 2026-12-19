@@ -1873,10 +1873,13 @@ describe('outbound send API', () => {
   function fakeRpc(allowance: bigint) {
     const submitted: string[] = [];
     let confirm = 'SUCCESS';
+    let seen = 'NOT_FOUND';
     let seq = 100;
     return {
       submitted,
       setConfirm: (s: string) => { confirm = s; },
+      /** Ledger status of a hash this node was never sent (e.g. landed through another submit). */
+      setUnsent: (s: string) => { seen = s; },
       rpc: {
         async simulateTransaction(xdr: string) {
           if (fnOf(xdr).name === 'allowance') {
@@ -1892,7 +1895,10 @@ describe('outbound send API', () => {
             hash: TransactionBuilder.fromXDR(signed, Networks.TESTNET).hash().toString('hex'),
           };
         },
-        async getTransaction() { return { status: confirm }; },
+        async getTransaction(hash: string) {
+          const sent = submitted.some((x) => TransactionBuilder.fromXDR(x, Networks.TESTNET).hash().toString('hex') === hash);
+          return { status: sent ? confirm : seen };
+        },
         async getAccountSequence() { return String(seq++); },
         async getLatestLedger() { return 5000; },
       },
@@ -2101,6 +2107,30 @@ describe('outbound send API', () => {
     const res = await handleSendSubmit({ intentId: init.intentId, signedXdr: sign(init.xdr), origin: ORIGIN, ip: '9.9.9.9' }, deps);
     expect(res.status).toBe(502);
     expect(bodyOf(res).error.code).toBe('TX_UNCONFIRMED');
+  });
+
+  it('send submit retry after an unconfirmed submit advances once the tx landed, sending only once', async () => {
+    const { deps, setConfirm, submitted } = sendDeps(10n ** 12n, { sendConfirm: { maxAttempts: 1, pollMs: 0 } });
+    const init = bodyOf(await handleSendInitiate(body(), deps));
+    const signedXdr = sign(init.xdr);
+    setConfirm('NOT_FOUND');
+    const first = await handleSendSubmit({ intentId: init.intentId, signedXdr, origin: ORIGIN, ip: '9.9.9.9' }, deps);
+    expect(bodyOf(first).error.code).toBe('TX_UNCONFIRMED');
+    setConfirm('SUCCESS');
+    const retry = await handleSendSubmit({ intentId: init.intentId, signedXdr, origin: ORIGIN, ip: '9.9.9.9' }, deps);
+    expect(retry.status).toBe(200);
+    expect(bodyOf(retry)).toMatchObject({ step: 'attesting' });
+    expect(submitted).toHaveLength(1);
+  });
+
+  it('send submit returns TX_FAILED when the signed tx already failed on-chain, without resubmitting', async () => {
+    const { deps, setUnsent, submitted } = sendDeps(10n ** 12n, { sendConfirm: { maxAttempts: 1, pollMs: 0 } });
+    const init = bodyOf(await handleSendInitiate(body(), deps));
+    setUnsent('FAILED');
+    const res = await handleSendSubmit({ intentId: init.intentId, signedXdr: sign(init.xdr), origin: ORIGIN, ip: '9.9.9.9' }, deps);
+    expect(res.status).toBe(502);
+    expect(bodyOf(res).error.code).toBe('TX_FAILED');
+    expect(submitted).toHaveLength(0);
   });
 
   it('send routes: wrappers pass through to the handlers', async () => {
