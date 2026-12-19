@@ -18,6 +18,7 @@ interface AnimatedNavProps {
 const navItems = [
   { label: "Home", href: "#hero" },
   { label: "How to use", href: "#catalog" },
+  { label: "Send to Base", href: "#send" },
   { label: "How It Works", href: "#features" },
   { label: "Install", href: "#install" },
   { label: "FAQ", href: "#faq" },

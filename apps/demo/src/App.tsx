@@ -12,6 +12,9 @@ const FaultyTerminal = lazy(() => import('./components/ui/FaultyTerminal'));
 const CatalogSection = lazy(() =>
   import('./components/CatalogSection').then((m) => ({ default: m.CatalogSection })),
 );
+const OutboundPanel = lazy(() =>
+  import('./components/OutboundPanel').then((m) => ({ default: m.OutboundPanel })),
+);
 const WorkflowSection = lazy(() =>
   import('./components/WorkflowSection').then((m) => ({ default: m.WorkflowSection })),
 );
@@ -145,7 +148,7 @@ export function App() {
   useEffect(() => {
     if (currentPage !== 'home') return;
 
-    const sectionIds = ['hero', 'catalog', 'features', 'install', 'faq'];
+    const sectionIds = ['hero', 'catalog', 'send', 'features', 'install', 'faq'];
     let rafId = 0;
 
     const update = () => {
@@ -290,6 +293,12 @@ export function App() {
               <Suspense fallback={<div id="catalog" className="min-h-[1200px]" aria-hidden="true" />}>
                 <Reveal>
                   <CatalogSection
+                    wallet={wallet}
+                    onConnectWallet={() => { void handleConnectWallet(); }}
+                  />
+                </Reveal>
+                <Reveal>
+                  <OutboundPanel
                     wallet={wallet}
                     onConnectWallet={() => { void handleConnectWallet(); }}
                   />
