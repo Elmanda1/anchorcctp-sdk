@@ -1,8 +1,10 @@
-import type { DeliveryEntry, DeliveryLog } from '../types.js';
+import type { DeliveryEntry, DeliveryLog, SettledTransfer } from '../types.js';
 
 /** In-memory delivery log, keyed by delivery id (a later record replaces an earlier one). */
 export class InMemoryDeliveryLog implements DeliveryLog {
   private readonly entries = new Map<string, DeliveryEntry>();
+
+  private readonly transfers = new Map<string, SettledTransfer>();
 
   get(id: string): DeliveryEntry | undefined {
     return this.entries.get(id);
@@ -14,5 +16,13 @@ export class InMemoryDeliveryLog implements DeliveryLog {
 
   record(entry: DeliveryEntry): void {
     this.entries.set(entry.id, { ...entry });
+  }
+
+  saveTransfer(id: string, transfer: SettledTransfer): void {
+    this.transfers.set(id, transfer);
+  }
+
+  getTransfer(id: string): SettledTransfer | undefined {
+    return this.transfers.get(id);
   }
 }

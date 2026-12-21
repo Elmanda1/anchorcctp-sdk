@@ -6,6 +6,8 @@ export interface WebhookResult {
   statusCode?: number;
   /** Short, secret-free reason for a failure. */
   error?: string;
+  /** Raw `Retry-After` header of a failed response, for the retry policy only; never persisted. */
+  retryAfter?: string;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -40,7 +42,8 @@ export async function postWebhook(args: {
     });
     if (res.status >= 200 && res.status < 300) return { ok: true, statusCode: res.status };
     const reason = res.status >= 300 && res.status < 400 ? 'redirect not followed' : 'non-2xx response';
-    return { ok: false, statusCode: res.status, error: reason };
+    const retryAfter = res.headers.get('retry-after');
+    return { ok: false, statusCode: res.status, error: reason, ...(retryAfter !== null && { retryAfter }) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.name : 'request failed' };
   }

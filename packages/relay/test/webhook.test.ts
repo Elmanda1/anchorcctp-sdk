@@ -62,7 +62,7 @@ describe('createRelay.ingest', () => {
     receiver = await startReceiver(() => ({ status: 500 }));
     const relay = createRelay({ routes: [{ id: 'a', url: receiver.url, secret: SECRET }] });
     await relay.ingest(sampleTransfer());
-    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'failed', statusCode: 500 });
+    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'retrying', statusCode: 500 });
   });
 
   it('records a failed delivery when the receiver is unreachable', async () => {
@@ -73,7 +73,7 @@ describe('createRelay.ingest', () => {
     const relay = createRelay({ routes: [{ id: 'a', url, secret: SECRET }] });
     await relay.ingest(sampleTransfer());
     const [entry] = relay.deliveries.list();
-    expect(entry?.status).toBe('failed');
+    expect(entry?.status).toBe('retrying');
     expect(entry?.statusCode).toBeUndefined();
   });
 
@@ -98,7 +98,7 @@ describe('createRelay.ingest', () => {
     receiver = await startReceiver(() => ({ status: 302, headers: { location: target.url + '/elsewhere' } }));
     const relay = createRelay({ routes: [{ id: 'a', url: receiver.url, secret: SECRET }] });
     await relay.ingest(sampleTransfer());
-    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'failed', statusCode: 302 });
+    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'dead', statusCode: 302 });
     expect(target.requests).toHaveLength(0);
     await target.close();
   });

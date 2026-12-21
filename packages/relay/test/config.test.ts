@@ -103,7 +103,7 @@ describe('a validated route against a redirecting receiver', () => {
     );
     const relay = createRelay(cfg);
     await relay.ingest(sampleTransfer());
-    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'failed', statusCode: 307 });
+    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'dead', statusCode: 307 });
     expect(target.requests).toHaveLength(0);
     await target.close();
     await redirecting.close();

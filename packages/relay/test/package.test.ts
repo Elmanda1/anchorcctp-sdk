@@ -23,6 +23,7 @@ describe('@anchor-cctp/relay package manifest', () => {
 describe('public API', () => {
   it('exports the documented entry points', () => {
     expect(Object.keys(api).sort()).toEqual([
+      'FileDeliveryLog',
       'InMemoryDeliveryLog',
       'InvalidSettledTransferError',
       'NormalizeError',

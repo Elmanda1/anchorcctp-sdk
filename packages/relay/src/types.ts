@@ -45,9 +45,22 @@ export interface RelayConfig {
   logger?: Logger;
   /** Injection point for tests; defaults to the global `fetch`. */
   fetch?: typeof fetch;
+  /** Delivery history; defaults to an in-memory log. */
+  log?: DeliveryLog;
+  /** Schedules retries; defaults to unref'd `setTimeout`. Returns a cancel function. */
+  scheduler?: Scheduler;
+  /** Clock in epoch milliseconds; defaults to `Date.now`. */
+  now?: () => number;
+  /** Jitter source in [0, 1); defaults to `Math.random`. */
+  random?: () => number;
 }
 
-export type DeliveryStatus = 'delivered' | 'failed';
+export interface Scheduler {
+  setTimeout(fn: () => void, ms: number): () => void;
+}
+
+/** pending -> delivered | retrying (nextAttemptAt) -> dead. */
+export type DeliveryStatus = 'pending' | 'delivered' | 'retrying' | 'dead';
 
 /** One delivery attempt record. Holds no headers and no secrets. */
 export interface DeliveryEntry {
@@ -59,12 +72,17 @@ export interface DeliveryEntry {
   attempts: number;
   statusCode?: number;
   error?: string;
+  /** ISO time of the next scheduled attempt, while `retrying`. */
+  nextAttemptAt?: string;
   at: string;
 }
 
-/** Delivery history. In-memory today; a persistent implementation replaces it behind this interface. */
+/** Delivery history plus the transfer payloads needed to resume retries. */
 export interface DeliveryLog {
   get(id: string): DeliveryEntry | undefined;
   list(): DeliveryEntry[];
   record(entry: DeliveryEntry): void;
+  /** Keeps the payload so a retry can resume after a restart. It holds no secrets. */
+  saveTransfer(id: string, transfer: SettledTransfer): void;
+  getTransfer(id: string): SettledTransfer | undefined;
 }
