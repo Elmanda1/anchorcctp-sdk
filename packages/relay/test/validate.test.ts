@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRelay } from '../src/relay.js';
 import { validateSettledTransfer, InvalidSettledTransferError } from '../src/validate.js';
 import { sampleTransfer } from './support/fixtures.js';
 
@@ -63,5 +64,13 @@ describe('validateSettledTransfer', () => {
     expect(schema.additionalProperties).toBe(false);
     expect([...schema.required].sort()).toEqual(Object.keys(sampleTransfer()).sort());
     expect(Object.keys(schema.properties).sort()).toEqual(Object.keys(sampleTransfer()).sort());
+  });
+});
+
+describe('Relay.ingest signature', () => {
+  it('only accepts a SettledTransfer at compile time and still validates at runtime', async () => {
+    const relay = createRelay({ routes: [] });
+    // @ts-expect-error a string is not a SettledTransfer
+    await expect(relay.ingest('nope')).rejects.toBeInstanceOf(InvalidSettledTransferError);
   });
 });

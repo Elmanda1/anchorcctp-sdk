@@ -2,7 +2,7 @@ import { deliveryIdFor } from './delivery-id.js';
 import { buildWebhookBody, postWebhook } from './dispatch/webhook.js';
 import { InMemoryDeliveryLog } from './log/memory.js';
 import { decideRetry } from './retry.js';
-import type { DeliveryEntry, DeliveryLog, RelayConfig, Scheduler, WebhookRoute } from './types.js';
+import type { DeliveryEntry, DeliveryLog, RelayConfig, Scheduler, SettledTransfer, WebhookRoute } from './types.js';
 import { validateSettledTransfer } from './validate.js';
 
 export interface Relay {
@@ -10,8 +10,8 @@ export interface Relay {
   start(): Promise<void>;
   /** Cancels every pending retry timer. */
   stop(): Promise<void>;
-  /** Validates the transfer, then delivers it to every route once. Failures are retried, then dead-lettered; they are never thrown. */
-  ingest(t: Parameters<typeof validateSettledTransfer>[0]): Promise<void>;
+  /** Re-validates the transfer at runtime (callers may pass parsed JSON), then delivers it to every route once. Failures are retried, then dead-lettered; they are never thrown. */
+  ingest(t: SettledTransfer): Promise<void>;
   /** Resets a dead delivery to pending and attempts it again. Rejects for an unknown or non-dead delivery. */
   redeliver(deliveryId: string): Promise<void>;
   deliveries: DeliveryLog;
