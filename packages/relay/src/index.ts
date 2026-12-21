@@ -4,6 +4,7 @@ export { deliveryIdFor } from './delivery-id.js';
 export { toSettledTransfer, NormalizeError } from './normalize.js';
 export type { NormalizeInput } from './normalize.js';
 export { validateSettledTransfer, InvalidSettledTransferError } from './validate.js';
+export { parseRelayConfig, RelayConfigError } from './config.js';
 export { InMemoryDeliveryLog } from './log/memory.js';
 
 export { createRelay } from './relay.js';

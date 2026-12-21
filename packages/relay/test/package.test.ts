@@ -1,3 +1,4 @@
+import * as api from '../src/index.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -20,14 +21,15 @@ describe('@anchor-cctp/relay package manifest', () => {
 });
 
 describe('public API', () => {
-  it('exports the documented entry points', async () => {
-    const api = await import('../src/index.js');
+  it('exports the documented entry points', () => {
     expect(Object.keys(api).sort()).toEqual([
       'InMemoryDeliveryLog',
       'InvalidSettledTransferError',
       'NormalizeError',
+      'RelayConfigError',
       'createRelay',
       'deliveryIdFor',
+      'parseRelayConfig',
       'signWebhook',
       'toSettledTransfer',
       'validateSettledTransfer',
