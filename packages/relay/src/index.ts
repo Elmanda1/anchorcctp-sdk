@@ -1,2 +1,10 @@
-/** @anchor-cctp/relay public API. Filled in by the R3 slice. */
-export {};
+export type { DeliveryEntry, DeliveryLog, DeliveryStatus, RelayConfig, SettledTransfer, WebhookRoute, WireHookMetadata, WireMemo } from './types.js';
+export { verifyWebhookSignature, signWebhook } from './dispatch/signature.js';
+export { deliveryIdFor } from './delivery-id.js';
+export { toSettledTransfer, NormalizeError } from './normalize.js';
+export type { NormalizeInput } from './normalize.js';
+export { validateSettledTransfer, InvalidSettledTransferError } from './validate.js';
+export { InMemoryDeliveryLog } from './log/memory.js';
+
+export { createRelay } from './relay.js';
+export type { Relay } from './relay.js';

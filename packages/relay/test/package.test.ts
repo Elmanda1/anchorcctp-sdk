@@ -18,3 +18,20 @@ describe('@anchor-cctp/relay package manifest', () => {
     expect(internal).toEqual(['@anchor-cctp/core-sdk']);
   });
 });
+
+describe('public API', () => {
+  it('exports the documented entry points', async () => {
+    const api = await import('../src/index.js');
+    expect(Object.keys(api).sort()).toEqual([
+      'InMemoryDeliveryLog',
+      'InvalidSettledTransferError',
+      'NormalizeError',
+      'createRelay',
+      'deliveryIdFor',
+      'signWebhook',
+      'toSettledTransfer',
+      'validateSettledTransfer',
+      'verifyWebhookSignature',
+    ]);
+  });
+});

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anchorcctp.dev/schemas/settled-transfer.v1.json",
+  "title": "SettledTransfer v1",
+  "description": "The data of a cctp.transfer.settled webhook.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["transferId", "direction", "sourceDomain", "destinationDomain", "sourceTxHash", "settlementTxHash", "amount", "recipient", "hook", "settledAt"],
+  "properties": {
+    "transferId": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "direction": { "enum": ["inbound", "outbound"] },
+    "sourceDomain": { "type": "integer", "minimum": 0 },
+    "destinationDomain": { "type": "integer", "minimum": 0 },
+    "sourceTxHash": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "settlementTxHash": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "amount": { "type": "string", "pattern": "^[1-9][0-9]{0,77}$" },
+    "recipient": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "hook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["raw"],
+      "properties": {
+        "raw": { "type": "string", "pattern": "^0x([0-9a-fA-F]{2})*$" },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "memo": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "value"],
+              "properties": {
+                "type": { "enum": ["text", "id", "hash"] },
+                "value": { "type": "string", "minLength": 1, "maxLength": 512 }
+              }
+            },
+            "anchorTransactionId": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "routeId": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "opaque": { "type": "string", "pattern": "^0x([0-9a-fA-F]{2})*$" }
+          }
+        }
+      }
+    },
+    "settledAt": { "type": "string", "format": "date-time" }
+  }
+}
