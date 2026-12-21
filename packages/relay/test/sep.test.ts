@@ -124,6 +124,31 @@ describe('SEP-6/24 trigger', () => {
     expect(relay.deliveries.list()[0]).toMatchObject({ status: 'retrying' });
   });
 
+  it.each([
+    ['an error without a code', JSON.stringify({ jsonrpc: '2.0', id: 1, error: {} }), 'dead'],
+    ['a response with no result', JSON.stringify({ jsonrpc: '2.0', id: 1 }), 'retrying'],
+    ['an array with no matching response', JSON.stringify([{ jsonrpc: '2.0', id: 'a', result: {} }, { jsonrpc: '2.0', id: 'b', result: {} }]), 'retrying'],
+    ['a JSON scalar', '42', 'retrying'],
+  ])('handles %s', async (_name, body, status) => {
+    const { relay } = await setup(() => ({ status: 200, headers: json, body }));
+    await relay.ingest(sampleTransfer({ hook: withAnchorTx }));
+    expect(relay.deliveries.list()[0]).toMatchObject({ status });
+  });
+
+  it('does not follow a redirect from Anchor Platform', async () => {
+    const { relay } = await setup(() => ({ status: 302, headers: { location: 'http://127.0.0.1:1/' } }));
+    await relay.ingest(sampleTransfer({ hook: withAnchorTx }));
+    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'dead', statusCode: 302, error: 'redirect not followed' });
+  });
+
+  it('retries when Anchor Platform is unreachable', async () => {
+    const { relay } = await setup();
+    await ap.close();
+    await relay.ingest(sampleTransfer({ hook: withAnchorTx }));
+    expect(relay.deliveries.list()[0]).toMatchObject({ status: 'retrying' });
+    ap = await startReceiver();
+  });
+
   it('sends a JWT as a Bearer header', async () => {
     ap = await startReceiver(() => ({ status: 200, headers: json, body: fixtureResponse }));
     hook = await startReceiver();

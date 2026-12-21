@@ -28,14 +28,19 @@ describe('public API', () => {
       'InvalidSettledTransferError',
       'NormalizeError',
       'RelayConfigError',
+      'createForwarderSource',
       'createRelay',
       'deliveryIdFor',
+      'ingestReceiveResult',
+      'ingestSendResult',
+      'parseForwarderEvents',
       'parseRelayConfig',
       'route',
       'signWebhook',
       'toSettledTransfer',
       'validateSettledTransfer',
       'verifyWebhookSignature',
+      'watchCore',
     ]);
   });
 });

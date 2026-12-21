@@ -34,7 +34,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@anchor-cctp/core-sdk": "^1.1.0"
+    "@anchor-cctp/core-sdk": "^1.1.0",
+    "@stellar/stellar-sdk": "13.3.0"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",

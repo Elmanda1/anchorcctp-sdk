@@ -17,7 +17,8 @@ export type NormalizeInput =
       sourceDomain: number;
       burnTxHash: string;
       recipient: string;
-      result: ReceiveResult;
+      /** Only the settled flag, mint tx, amount and hook are read, so a core `onSettled` payload can stand in for a full result. */
+      result: Pick<ReceiveResult, 'settled' | 'txHash' | 'amount' | 'hook'>;
       settledAt: Date;
     }
   | {

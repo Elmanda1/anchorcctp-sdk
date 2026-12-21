@@ -12,3 +12,6 @@ export { createRelay } from './relay.js';
 export type { Relay } from './relay.js';
 export { route } from './router.js';
 export type { DispatchTarget } from './router.js';
+export { ingestReceiveResult, ingestSendResult, watchCore } from './sources/core.js';
+export { createForwarderSource, parseForwarderEvents } from './sources/forwarder.js';
+export type { ForwarderMint, ForwarderSource, ForwarderSourceOptions, ResolvedTransfer } from './sources/forwarder.js';

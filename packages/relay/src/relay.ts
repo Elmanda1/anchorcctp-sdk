@@ -4,7 +4,8 @@ import { buildWebhookBody, postWebhook, type WebhookResult } from './dispatch/we
 import { InMemoryDeliveryLog } from './log/memory.js';
 import { decideRetry } from './retry.js';
 import { route } from './router.js';
-import type { DeliveryEntry, DeliveryLog, RelayConfig, Scheduler, SepRoute, SettledTransfer, WebhookRoute } from './types.js';
+import { defaultScheduler } from './scheduler.js';
+import type { DeliveryEntry, DeliveryLog, RelayConfig, SepRoute, SettledTransfer, WebhookRoute } from './types.js';
 import { validateSettledTransfer } from './validate.js';
 
 export interface Relay {
@@ -18,16 +19,6 @@ export interface Relay {
   redeliver(deliveryId: string): Promise<void>;
   deliveries: DeliveryLog;
 }
-
-const defaultScheduler: Scheduler = {
-  setTimeout(fn, ms) {
-    const handle = setTimeout(fn, ms);
-    handle.unref();
-    return () => {
-      clearTimeout(handle);
-    };
-  },
-};
 
 /** Creates a notify-only relay: it signs and POSTs settled transfers to configured webhooks and holds no keys. */
 export function createRelay(config: RelayConfig): Relay {
