@@ -39,9 +39,23 @@ export interface WebhookRoute {
   secret: string;
 }
 
+/** How the relay authenticates to the Anchor Platform Platform API: `X-Api-Key` or `Authorization: Bearer`. */
+export interface SepAuth {
+  type: 'api_key' | 'jwt';
+  /** The resolved key or JWT, never the env var name. */
+  secret: string;
+}
+
+/** The anchor's SEP-6/24 target: Anchor Platform's JSON-RPC, or the anchor's own signed callback URL. */
+export type SepRoute =
+  | { id: string; adapter: 'anchor-platform'; url: string; auth: SepAuth }
+  | { id: string; adapter: 'callback'; url: string; secret: string };
+
 /** Validated relay configuration with secrets already resolved. */
 export interface RelayConfig {
   routes: WebhookRoute[];
+  /** Optional SEP-6/24 target for inbound transfers that carry an anchorTransactionId. */
+  sep?: SepRoute;
   logger?: Logger;
   /** Injection point for tests; defaults to the global `fetch`. */
   fetch?: typeof fetch;

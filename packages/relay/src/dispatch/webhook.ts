@@ -8,6 +8,8 @@ export interface WebhookResult {
   error?: string;
   /** Raw `Retry-After` header of a failed response, for the retry policy only; never persisted. */
   retryAfter?: string;
+  /** True when retrying cannot help (a JSON-RPC error answered with HTTP 200), whatever the status code. */
+  final?: boolean;
 }
 
 const TIMEOUT_MS = 10_000;

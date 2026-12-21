@@ -31,6 +31,7 @@ describe('public API', () => {
       'createRelay',
       'deliveryIdFor',
       'parseRelayConfig',
+      'route',
       'signWebhook',
       'toSettledTransfer',
       'validateSettledTransfer',

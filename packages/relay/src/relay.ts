@@ -1,8 +1,10 @@
 import { deliveryIdFor } from './delivery-id.js';
-import { buildWebhookBody, postWebhook } from './dispatch/webhook.js';
+import { buildNotifyBody, postNotifyOnchainFundsSent } from './dispatch/sep.js';
+import { buildWebhookBody, postWebhook, type WebhookResult } from './dispatch/webhook.js';
 import { InMemoryDeliveryLog } from './log/memory.js';
 import { decideRetry } from './retry.js';
-import type { DeliveryEntry, DeliveryLog, RelayConfig, Scheduler, SettledTransfer, WebhookRoute } from './types.js';
+import { route } from './router.js';
+import type { DeliveryEntry, DeliveryLog, RelayConfig, Scheduler, SepRoute, SettledTransfer, WebhookRoute } from './types.js';
 import { validateSettledTransfer } from './validate.js';
 
 export interface Relay {
@@ -37,7 +39,17 @@ export function createRelay(config: RelayConfig): Relay {
   const cancels = new Map<string, () => void>();
   let stopped = false;
 
-  const routeFor = (id: string): WebhookRoute | undefined => config.routes.find((r) => r.id === id);
+  const routeFor = (id: string): WebhookRoute | SepRoute | undefined => (config.sep?.id === id ? config.sep : config.routes.find((r) => r.id === id));
+
+  /** Sends one delivery to its route: Anchor Platform's JSON-RPC, or a signed Standard Webhooks POST (webhook and callback). */
+  function send(route: WebhookRoute | SepRoute, id: string, transfer: SettledTransfer): Promise<WebhookResult> {
+    if ('adapter' in route && route.adapter === 'anchor-platform') {
+      const anchorTransactionId = transfer.hook.metadata?.anchorTransactionId;
+      if (anchorTransactionId === undefined) return Promise.resolve({ ok: false, error: 'no anchorTransactionId', final: true });
+      return postNotifyOnchainFundsSent({ url: route.url, auth: route.auth, requestId: id, body: buildNotifyBody({ requestId: id, anchorTransactionId, transfer }), fetchFn });
+    }
+    return postWebhook({ url: route.url, secret: route.secret, deliveryId: id, body: buildWebhookBody(id, transfer), fetchFn });
+  }
 
   function schedule(id: string, delayMs: number): void {
     cancels.get(id)?.();
@@ -61,7 +73,7 @@ export function createRelay(config: RelayConfig): Relay {
       deliveries.record({ ...withoutNext(prior), status: 'dead', attempts, error: 'route removed', at: new Date(now()).toISOString() });
       return;
     }
-    const result = await postWebhook({ url: route.url, secret: route.secret, deliveryId: id, body: buildWebhookBody(id, transfer), fetchFn });
+    const result = await send(route, id, transfer);
     const base = {
       id,
       transferId: prior.transferId,
@@ -75,7 +87,7 @@ export function createRelay(config: RelayConfig): Relay {
       deliveries.record({ ...base, status: 'delivered' });
       return;
     }
-    const decision = decideRetry({ attempts, ...(result.statusCode !== undefined && { statusCode: result.statusCode }), ...(result.retryAfter !== undefined && { retryAfter: result.retryAfter }), nowMs: now(), random });
+    const decision = result.final ? ({ kind: 'dead' } as const) : decideRetry({ attempts, ...(result.statusCode !== undefined && { statusCode: result.statusCode }), ...(result.retryAfter !== undefined && { retryAfter: result.retryAfter }), nowMs: now(), random });
     if (decision.kind === 'dead') {
       deliveries.record({ ...base, status: 'dead' });
       config.logger?.warn('webhook delivery dead-lettered', { routeId: prior.routeId, deliveryId: id, statusCode: result.statusCode, error: result.error });
@@ -105,11 +117,11 @@ export function createRelay(config: RelayConfig): Relay {
     },
     async ingest(input) {
       const transfer = validateSettledTransfer(input);
-      for (const route of config.routes) {
-        const id = deliveryIdFor(transfer.transferId, route.id);
+      for (const { route: target } of route(transfer, config)) {
+        const id = deliveryIdFor(transfer.transferId, target.id);
         if (deliveries.get(id)) continue;
         deliveries.saveTransfer(id, transfer);
-        deliveries.record({ id, transferId: transfer.transferId, routeId: route.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
+        deliveries.record({ id, transferId: transfer.transferId, routeId: target.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
         await attempt(id);
       }
     },

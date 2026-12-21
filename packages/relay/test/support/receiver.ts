@@ -16,7 +16,7 @@ export interface Receiver {
 
 /** A real local HTTP server; `respond` picks the status (and optional headers) per request. */
 export async function startReceiver(
-  respond: (req: ReceivedRequest) => { status: number; headers?: Record<string, string> } = () => ({ status: 200 }),
+  respond: (req: ReceivedRequest) => { status: number; headers?: Record<string, string>; body?: string } = () => ({ status: 200 }),
 ): Promise<Receiver> {
   const requests: ReceivedRequest[] = [];
   const server = createServer((req, res) => {
@@ -30,9 +30,9 @@ export async function startReceiver(
         body: Buffer.concat(chunks).toString('utf8'),
       };
       requests.push(received);
-      const { status, headers } = respond(received);
+      const { status, headers, body } = respond(received);
       res.writeHead(status, headers);
-      res.end();
+      res.end(body);
     });
   });
   await new Promise<void>((resolve) => {

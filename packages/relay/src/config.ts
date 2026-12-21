@@ -1,4 +1,4 @@
-import type { RelayConfig, WebhookRoute } from './types.js';
+import type { RelayConfig, SepAuth, SepRoute, WebhookRoute } from './types.js';
 
 /** Raised when the relay config is invalid; `field` is the path of the offending field. */
 export class RelayConfigError extends Error {
@@ -56,8 +56,39 @@ function parseRoute(raw: unknown, i: number, allowedHosts: readonly string[], al
   if (typeof secretEnv !== 'string' || !ENV_NAME.test(secretEnv)) throw new RelayConfigError(`${p}.secretEnv`, 'must be the NAME of an environment variable, not the secret itself');
   const secret = env[secretEnv];
   if (secret === undefined || secret === '') throw new RelayConfigError(`${p}.secretEnv`, `environment variable ${secretEnv} is not set; export it as a whsec_ secret`);
-  if (!secret.startsWith('whsec_') || secret.length <= 'whsec_'.length) throw new RelayConfigError(`${p}.secretEnv`, `environment variable ${secretEnv} must hold a whsec_<base64> secret`);
-  return { id, url, secret };
+  return { id, url, secret: whsec(secret, secretEnv, `${p}.secretEnv`) };
+}
+
+function whsec(secret: string, envName: string, field: string): string {
+  if (!secret.startsWith('whsec_') || secret.length <= 'whsec_'.length) throw new RelayConfigError(field, `environment variable ${envName} must hold a whsec_<base64> secret`);
+  return secret;
+}
+
+function envSecret(raw: unknown, field: string, env: Record<string, string | undefined>, hint: string): { name: string; value: string } {
+  if (typeof raw !== 'string' || !ENV_NAME.test(raw)) throw new RelayConfigError(field, 'must be the NAME of an environment variable, not the secret itself');
+  const value = env[raw];
+  if (value === undefined || value === '') throw new RelayConfigError(field, `environment variable ${raw} is not set; export it as ${hint}`);
+  return { name: raw, value };
+}
+
+function parseSep(raw: unknown, allowedHosts: readonly string[], allowInsecureLocalhost: boolean, env: Record<string, string | undefined>): SepRoute {
+  if (!isObj(raw)) throw new RelayConfigError('sep', 'must be an object with adapter and url');
+  const adapter = raw.adapter;
+  if (adapter === 'anchor-platform') {
+    noUnknown(raw, ['adapter', 'url', 'authType', 'authEnv'], 'sep.');
+    const url = checkUrl(raw.url, 'sep.url', allowedHosts, allowInsecureLocalhost);
+    const type = raw.authType;
+    if (type !== 'api_key' && type !== 'jwt') throw new RelayConfigError('sep.authType', 'must be "api_key" (X-Api-Key) or "jwt" (Authorization: Bearer), matching PLATFORM_API_AUTH_TYPE');
+    const auth: SepAuth = { type, secret: envSecret(raw.authEnv, 'sep.authEnv', env, 'the Platform API key or JWT').value };
+    return { id: 'sep', adapter, url, auth };
+  }
+  if (adapter === 'callback') {
+    noUnknown(raw, ['adapter', 'url', 'secretEnv'], 'sep.');
+    const url = checkUrl(raw.url, 'sep.url', allowedHosts, allowInsecureLocalhost);
+    const { name, value } = envSecret(raw.secretEnv, 'sep.secretEnv', env, 'a whsec_ secret');
+    return { id: 'sep', adapter, url, secret: whsec(value, name, 'sep.secretEnv') };
+  }
+  throw new RelayConfigError('sep.adapter', 'must be "anchor-platform" or "callback"');
 }
 
 /**
@@ -66,7 +97,7 @@ function parseRoute(raw: unknown, i: number, allowedHosts: readonly string[], al
  */
 export function parseRelayConfig(raw: unknown, env: Record<string, string | undefined>): RelayConfig {
   if (!isObj(raw)) throw new RelayConfigError('config', 'must be an object');
-  noUnknown(raw, ['allowedHosts', 'allowInsecureLocalhost', 'routes'], '');
+  noUnknown(raw, ['allowedHosts', 'allowInsecureLocalhost', 'routes', 'sep'], '');
   const hostsRaw = raw.allowedHosts;
   if (!Array.isArray(hostsRaw)) throw new RelayConfigError('allowedHosts', 'must be an array of host names');
   const allowedHosts = hostsRaw.map((h: unknown, i) => {
@@ -82,5 +113,6 @@ export function parseRelayConfig(raw: unknown, env: Record<string, string | unde
     if (seen.has(r.id)) throw new RelayConfigError(`routes[${String(i)}].id`, `duplicates route id "${r.id}"`);
     seen.add(r.id);
   });
-  return { routes };
+  if (routes.some((r) => r.id === 'sep') && raw.sep !== undefined) throw new RelayConfigError('routes', 'must not use the id "sep", which is reserved for the sep route');
+  return raw.sep === undefined ? { routes } : { routes, sep: parseSep(raw.sep, allowedHosts, flag, env) };
 }

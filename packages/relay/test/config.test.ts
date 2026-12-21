@@ -109,3 +109,44 @@ describe('a validated route against a redirecting receiver', () => {
     await redirecting.close();
   });
 });
+
+describe('parseRelayConfig sep', () => {
+  const env = { ...ENV, AP_KEY: 'ap-key', AP_JWT: 'a.b.c' };
+  const sep = { adapter: 'anchor-platform', url: 'https://ap.anchor.example/', authType: 'api_key', authEnv: 'AP_KEY' };
+  const cfg = (s: unknown) => ({ ...base, allowedHosts: [...base.allowedHosts, 'ap.anchor.example', 'anchor.example'], sep: s });
+
+  it('resolves an anchor-platform route with its auth secret from the environment', () => {
+    expect(parseRelayConfig(cfg(sep), env).sep).toEqual({ id: 'sep', adapter: 'anchor-platform', url: 'https://ap.anchor.example/', auth: { type: 'api_key', secret: 'ap-key' } });
+    expect(parseRelayConfig(cfg({ ...sep, authType: 'jwt', authEnv: 'AP_JWT' }), env).sep).toMatchObject({ auth: { type: 'jwt', secret: 'a.b.c' } });
+  });
+
+  it('resolves a callback route with a whsec_ secret', () => {
+    const cb = { adapter: 'callback', url: 'https://anchor.example/cb', secretEnv: 'ANCHOR_WH_SECRET' };
+    expect(parseRelayConfig(cfg(cb), env).sep).toEqual({ id: 'sep', adapter: 'callback', url: 'https://anchor.example/cb', secret: SECRET });
+  });
+
+  it('applies the URL allowlist to the SEP URL', () => {
+    const e = failure({ ...base, sep }, env);
+    expect(e.field).toBe('sep.url');
+    expect(e.message).toContain('allowedHosts');
+  });
+
+  it('rejects a bad adapter, auth type and auth env', () => {
+    expect(failure(cfg({ ...sep, adapter: 'x' }), env).field).toBe('sep.adapter');
+    expect(failure(cfg({ ...sep, authType: 'basic' }), env).field).toBe('sep.authType');
+    expect(failure(cfg({ ...sep, authEnv: 'MISSING' }), env).field).toBe('sep.authEnv');
+    expect(failure(cfg({ ...sep, authEnv: 'not a name' }), env).field).toBe('sep.authEnv');
+    expect(failure(cfg('x'), env).field).toBe('sep');
+    expect(failure(cfg({ ...sep, extra: 1 }), env).field).toBe('sep.extra');
+  });
+
+  it('rejects a callback secret that is not whsec_', () => {
+    const cb = { adapter: 'callback', url: 'https://anchor.example/cb', secretEnv: 'AP_KEY' };
+    expect(failure(cfg(cb), env).field).toBe('sep.secretEnv');
+  });
+
+  it('leaves sep undefined when absent', () => {
+    expect(parseRelayConfig(base, ENV).sep).toBeUndefined();
+  });
+});
+
