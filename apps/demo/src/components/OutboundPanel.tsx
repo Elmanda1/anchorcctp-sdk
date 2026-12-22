@@ -143,8 +143,16 @@ export function OutboundPanel({ wallet, onConnectWallet }: OutboundPanelProps) {
           </p>
         </div>
 
-        <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="rounded-3xl bg-[#0B1120]/94 border border-white/10 p-6 flex flex-col gap-4">
+        <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+          <div className="md:col-span-7 rounded-3xl bg-[#0B1120]/94 border border-[#6B93FF]/25 p-6 flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+              <span className="font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-[#8FB0FF]">
+                Outbound Burn
+              </span>
+              <span className="rounded-full bg-[#2553E8]/20 border border-[#6B93FF]/30 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#8FB0FF]">
+                Stellar → {baseChain ? baseChain.name : 'Base'}
+              </span>
+            </div>
             {!config && (
               <p role="alert" className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs font-mono text-amber-300">
                 Network config invalid: copy apps/demo/.env.testnet.example to apps/demo/.env and restart the dev server.
@@ -213,41 +221,51 @@ export function OutboundPanel({ wallet, onConnectWallet }: OutboundPanelProps) {
             )}
           </div>
 
-          <div className="rounded-3xl bg-[#0B1120]/94 border border-white/10 p-6 flex flex-col gap-4">
-            <h3 className="text-2xl font-extrabold text-white tracking-tight">Progress</h3>
-            <ol className="space-y-3">
-              {rows.map((row) => {
-                const link = network && baseChain ? rowHash(row.id, state, network) : null;
-                return (
-                  <li key={row.id} className="flex items-start gap-3">
-                    <StatusIcon status={row.status} />
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-sm font-extrabold ${row.status === 'pending' ? 'text-slate-400' : 'text-white'}`}>
-                        {LABELS[row.id]} <span className="sr-only">: {STATUS_TEXT[row.status]}</span>
-                      </p>
-                      {link && (
-                        <a href={link.url} target="_blank" rel="noopener noreferrer"
-                          className="block truncate text-[11px] font-mono text-[#8FB0FF] underline">
-                          {shortHash(link.hash)}
-                        </a>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-            <p role="status" aria-live="polite" className="text-xs font-mono text-slate-300 min-h-[1.25rem]">
-              {liveMessage(state)}
-            </p>
-            {state.step === 'error' && state.error && (
-              <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-[11px] font-mono text-rose-300 space-y-1">
-                <p className="flex items-start gap-1.5 font-bold">
-                  <WarningCircleIcon className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                  {state.error.code}: {state.error.message}
-                </p>
-                {state.error.remediation !== state.error.message && <p className="text-rose-200/80">{state.error.remediation}</p>}
+          <div className="md:col-span-5 rounded-3xl bg-[#070B14]/90 border border-slate-800/90 p-6 flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
+                <h3 className="text-lg font-extrabold text-white tracking-tight">Execution Rail</h3>
+                <span className="font-mono text-[11px] text-slate-400">4 steps</span>
               </div>
-            )}
+              <ol className="relative space-y-4 before:absolute before:left-[9px] before:top-2 before:bottom-2 before:w-px before:bg-slate-800">
+                {rows.map((row, idx) => {
+                  const link = network && baseChain ? rowHash(row.id, state, network) : null;
+                  return (
+                    <li key={row.id} className="relative flex items-start gap-3.5 pl-0.5">
+                      <span className="relative z-10 rounded-full bg-[#070B14]">
+                        <StatusIcon status={row.status} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-sm font-extrabold ${row.status === 'pending' ? 'text-slate-400' : 'text-white'}`}>
+                          <span className="font-mono text-[11px] text-slate-500 mr-1.5">0{idx + 1}</span>
+                          {LABELS[row.id]} <span className="sr-only">: {STATUS_TEXT[row.status]}</span>
+                        </p>
+                        {link && (
+                          <a href={link.url} target="_blank" rel="noopener noreferrer"
+                            className="block truncate text-[11px] font-mono text-[#8FB0FF] underline">
+                            {shortHash(link.hash)}
+                          </a>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+            <div className="space-y-2 pt-3 border-t border-slate-800/80">
+              <p role="status" aria-live="polite" className="text-xs font-mono text-slate-300 min-h-[1.25rem]">
+                {liveMessage(state) || 'Ready for transfer details.'}
+              </p>
+              {state.step === 'error' && state.error && (
+                <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-[11px] font-mono text-rose-300 space-y-1">
+                  <p className="flex items-start gap-1.5 font-bold">
+                    <WarningCircleIcon className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                    {state.error.code}: {state.error.message}
+                  </p>
+                  {state.error.remediation !== state.error.message && <p className="text-rose-200/80">{state.error.remediation}</p>}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

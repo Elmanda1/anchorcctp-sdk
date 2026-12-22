@@ -68,6 +68,8 @@ const ALLOWED_ORIGINS = [
   'http://localhost:4173',
   'http://localhost:3000',
   'https://demo.anchorcctp.com',
+  'https://www.anchorcctp.dev',
+  'https://anchorcctp.dev',
 ];
 
 const NETWORK_PASSPHRASE =

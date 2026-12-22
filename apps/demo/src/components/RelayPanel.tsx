@@ -143,14 +143,28 @@ export function RelayPanel() {
           </p>
           <p role="status" aria-live="polite" className="text-xs font-mono text-slate-300">{STATUS_TEXT[status]}</p>
         </div>
-        <div className="lg:col-span-8 rounded-3xl bg-[#0B1120]/94 border border-white/10 p-6 space-y-4">
-          {error && (
-            <p role="alert" className="flex items-start gap-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-[11px] font-mono text-rose-300">
-              <WarningCircleIcon className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-              {error}
-            </p>
-          )}
-          <RelayDeliveryList deliveries={deliveries} network={network} sinkUrl={sinkUrl} />
+        <div className="lg:col-span-8 rounded-2xl overflow-hidden bg-[#060911]/95 border border-emerald-500/25">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-slate-950/90 border-b border-white/10">
+            <div className="flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${status === 'live' ? 'bg-emerald-400' : status === 'polling' ? 'bg-amber-400' : 'bg-slate-500'}`}
+              />
+              <span className="font-mono text-xs font-bold text-slate-200">POST /api/relay/sink</span>
+            </div>
+            <span className="rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
+              {deliveries.length} verified
+            </span>
+          </div>
+          <div className="p-6 space-y-4">
+            {error && (
+              <p role="alert" className="flex items-start gap-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-[11px] font-mono text-rose-300">
+                <WarningCircleIcon className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                {error}
+              </p>
+            )}
+            <RelayDeliveryList deliveries={deliveries} network={network} sinkUrl={sinkUrl} />
+          </div>
         </div>
       </div>
     </section>
