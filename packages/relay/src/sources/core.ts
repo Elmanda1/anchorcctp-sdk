@@ -1,4 +1,4 @@
-import type { AnchorCCTPEventEmitter, DecodedHookData, Logger, ReceiveResult, SendResult } from '@anchor-cctp/core-sdk';
+import type { AnchorCCTPEventEmitter, DecodedHookData, Logger, ReceiveResult, SendResult, SettledPayload } from '@anchor-cctp/core-sdk';
 import { decodeHookData } from '@anchor-cctp/core-sdk';
 import { toSettledTransfer } from '../normalize.js';
 import type { Relay } from '../relay.js';
@@ -27,41 +27,26 @@ export function ingestSendResult(relay: Ingestor, args: { result: SendResult; re
 
 /**
  * Subscribes to a core emitter's `onSettled` and relays each settled receive as an inbound transfer.
- * `onSettled` carries neither the burn tx hash nor the hook, so the burn is taken from the matching `onReceiving` and only when
- * exactly one receive for that source domain is in flight; otherwise the event is logged and dropped rather than guessed.
- * Transfers relayed this way have an empty hook, so they never trigger SEP; use `ingestReceiveResult` for that.
+ * `onSettled` carries the burn tx hash and the decoded hook, so each settlement maps to its own burn and an
+ * anchorTransactionId reaches the router; the SEP binding check (get_transaction against the settled amount and
+ * recipient) is what protects that path. An event missing the burn hash, source domain or destination is logged
+ * (tx hash only) and dropped rather than guessed.
  * Returns a function that unsubscribes.
  */
 export function watchCore(emitter: AnchorCCTPEventEmitter, relay: Ingestor, opts: { logger?: Logger } = {}): () => void {
-  const inFlight = new Map<number, Set<string>>();
-  const forget = (burnTxHash: string): void => {
-    for (const set of inFlight.values()) set.delete(burnTxHash);
-  };
-
-  const onReceiving = (p: { burnTxHash: string; sourceDomain?: number }): void => {
-    if (p.sourceDomain === undefined) return;
-    const set = inFlight.get(p.sourceDomain) ?? new Set<string>();
-    set.add(p.burnTxHash);
-    inFlight.set(p.sourceDomain, set);
-  };
-  const onError = (p: { burnTxHash?: string }): void => {
-    if (p.burnTxHash !== undefined) forget(p.burnTxHash);
-  };
-  const onSettled = (p: { amount: bigint; txHash: string; sourceDomain?: number; destinationAddress?: string; timestamp?: string }): void => {
-    const pending = p.sourceDomain === undefined ? undefined : inFlight.get(p.sourceDomain);
-    const [burnTxHash] = pending ?? [];
-    if (p.sourceDomain === undefined || p.destinationAddress === undefined || pending?.size !== 1 || burnTxHash === undefined) {
-      opts.logger?.warn('core onSettled dropped: cannot tell which burn it settled', { txHash: p.txHash, inFlightForDomain: pending?.size ?? 0 });
+  const onSettled = (p: SettledPayload): void => {
+    if (p.burnTxHash === undefined || p.sourceDomain === undefined || p.destinationAddress === undefined) {
+      opts.logger?.warn('core onSettled dropped: it does not identify the burn it settled', { txHash: p.txHash });
       return;
     }
-    forget(burnTxHash);
+    const burnTxHash = p.burnTxHash;
     const settledAt = p.timestamp !== undefined && !Number.isNaN(Date.parse(p.timestamp)) ? new Date(p.timestamp) : new Date();
     const transfer = toSettledTransfer({
       direction: 'inbound',
       sourceDomain: p.sourceDomain,
       burnTxHash,
       recipient: p.destinationAddress,
-      result: { settled: true, txHash: p.txHash, amount: p.amount, hook: decodeHookData('0x') },
+      result: { settled: true, txHash: p.txHash, amount: p.amount, hook: p.hook ?? decodeHookData('0x') },
       settledAt,
     });
     relay.ingest(transfer).catch((e: unknown) => {
@@ -69,12 +54,8 @@ export function watchCore(emitter: AnchorCCTPEventEmitter, relay: Ingestor, opts
     });
   };
 
-  emitter.on('onReceiving', onReceiving);
-  emitter.on('onError', onError);
   emitter.on('onSettled', onSettled);
   return () => {
-    emitter.off('onReceiving', onReceiving);
-    emitter.off('onError', onError);
     emitter.off('onSettled', onSettled);
   };
 }

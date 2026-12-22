@@ -305,37 +305,68 @@ describe('core source', () => {
     await expect(ingestSendResult(relay, { result: { ...minted, status: 'attested' }, recipient: 'x', settledAt: new Date() })).rejects.toThrow('not minted');
   });
 
-  it('ingests onSettled events from a core emitter when the burn is unambiguous', async () => {
+  const logger = (warn: jest.Mock) => ({ debug: jest.fn(), info: jest.fn(), warn, error: jest.fn() });
+  const settled = (n: number, extra: Record<string, unknown> = {}) => ({ amount: 5000000n, dust: 0n, txHash: n.toString(16).padStart(2, '0').repeat(32), sourceDomain: 0, destinationAddress: GA, burnTxHash: burn(n), ...extra });
+  const bodies = () => receiver.requests.map((r) => JSON.parse(r.body) as { data: { transferId: string; settlementTxHash: string; hook?: { metadata?: { anchorTransactionId?: string } } } });
+
+  it('ingests onSettled events from a core emitter using the burn hash they carry', async () => {
     receiver = await startReceiver();
     const relay = createRelay({ routes: [{ id: 'main', url: receiver.url, secret: SECRET }] });
     const emitter = createEventEmitter();
     const stop = watchCore(emitter, relay);
-    emitter.emit('onReceiving', { burnTxHash: burn(9), status: 'attesting', sourceDomain: 0 });
-    emitter.emit('onSettled', { amount: 5000000n, dust: 0n, txHash: 'aa'.repeat(32), sourceDomain: 0, destinationAddress: GA, timestamp: '2026-12-21T10:00:00.000Z' });
+    emitter.emit('onSettled', settled(9, { txHash: 'aa'.repeat(32), timestamp: '2026-12-21T10:00:00.000Z' }));
     await new Promise((r) => setTimeout(r, 100));
     expect(receiver.requests).toHaveLength(1);
     expect(JSON.parse(receiver.requests[0]?.body ?? '{}')).toMatchObject({ data: { transferId: burn(9), sourceDomain: 0, recipient: GA, settlementTxHash: 'aa'.repeat(32) } });
     stop();
-    emitter.emit('onReceiving', { burnTxHash: burn(10), status: 'attesting', sourceDomain: 0 });
-    emitter.emit('onSettled', { amount: 5000000n, dust: 0n, txHash: 'bb'.repeat(32), sourceDomain: 0, destinationAddress: GA });
+    emitter.emit('onSettled', settled(10));
     await new Promise((r) => setTimeout(r, 50));
     expect(receiver.requests).toHaveLength(1);
   });
 
-  it('refuses to guess the burn when two receives for one domain are in flight', async () => {
+  it('relays concurrent settlements on one domain to their own burns', async () => {
+    receiver = await startReceiver();
+    const relay = createRelay({ routes: [{ id: 'main', url: receiver.url, secret: SECRET }] });
+    const emitter = createEventEmitter();
+    watchCore(emitter, relay);
+    emitter.emit('onReceiving', { burnTxHash: burn(1), status: 'attesting', sourceDomain: 0 });
+    emitter.emit('onReceiving', { burnTxHash: burn(2), status: 'attesting', sourceDomain: 0 });
+    emitter.emit('onSettled', settled(2));
+    emitter.emit('onSettled', settled(1));
+    await new Promise((r) => setTimeout(r, 100));
+    const byTransfer = new Map(bodies().map((b) => [b.data.transferId, b.data.settlementTxHash]));
+    expect(byTransfer.size).toBe(2);
+    expect(byTransfer.get(burn(1))).toBe(settled(1).txHash);
+    expect(byTransfer.get(burn(2))).toBe(settled(2).txHash);
+  });
+
+  it('drops an onSettled without a burnTxHash and warns without the payload', async () => {
     receiver = await startReceiver();
     const warn = jest.fn();
     const relay = createRelay({ routes: [{ id: 'main', url: receiver.url, secret: SECRET }] });
     const emitter = createEventEmitter();
-    watchCore(emitter, relay, { logger: { debug: jest.fn(), info: jest.fn(), warn, error: jest.fn() } });
-    emitter.emit('onReceiving', { burnTxHash: burn(1), status: 'attesting', sourceDomain: 0 });
-    emitter.emit('onReceiving', { burnTxHash: burn(2), status: 'attesting', sourceDomain: 0 });
-    emitter.emit('onSettled', { amount: 5000000n, dust: 0n, txHash: 'aa'.repeat(32), sourceDomain: 0, destinationAddress: GA });
-    emitter.emit('onSettled', { amount: 5000000n, dust: 0n, txHash: 'bb'.repeat(32), destinationAddress: GA });
-    emitter.emit('onError', { error: new Error('x'), burnTxHash: burn(1) });
+    watchCore(emitter, relay, { logger: logger(warn) });
+    emitter.emit('onSettled', settled(3, { burnTxHash: undefined }));
+    emitter.emit('onSettled', settled(4, { sourceDomain: undefined }));
+    emitter.emit('onSettled', settled(5, { destinationAddress: undefined }));
     await new Promise((r) => setTimeout(r, 50));
     expect(receiver.requests).toHaveLength(0);
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls[0]?.[1]).toEqual({ txHash: settled(3).txHash });
+  });
+
+  it('passes the hook of the settlement, including an anchorTransactionId, to the transfer', async () => {
+    receiver = await startReceiver();
+    const relay = createRelay({ routes: [{ id: 'main', url: receiver.url, secret: SECRET }] });
+    const emitter = createEventEmitter();
+    watchCore(emitter, relay);
+    const hook = { raw: '0x' as const, metadata: { anchorTransactionId: 'ap-tx-1' }, unknownEntries: [] };
+    emitter.emit('onSettled', settled(6, { hook }));
+    emitter.emit('onSettled', settled(7));
+    await new Promise((r) => setTimeout(r, 100));
+    const byTransfer = new Map(bodies().map((b) => [b.data.transferId, b.data]));
+    expect(byTransfer.get(burn(6))?.hook?.metadata?.anchorTransactionId).toBe('ap-tx-1');
+    expect(byTransfer.get(burn(7))?.hook?.metadata?.anchorTransactionId).toBeUndefined();
   });
 
   it('logs and drops an invalid event instead of throwing', async () => {
@@ -343,9 +374,8 @@ describe('core source', () => {
     const warn = jest.fn();
     const relay = createRelay({ routes: [{ id: 'main', url: receiver.url, secret: SECRET }] });
     const emitter = createEventEmitter();
-    watchCore(emitter, relay, { logger: { debug: jest.fn(), info: jest.fn(), warn, error: jest.fn() } });
-    emitter.emit('onReceiving', { burnTxHash: burn(1), status: 'attesting', sourceDomain: 0 });
-    emitter.emit('onSettled', { amount: 0n, dust: 0n, txHash: 'aa'.repeat(32), sourceDomain: 0, destinationAddress: GA });
+    watchCore(emitter, relay, { logger: logger(warn) });
+    emitter.emit('onSettled', settled(1, { amount: 0n }));
     await new Promise((r) => setTimeout(r, 50));
     expect(receiver.requests).toHaveLength(0);
     expect(warn).toHaveBeenCalled();
