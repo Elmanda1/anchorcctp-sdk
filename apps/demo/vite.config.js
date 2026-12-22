@@ -207,7 +207,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-stellar',
-              test: /[\\/](node_modules[\\/]@stellar|packages[\\/]core)[\\/]/,
+              test: /[\\/](node_modules[\\/]@stellar[\\/]freighter-api|packages[\\/]core[\\/]dist[\\/]esm[\\/](domains|decimals))[\\/]/,
             },
           ],
         },
