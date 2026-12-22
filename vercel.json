@@ -18,7 +18,10 @@
     "api/receive/settle.ts": { "maxDuration": 300 },
     "api/send/initiate.ts": { "maxDuration": 30 },
     "api/send/submit.ts": { "maxDuration": 60 },
-    "api/send/status.ts": { "maxDuration": 30 }
+    "api/send/status.ts": { "maxDuration": 30 },
+    "api/relay/sink.ts": { "maxDuration": 30 },
+    "api/relay/deliveries.ts": { "maxDuration": 30 },
+    "api/relay/events.ts": { "maxDuration": 30 }
   },
   "headers": [
     {

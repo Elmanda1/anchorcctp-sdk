@@ -13,6 +13,7 @@ import type {
   SorobanTransport,
   TransferFee,
 } from '@anchor-cctp/core-sdk';
+import type { WireHookMetadata } from '@anchor-cctp/relay';
 import {
   createAnchorCCTPFromEnv,
   encodeSettlementRecord,
@@ -160,6 +161,92 @@ export class KvSendIntentStore implements SendIntentStore {
   }
 }
 
+/** Most recent verified relay deliveries the demo sink keeps. */
+export const RELAY_SINK_CAP = 50;
+
+/** The settled transfer as the Relay panel needs it: the raw hook bytes are dropped. */
+export interface RelayTransferView {
+  transferId: string;
+  direction: 'inbound' | 'outbound';
+  sourceDomain: number;
+  destinationDomain: number;
+  sourceTxHash: string;
+  settlementTxHash: string;
+  /** Smallest unit, decimal string. */
+  amount: string;
+  recipient: string;
+  hook: { metadata?: WireHookMetadata };
+  settledAt: string;
+}
+
+/** One webhook that passed signature verification and shape validation. */
+export interface RelayDelivery {
+  webhookId: string;
+  /** ISO-8601 UTC. */
+  receivedAt: string;
+  verified: true;
+  transfer: RelayTransferView;
+}
+
+export interface RelaySinkStore {
+  /** Stores a delivery; false (and no change) when its webhookId is already held. */
+  add(delivery: RelayDelivery): Promise<boolean>;
+  /** The most recent deliveries, newest first, at most {@link RELAY_SINK_CAP}. */
+  list(): Promise<RelayDelivery[]>;
+}
+
+export class MemoryRelaySinkStore implements RelaySinkStore {
+  private items: RelayDelivery[] = [];
+
+  add(delivery: RelayDelivery): Promise<boolean> {
+    if (this.items.some((d) => d.webhookId === delivery.webhookId)) return Promise.resolve(false);
+    this.items = [delivery, ...this.items].slice(0, RELAY_SINK_CAP);
+    return Promise.resolve(true);
+  }
+
+  list(): Promise<RelayDelivery[]> {
+    return Promise.resolve([...this.items]);
+  }
+}
+
+const RELAY_SINK_LIST_KEY = 'relaysink:deliveries';
+const RELAY_SINK_SEEN_TTL_S = 24 * 60 * 60;
+
+/** Newest-first Redis list capped with LTRIM; a 24 h SET NX marker per webhook-id dedupes redeliveries. */
+export class KvRelaySinkStore implements RelaySinkStore {
+  constructor(private readonly redis: RedisLike) {}
+
+  async add(delivery: RelayDelivery): Promise<boolean> {
+    const redis = this.redis;
+    if (!redis.lpush || !redis.ltrim) throw new Error('KvRelaySinkStore requires an LPUSH/LTRIM-capable client');
+    const first = await redis.set(`relaysink:seen:${delivery.webhookId}`, '1', {
+      nx: true,
+      ex: RELAY_SINK_SEEN_TTL_S,
+    });
+    if (first === null) return false;
+    await redis.lpush(RELAY_SINK_LIST_KEY, JSON.stringify(delivery));
+    await redis.ltrim(RELAY_SINK_LIST_KEY, 0, RELAY_SINK_CAP - 1);
+    return true;
+  }
+
+  async list(): Promise<RelayDelivery[]> {
+    if (!this.redis.lrange) throw new Error('KvRelaySinkStore requires an LRANGE-capable client');
+    const raw = await this.redis.lrange(RELAY_SINK_LIST_KEY, 0, RELAY_SINK_CAP - 1);
+    if (!Array.isArray(raw)) return [];
+    const out: RelayDelivery[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      try {
+        const parsed = JSON.parse(item) as RelayDelivery | null;
+        if (typeof parsed?.webhookId === 'string') out.push(parsed);
+      } catch {
+        // a malformed entry is skipped, never fatal to the list
+      }
+    }
+    return out;
+  }
+}
+
 export interface LockStore {
   /** Returns an opaque token, or null when the lock is already held. */
   acquire(key: string, ttlMs: number): Promise<string | null>;
@@ -191,6 +278,9 @@ export interface RedisLike {
   incr?(key: string): Promise<number>;
   expire?(key: string, seconds: number): Promise<unknown>;
   del?(key: string): Promise<unknown>;
+  lpush?(key: string, ...elements: string[]): Promise<unknown>;
+  ltrim?(key: string, start: number, stop: number): Promise<unknown>;
+  lrange?(key: string, start: number, stop: number): Promise<unknown>;
 }
 
 /**
@@ -720,6 +810,7 @@ export interface EnvDeps {
   buckets: BucketStore;
   feeCache: FeeCache;
   sendIntents: SendIntentStore;
+  relaySink: RelaySinkStore;
   cctp: AnchorCCTP;
   attestationBaseUrl: string;
   settleTransport: {
@@ -791,6 +882,7 @@ export function depsFromEnv(env: Record<string, string | undefined>): EnvDeps {
     buckets: new RedisBuckets(redis),
     feeCache: new RedisFeeCache(redis),
     sendIntents: new KvSendIntentStore(redis),
+    relaySink: new KvRelaySinkStore(redis),
     cctp: client,
     attestationBaseUrl: cold.attestationBaseUrl,
     settleTransport: {

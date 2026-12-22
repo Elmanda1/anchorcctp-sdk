@@ -19,7 +19,9 @@ import {
   NO_STORE,
 } from './handlers.js';
 import type { HandlerDeps, HandlerResult } from './handlers.js';
-import { MemoryBuckets, MemoryFeeCache, MemoryIntentStore, MemoryLock, MemorySendIntentStore, SETTLE_MAX_RETRIES } from './kv.js';
+import { createRelaySinkRoutes } from './relay-sink.js';
+import { nodeToWebRequest, writeWebResponse } from './web-adapter.js';
+import { MemoryBuckets, MemoryFeeCache, MemoryRelaySinkStore, MemoryIntentStore, MemoryLock, MemorySendIntentStore, SETTLE_MAX_RETRIES } from './kv.js';
 import { Horizon, Networks } from '@stellar/stellar-sdk';
 
 // ─── Env ─────────────────────────────────────────────────────────────────────
@@ -134,6 +136,18 @@ function withLiveSequence(client: AnchorCCTP): AnchorCCTP {
     },
   };
 }
+
+// ─── Relay sink (webhook receiver + Relay panel feed) ────────────────────────
+// The same Fetch handlers the Vercel functions run, bridged from Node requests.
+
+const relayRoutes = createRelaySinkRoutes(
+  {
+    relaySink: new MemoryRelaySinkStore(),
+    buckets: handlerDeps.buckets,
+    secret: env.RELAY_SINK_SECRET,
+  },
+  { 'Cache-Control': NO_STORE, 'X-Content-Type-Options': 'nosniff' },
+);
 
 // ─── Headers ─────────────────────────────────────────────────────────────────
 
@@ -294,6 +308,17 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
         handlerDeps,
       ),
     );
+    return;
+  }
+
+  // ─── Relay sink: POST webhook in, JSON list + SSE feed out ───────
+  const relayRoute =
+    method === 'POST' && url.startsWith('/api/relay/sink') ? 'sink'
+    : method === 'GET' && url.startsWith('/api/relay/deliveries') ? 'deliveries'
+    : method === 'GET' && url.startsWith('/api/relay/events') ? 'events'
+    : undefined;
+  if (relayRoute) {
+    await writeWebResponse(res, await relayRoutes[relayRoute](await nodeToWebRequest(req, 'http://localhost')));
     return;
   }
 
