@@ -1,4 +1,6 @@
-import { parseRelayConfig, RelayConfigError } from '../src/config.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseRelayConfig, parseRelayFile, RelayConfigError } from '../src/config.js';
 import { createRelay } from '../src/relay.js';
 import { sampleTransfer, SECRET } from './support/fixtures.js';
 import { USDC_ISSUER } from './support/anchor-platform.js';
@@ -153,3 +155,62 @@ describe('parseRelayConfig sep', () => {
   });
 });
 
+
+describe('parseRelayFile', () => {
+  const TOKEN = 'a'.repeat(32);
+  const env = { ...ENV, RELAY_API_TOKEN: TOKEN };
+  const file = { ...base, server: { tokenEnv: 'RELAY_API_TOKEN' }, log: { path: './relay-log/deliveries.jsonl' } };
+
+  function fileFailure(raw: unknown, e: Record<string, string | undefined> = env): RelayConfigError {
+    try {
+      parseRelayFile(raw, e);
+    } catch (err) {
+      if (err instanceof RelayConfigError) return err;
+      throw err;
+    }
+    throw new Error('expected parseRelayFile to throw');
+  }
+
+  it('returns the relay config plus server and log settings with defaults', () => {
+    const parsed = parseRelayFile(file, env);
+    expect(parsed.config.routes).toEqual([{ id: 'main', url: 'https://hooks.anchor.example/cctp', secret: SECRET }]);
+    expect(parsed.server).toEqual({ host: '127.0.0.1', port: 8787, token: TOKEN });
+    expect(parsed.log).toEqual({ path: './relay-log/deliveries.jsonl' });
+  });
+
+  it('honours an explicit host and port', () => {
+    const parsed = parseRelayFile({ ...file, server: { host: '0.0.0.0', port: 9000, tokenEnv: 'RELAY_API_TOKEN' } }, env);
+    expect(parsed.server).toMatchObject({ host: '0.0.0.0', port: 9000 });
+  });
+
+  it.each([0, 65536, 1.5, '80'])('rejects port %p', (port) => {
+    expect(fileFailure({ ...file, server: { port, tokenEnv: 'RELAY_API_TOKEN' } }).field).toBe('server.port');
+  });
+
+  it('requires server.tokenEnv to name a set variable holding at least 32 characters', () => {
+    expect(fileFailure({ ...file, server: {} }).field).toBe('server.tokenEnv');
+    expect(fileFailure(file, ENV).message).toContain('RELAY_API_TOKEN is not set');
+    const short = fileFailure(file, { ...ENV, RELAY_API_TOKEN: 'short-secret-value' });
+    expect(short.field).toBe('server.tokenEnv');
+    expect(short.message).toContain('32');
+    expect(short.message).not.toContain('short-secret-value');
+  });
+
+  it('requires server and log, and rejects unknown fields', () => {
+    expect(fileFailure({ ...base, log: file.log }).field).toBe('server');
+    expect(fileFailure({ ...base, server: file.server }).field).toBe('log');
+    expect(fileFailure({ ...file, log: {} }).field).toBe('log.path');
+    expect(fileFailure({ ...file, extra: 1 }).field).toBe('extra');
+    expect(fileFailure({ ...file, server: { ...file.server, tls: true } }).field).toBe('server.tls');
+  });
+
+  it('still validates the relay part', () => {
+    expect(fileFailure({ ...file, routes: 'x' }).field).toBe('routes');
+  });
+
+  it('accepts the shipped relay.example.json', () => {
+    const raw: unknown = JSON.parse(readFileSync(join(__dirname, '..', 'relay.example.json'), 'utf8'));
+    const parsed = parseRelayFile(raw, { ...env, ANCHOR_WH_SECRET: SECRET });
+    expect(parsed.config.routes.length).toBeGreaterThan(0);
+  });
+});

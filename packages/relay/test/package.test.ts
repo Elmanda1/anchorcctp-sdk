@@ -36,6 +36,7 @@ describe('public API', () => {
       'ingestSendResult',
       'parseForwarderEvents',
       'parseRelayConfig',
+      'parseRelayFile',
       'route',
       'signWebhook',
       'toSettledTransfer',

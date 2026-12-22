@@ -119,3 +119,34 @@ export function parseRelayConfig(raw: unknown, env: Record<string, string | unde
   if (routes.some((r) => r.id === 'sep') && raw.sep !== undefined) throw new RelayConfigError('routes', 'must not use the id "sep", which is reserved for the sep route');
   return raw.sep === undefined ? { routes } : { routes, sep: parseSep(raw.sep, allowedHosts, flag, env) };
 }
+
+/** Settings the `anchor-cctp-relay start` command needs on top of the relay config. */
+export interface RelayFile {
+  config: RelayConfig;
+  /** `token` is the resolved bearer token, never the env var name. */
+  server: { host: string; port: number; token: string };
+  log: { path: string };
+}
+
+/**
+ * Parses the JSON file read by `anchor-cctp-relay start`: everything `parseRelayConfig` accepts plus `server` and `log`.
+ * Throws `RelayConfigError` naming the first offending field. Secret values never appear in errors.
+ */
+export function parseRelayFile(raw: unknown, env: Record<string, string | undefined>): RelayFile {
+  if (!isObj(raw)) throw new RelayConfigError('config', 'must be an object');
+  noUnknown(raw, ['allowedHosts', 'allowInsecureLocalhost', 'routes', 'sep', 'server', 'log'], '');
+  const { server: rawServer, log: rawLog, ...rest } = raw;
+  const config = parseRelayConfig(rest, env);
+  if (!isObj(rawServer)) throw new RelayConfigError('server', 'must be an object with tokenEnv (and optionally host and port)');
+  noUnknown(rawServer, ['host', 'port', 'tokenEnv'], 'server.');
+  const host = rawServer.host ?? '127.0.0.1';
+  if (typeof host !== 'string' || host === '') throw new RelayConfigError('server.host', 'must be a host or IP string such as 127.0.0.1');
+  const port = rawServer.port ?? 8787;
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) throw new RelayConfigError('server.port', 'must be an integer from 1 to 65535');
+  const { name, value } = envSecret(rawServer.tokenEnv, 'server.tokenEnv', env, 'the API bearer token (at least 32 characters)');
+  if (value.length < 32) throw new RelayConfigError('server.tokenEnv', `environment variable ${name} must hold at least 32 characters; generate one with: openssl rand -hex 32`);
+  if (!isObj(rawLog)) throw new RelayConfigError('log', 'must be an object with path');
+  noUnknown(rawLog, ['path'], 'log.');
+  if (typeof rawLog.path !== 'string' || rawLog.path === '') throw new RelayConfigError('log.path', 'must be the file path of the delivery log, e.g. ./relay-data/deliveries.jsonl');
+  return { config, server: { host, port, token: value }, log: { path: rawLog.path } };
+}
