@@ -48,7 +48,7 @@ export interface SepAuth {
 
 /** The anchor's SEP-6/24 target: Anchor Platform's JSON-RPC, or the anchor's own signed callback URL. */
 export type SepRoute =
-  | { id: string; adapter: 'anchor-platform'; url: string; auth: SepAuth }
+  | { id: string; adapter: 'anchor-platform'; url: string; auth: SepAuth; /** Stellar G... issuer of the USDC the anchor pays out; a deposit must be denominated in `stellar:USDC:<issuer>`. */ usdcIssuer: string }
   | { id: string; adapter: 'callback'; url: string; secret: string };
 
 /** Validated relay configuration with secrets already resolved. */
@@ -99,4 +99,10 @@ export interface DeliveryLog {
   /** Keeps the payload so a retry can resume after a restart. It holds no secrets. */
   saveTransfer(id: string, transfer: SettledTransfer): void;
   getTransfer(id: string): SettledTransfer | undefined;
+  /**
+   * Records that `transferId` is the one transfer allowed to settle Anchor Platform transaction `anchorTransactionId`.
+   * Returns true for the first claim and for a repeat by the same transfer; false when another transfer holds it.
+   * The claim must outlive a restart.
+   */
+  claimAnchorTransaction(anchorTransactionId: string, transferId: string): boolean;
 }

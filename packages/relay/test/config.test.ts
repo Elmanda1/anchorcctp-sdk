@@ -1,6 +1,7 @@
 import { parseRelayConfig, RelayConfigError } from '../src/config.js';
 import { createRelay } from '../src/relay.js';
 import { sampleTransfer, SECRET } from './support/fixtures.js';
+import { USDC_ISSUER } from './support/anchor-platform.js';
 import { startReceiver } from './support/receiver.js';
 
 const ENV = { ANCHOR_WH_SECRET: SECRET };
@@ -112,11 +113,11 @@ describe('a validated route against a redirecting receiver', () => {
 
 describe('parseRelayConfig sep', () => {
   const env = { ...ENV, AP_KEY: 'ap-key', AP_JWT: 'a.b.c' };
-  const sep = { adapter: 'anchor-platform', url: 'https://ap.anchor.example/', authType: 'api_key', authEnv: 'AP_KEY' };
+  const sep = { adapter: 'anchor-platform', url: 'https://ap.anchor.example/', authType: 'api_key', authEnv: 'AP_KEY', usdcIssuer: USDC_ISSUER };
   const cfg = (s: unknown) => ({ ...base, allowedHosts: [...base.allowedHosts, 'ap.anchor.example', 'anchor.example'], sep: s });
 
   it('resolves an anchor-platform route with its auth secret from the environment', () => {
-    expect(parseRelayConfig(cfg(sep), env).sep).toEqual({ id: 'sep', adapter: 'anchor-platform', url: 'https://ap.anchor.example/', auth: { type: 'api_key', secret: 'ap-key' } });
+    expect(parseRelayConfig(cfg(sep), env).sep).toEqual({ id: 'sep', adapter: 'anchor-platform', url: 'https://ap.anchor.example/', usdcIssuer: USDC_ISSUER, auth: { type: 'api_key', secret: 'ap-key' } });
     expect(parseRelayConfig(cfg({ ...sep, authType: 'jwt', authEnv: 'AP_JWT' }), env).sep).toMatchObject({ auth: { type: 'jwt', secret: 'a.b.c' } });
   });
 
@@ -138,6 +139,8 @@ describe('parseRelayConfig sep', () => {
     expect(failure(cfg({ ...sep, authEnv: 'not a name' }), env).field).toBe('sep.authEnv');
     expect(failure(cfg('x'), env).field).toBe('sep');
     expect(failure(cfg({ ...sep, extra: 1 }), env).field).toBe('sep.extra');
+    expect(failure(cfg({ ...sep, usdcIssuer: undefined }), env).field).toBe('sep.usdcIssuer');
+    expect(failure(cfg({ ...sep, usdcIssuer: 'GABC' }), env).field).toBe('sep.usdcIssuer');
   });
 
   it('rejects a callback secret that is not whsec_', () => {

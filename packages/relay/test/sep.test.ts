@@ -1,20 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { deliveryIdFor } from '../src/delivery-id.js';
 import { verifyWebhookSignature } from '../src/dispatch/signature.js';
 import { createRelay } from '../src/relay.js';
+import { ANCHOR_TX_ID, fakeAnchorPlatform, methodsOf, notifyRequestFixture, notifyResponseFixture, USDC_ISSUER } from './support/anchor-platform.js';
 import { sampleTransfer, SECRET } from './support/fixtures.js';
 import { startReceiver, toHeaders, type Receiver } from './support/receiver.js';
 
-const dir = join(__dirname, 'fixtures', 'anchor-platform');
-const fixtureRequest = JSON.parse(readFileSync(join(dir, 'notify_onchain_funds_sent.request.json'), 'utf8')) as {
-  method: string;
-  params: Record<string, string>;
-};
-const fixtureResponse = readFileSync(join(dir, 'notify_onchain_funds_sent.response.json'), 'utf8');
 
 const API_KEY = 'ap-secret-key-do-not-log';
-const withAnchorTx = { raw: '0x', metadata: { anchorTransactionId: '1c186184-09ee-486c-82a7-aa7a0ab1119d' } };
+const withAnchorTx = { raw: '0x', metadata: { anchorTransactionId: ANCHOR_TX_ID } };
 const json = { 'content-type': 'application/json' };
 
 describe('SEP-6/24 trigger', () => {
@@ -25,13 +18,16 @@ describe('SEP-6/24 trigger', () => {
     await hook.close();
   });
 
-  const setup = async (respond: Parameters<typeof startReceiver>[0] = () => ({ status: 200, headers: json, body: fixtureResponse })) => {
-    ap = await startReceiver(respond);
+  const notifyRequests = () => ap.requests.filter((r) => methodsOf([r])[0] === 'notify_onchain_funds_sent');
+
+  /** `notify` shapes the reply to notify_onchain_funds_sent; the fake answers get_transaction with a matching pending deposit. */
+  const setup = async (notify?: NonNullable<Parameters<typeof fakeAnchorPlatform>[0]>['notify']) => {
+    ap = await startReceiver(fakeAnchorPlatform(notify ? { notify } : {}));
     hook = await startReceiver();
     const warn = jest.fn();
     const relay = createRelay({
       routes: [{ id: 'main', url: hook.url, secret: SECRET }],
-      sep: { id: 'sep', adapter: 'anchor-platform', url: ap.url, auth: { type: 'api_key', secret: API_KEY } },
+      sep: { id: 'sep', adapter: 'anchor-platform', url: ap.url, usdcIssuer: USDC_ISSUER, auth: { type: 'api_key', secret: API_KEY } },
       logger: { debug: jest.fn(), info: jest.fn(), warn, error: jest.fn() },
     });
     return { relay, warn };
@@ -43,8 +39,8 @@ describe('SEP-6/24 trigger', () => {
 
     await relay.ingest(transfer);
 
-    expect(ap.requests).toHaveLength(1);
-    const req = ap.requests[0];
+    expect(methodsOf(ap.requests)).toEqual(['get_transaction', 'notify_onchain_funds_sent']);
+    const req = notifyRequests()[0];
     if (!req) throw new Error('no request');
     expect(req.method).toBe('POST');
     expect(req.headers['x-api-key']).toBe(API_KEY);
@@ -54,15 +50,15 @@ describe('SEP-6/24 trigger', () => {
       {
         jsonrpc: '2.0',
         id,
-        method: fixtureRequest.method,
+        method: notifyRequestFixture.method,
         params: {
           transaction_id: '1c186184-09ee-486c-82a7-aa7a0ab1119d',
-          message: fixtureRequest.params.message,
+          message: notifyRequestFixture.params.message,
           stellar_transaction_id: transfer.settlementTxHash,
         },
       },
     ]);
-    expect(Object.keys((body as { params: object }[])[0]?.params ?? {})).toEqual(Object.keys(fixtureRequest.params));
+    expect(Object.keys((body as { params: object }[])[0]?.params ?? {})).toEqual(Object.keys(notifyRequestFixture.params));
     expect(hook.requests).toHaveLength(0);
     expect(relay.deliveries.get(id)).toMatchObject({ id, routeId: 'sep', status: 'delivered', statusCode: 200 });
   });
@@ -83,7 +79,7 @@ describe('SEP-6/24 trigger', () => {
   });
 
   it('accepts an object response as well as an array', async () => {
-    const { relay } = await setup(() => ({ status: 200, headers: json, body: `[${fixtureResponse}]` }));
+    const { relay } = await setup(() => ({ status: 200, headers: json, body: `[${notifyResponseFixture}]` }));
     await relay.ingest(sampleTransfer({ hook: withAnchorTx }));
     expect(relay.deliveries.list()[0]).toMatchObject({ status: 'delivered' });
   });
@@ -92,7 +88,7 @@ describe('SEP-6/24 trigger', () => {
     const err = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'Invalid params' } });
     const { relay, warn } = await setup(() => ({ status: 200, headers: json, body: err }));
     await relay.ingest(sampleTransfer({ hook: withAnchorTx }));
-    expect(ap.requests).toHaveLength(1);
+    expect(notifyRequests()).toHaveLength(1);
     const [entry] = relay.deliveries.list();
     expect(entry).toMatchObject({ status: 'dead', attempts: 1 });
     expect(entry?.error).toContain('-32602');
@@ -150,18 +146,18 @@ describe('SEP-6/24 trigger', () => {
   });
 
   it('sends a JWT as a Bearer header', async () => {
-    ap = await startReceiver(() => ({ status: 200, headers: json, body: fixtureResponse }));
+    ap = await startReceiver(fakeAnchorPlatform());
     hook = await startReceiver();
-    const relay = createRelay({ routes: [], sep: { id: 'sep', adapter: 'anchor-platform', url: ap.url, auth: { type: 'jwt', secret: 'jwt.abc.def' } } });
+    const relay = createRelay({ routes: [], sep: { id: 'sep', adapter: 'anchor-platform', url: ap.url, usdcIssuer: USDC_ISSUER, auth: { type: 'jwt', secret: 'jwt.abc.def' } } });
     await relay.ingest(sampleTransfer({ hook: withAnchorTx }));
-    expect(ap.requests[0]?.headers.authorization).toBe('Bearer jwt.abc.def');
+    expect(ap.requests.every((r) => r.headers.authorization === 'Bearer jwt.abc.def')).toBe(true);
     expect(ap.requests[0]?.headers['x-api-key']).toBeUndefined();
   });
 
   it('sends the auth header but never logs or persists it', async () => {
     const { relay, warn } = await setup(() => ({ status: 500 }));
     await relay.ingest(sampleTransfer({ hook: withAnchorTx }));
-    expect(ap.requests[0]?.headers['x-api-key']).toBe(API_KEY);
+    expect(ap.requests.every((r) => r.headers['x-api-key'] === API_KEY)).toBe(true);
     expect(JSON.stringify(relay.deliveries.list())).not.toContain(API_KEY);
     expect(JSON.stringify(warn.mock.calls)).not.toContain(API_KEY);
   });

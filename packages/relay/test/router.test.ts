@@ -1,9 +1,10 @@
 import { route } from '../src/router.js';
 import type { SepRoute, WebhookRoute } from '../src/types.js';
+import { USDC_ISSUER } from './support/anchor-platform.js';
 import { sampleTransfer, SECRET } from './support/fixtures.js';
 
 const webhook: WebhookRoute = { id: 'main', url: 'https://hooks.example/cctp', secret: SECRET };
-const ap: SepRoute = { id: 'sep', adapter: 'anchor-platform', url: 'https://ap.example/', auth: { type: 'api_key', secret: 'k' } };
+const ap: SepRoute = { id: 'sep', adapter: 'anchor-platform', url: 'https://ap.example/', usdcIssuer: USDC_ISSUER, auth: { type: 'api_key', secret: 'k' } };
 const withAnchorTx = { raw: '0x', metadata: { anchorTransactionId: 'tx-1' } };
 
 describe('route', () => {

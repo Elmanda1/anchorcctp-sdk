@@ -15,6 +15,7 @@ type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const ROUTE_ID = /^[a-z0-9-]{1,32}$/;
+const ISSUER = /^G[A-Z2-7]{55}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
 
@@ -75,12 +76,14 @@ function parseSep(raw: unknown, allowedHosts: readonly string[], allowInsecureLo
   if (!isObj(raw)) throw new RelayConfigError('sep', 'must be an object with adapter and url');
   const adapter = raw.adapter;
   if (adapter === 'anchor-platform') {
-    noUnknown(raw, ['adapter', 'url', 'authType', 'authEnv'], 'sep.');
+    noUnknown(raw, ['adapter', 'url', 'authType', 'authEnv', 'usdcIssuer'], 'sep.');
     const url = checkUrl(raw.url, 'sep.url', allowedHosts, allowInsecureLocalhost);
     const type = raw.authType;
     if (type !== 'api_key' && type !== 'jwt') throw new RelayConfigError('sep.authType', 'must be "api_key" (X-Api-Key) or "jwt" (Authorization: Bearer), matching PLATFORM_API_AUTH_TYPE');
     const auth: SepAuth = { type, secret: envSecret(raw.authEnv, 'sep.authEnv', env, 'the Platform API key or JWT').value };
-    return { id: 'sep', adapter, url, auth };
+    const usdcIssuer = raw.usdcIssuer;
+    if (typeof usdcIssuer !== 'string' || !ISSUER.test(usdcIssuer)) throw new RelayConfigError('sep.usdcIssuer', 'must be the Stellar G... address that issues the USDC your anchor pays out');
+    return { id: 'sep', adapter, url, auth, usdcIssuer };
   }
   if (adapter === 'callback') {
     noUnknown(raw, ['adapter', 'url', 'secretEnv'], 'sep.');

@@ -6,6 +6,8 @@ export class InMemoryDeliveryLog implements DeliveryLog {
 
   private readonly transfers = new Map<string, SettledTransfer>();
 
+  private readonly claims = new Map<string, string>();
+
   get(id: string): DeliveryEntry | undefined {
     return this.entries.get(id);
   }
@@ -24,5 +26,11 @@ export class InMemoryDeliveryLog implements DeliveryLog {
 
   getTransfer(id: string): SettledTransfer | undefined {
     return this.transfers.get(id);
+  }
+
+  claimAnchorTransaction(anchorTransactionId: string, transferId: string): boolean {
+    const holder = this.claims.get(anchorTransactionId);
+    if (holder === undefined) this.claims.set(anchorTransactionId, transferId);
+    return holder === undefined || holder === transferId;
   }
 }

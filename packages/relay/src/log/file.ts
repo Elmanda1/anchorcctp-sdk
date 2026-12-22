@@ -61,13 +61,16 @@ function appendLine(path: string, line: string): void {
 export class FileDeliveryLog implements DeliveryLog {
   private readonly entries = new Map<string, DeliveryEntry>();
   private readonly transfers = new Map<string, SettledTransfer>();
+  private readonly claims = new Map<string, string>();
   private readonly transfersPath: string;
+  private readonly claimsPath: string;
 
   constructor(
     private readonly path: string,
     opts: { logger?: Logger } = {},
   ) {
     this.transfersPath = `${path}.transfers`;
+    this.claimsPath = `${path}.claims`;
     mkdirSync(dirname(path), { recursive: true });
     const warn = (file: string) => (line: number) => {
       opts.logger?.warn('skipped an unreadable delivery log line', { file, line });
@@ -89,6 +92,15 @@ export class FileDeliveryLog implements DeliveryLog {
         return true;
       },
       warn('transfers'),
+    );
+    replay(
+      this.claimsPath,
+      (v) => {
+        if (!isRecord(v) || typeof v.anchorTransactionId !== 'string' || typeof v.transferId !== 'string') return false;
+        if (!this.claims.has(v.anchorTransactionId)) this.claims.set(v.anchorTransactionId, v.transferId);
+        return true;
+      },
+      warn('claims'),
     );
   }
 
@@ -114,5 +126,13 @@ export class FileDeliveryLog implements DeliveryLog {
 
   getTransfer(id: string): SettledTransfer | undefined {
     return this.transfers.get(id);
+  }
+
+  claimAnchorTransaction(anchorTransactionId: string, transferId: string): boolean {
+    const holder = this.claims.get(anchorTransactionId);
+    if (holder !== undefined) return holder === transferId;
+    appendLine(this.claimsPath, JSON.stringify({ anchorTransactionId, transferId }));
+    this.claims.set(anchorTransactionId, transferId);
+    return true;
   }
 }

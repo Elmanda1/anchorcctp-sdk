@@ -1,5 +1,5 @@
 import { deliveryIdFor } from './delivery-id.js';
-import { buildNotifyBody, postNotifyOnchainFundsSent } from './dispatch/sep.js';
+import { buildNotifyBody, postNotifyOnchainFundsSent, verifyDepositBinding } from './dispatch/sep.js';
 import { buildWebhookBody, postWebhook, type WebhookResult } from './dispatch/webhook.js';
 import { InMemoryDeliveryLog } from './log/memory.js';
 import { decideRetry } from './retry.js';
@@ -33,10 +33,14 @@ export function createRelay(config: RelayConfig): Relay {
   const routeFor = (id: string): WebhookRoute | SepRoute | undefined => (config.sep?.id === id ? config.sep : config.routes.find((r) => r.id === id));
 
   /** Sends one delivery to its route: Anchor Platform's JSON-RPC, or a signed Standard Webhooks POST (webhook and callback). */
-  function send(route: WebhookRoute | SepRoute, id: string, transfer: SettledTransfer): Promise<WebhookResult> {
+  async function send(route: WebhookRoute | SepRoute, id: string, transfer: SettledTransfer): Promise<WebhookResult> {
     if ('adapter' in route && route.adapter === 'anchor-platform') {
       const anchorTransactionId = transfer.hook.metadata?.anchorTransactionId;
-      if (anchorTransactionId === undefined) return Promise.resolve({ ok: false, error: 'no anchorTransactionId', final: true });
+      if (anchorTransactionId === undefined) return { ok: false, error: 'no anchorTransactionId', final: true };
+      // The anchorTransactionId comes from hookData, which the burner controls: bind it to a real pending deposit before settling it.
+      const bound = await verifyDepositBinding({ url: route.url, auth: route.auth, requestId: `${id}:get`, anchorTransactionId, transfer, usdcIssuer: route.usdcIssuer, fetchFn });
+      if (!bound.ok) return bound;
+      if (!deliveries.claimAnchorTransaction(anchorTransactionId, transfer.transferId)) return { ok: false, error: 'ap_binding_mismatch:anchorTransactionId', final: true };
       return postNotifyOnchainFundsSent({ url: route.url, auth: route.auth, requestId: id, body: buildNotifyBody({ requestId: id, anchorTransactionId, transfer }), fetchFn });
     }
     return postWebhook({ url: route.url, secret: route.secret, deliveryId: id, body: buildWebhookBody(id, transfer), fetchFn });
