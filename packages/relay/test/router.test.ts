@@ -8,8 +8,11 @@ const ap: SepRoute = { id: 'sep', adapter: 'anchor-platform', url: 'https://ap.e
 const withAnchorTx = { raw: '0x', metadata: { anchorTransactionId: 'tx-1' } };
 
 describe('route', () => {
-  it('targets the SEP route for an inbound transfer carrying an anchorTransactionId', () => {
-    expect(route(sampleTransfer({ hook: withAnchorTx }), { routes: [webhook], sep: ap })).toEqual([{ kind: 'sep', route: ap }]);
+  it('targets the SEP route first, then the webhook routes, for an inbound transfer carrying an anchorTransactionId', () => {
+    expect(route(sampleTransfer({ hook: withAnchorTx }), { routes: [webhook], sep: ap })).toEqual([
+      { kind: 'sep', route: ap },
+      { kind: 'webhook', route: webhook },
+    ]);
   });
 
   it('targets the webhook routes without an anchorTransactionId', () => {
@@ -25,8 +28,11 @@ describe('route', () => {
     expect(route(sampleTransfer({ hook: withAnchorTx }), { routes: [webhook] })).toEqual([{ kind: 'webhook', route: webhook }]);
   });
 
-  it('lets a callback SEP route take an inbound transfer with an anchorTransactionId', () => {
+  it('puts a callback SEP route ahead of the webhooks for an inbound transfer with an anchorTransactionId', () => {
     const cb: SepRoute = { id: 'cb', adapter: 'callback', url: 'https://anchor.example/cb', secret: SECRET };
-    expect(route(sampleTransfer({ hook: withAnchorTx }), { routes: [webhook], sep: cb })).toEqual([{ kind: 'sep', route: cb }]);
+    expect(route(sampleTransfer({ hook: withAnchorTx }), { routes: [webhook], sep: cb })).toEqual([
+      { kind: 'sep', route: cb },
+      { kind: 'webhook', route: webhook },
+    ]);
   });
 });

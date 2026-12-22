@@ -1,7 +1,7 @@
 import { deliveryIdFor } from '../src/delivery-id.js';
 import { verifyWebhookSignature } from '../src/dispatch/signature.js';
 import { createRelay } from '../src/relay.js';
-import { ANCHOR_TX_ID, fakeAnchorPlatform, methodsOf, notifyRequestFixture, notifyResponseFixture, USDC_ISSUER } from './support/anchor-platform.js';
+import { ANCHOR_TX_ID, depositRecord, fakeAnchorPlatform, methodsOf, notifyRequestFixture, notifyResponseFixture, USDC_ISSUER } from './support/anchor-platform.js';
 import { sampleTransfer, SECRET } from './support/fixtures.js';
 import { startReceiver, toHeaders, type Receiver } from './support/receiver.js';
 
@@ -59,8 +59,26 @@ describe('SEP-6/24 trigger', () => {
       },
     ]);
     expect(Object.keys((body as { params: object }[])[0]?.params ?? {})).toEqual(Object.keys(notifyRequestFixture.params));
-    expect(hook.requests).toHaveLength(0);
+    expect(hook.requests).toHaveLength(1);
+    const hookReq = hook.requests[0];
+    if (!hookReq) throw new Error('no webhook request');
+    expect(verifyWebhookSignature(toHeaders(hookReq.headers), hookReq.body, SECRET)).toBe(true);
     expect(relay.deliveries.get(id)).toMatchObject({ id, routeId: 'sep', status: 'delivered', statusCode: 200 });
+  });
+
+  it('still delivers the webhook when the SEP delivery is dead-lettered', async () => {
+    ap = await startReceiver(fakeAnchorPlatform({ record: depositRecord({ status: 'completed' }) }));
+    hook = await startReceiver();
+    const relay = createRelay({
+      routes: [{ id: 'main', url: hook.url, secret: SECRET }],
+      sep: { id: 'sep', adapter: 'anchor-platform', url: ap.url, usdcIssuer: USDC_ISSUER, auth: { type: 'api_key', secret: API_KEY } },
+      logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    });
+    const transfer = sampleTransfer({ hook: withAnchorTx });
+    await relay.ingest(transfer);
+    expect(relay.deliveries.get(deliveryIdFor(transfer.transferId, 'sep'))).toMatchObject({ status: 'dead' });
+    expect(hook.requests).toHaveLength(1);
+    expect(relay.deliveries.get(deliveryIdFor(transfer.transferId, 'main'))).toMatchObject({ status: 'delivered' });
   });
 
   it('falls back to the webhook without an anchorTransactionId', async () => {
