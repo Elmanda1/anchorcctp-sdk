@@ -17,6 +17,8 @@ export interface Relay {
   ingest(t: SettledTransfer): Promise<void>;
   /** Resets a dead delivery to pending and attempts it again. Rejects for an unknown or non-dead delivery. */
   redeliver(deliveryId: string): Promise<void>;
+  /** Calls `listener` with every delivery entry the relay writes (pending, retrying, delivered, dead). A throwing listener is ignored. Returns an unsubscribe function. */
+  subscribe(listener: (entry: DeliveryEntry) => void): () => void;
   deliveries: DeliveryLog;
 }
 
@@ -28,7 +30,20 @@ export function createRelay(config: RelayConfig): Relay {
   const now = config.now ?? Date.now;
   const random = config.random ?? Math.random;
   const cancels = new Map<string, () => void>();
+  const listeners = new Set<(entry: DeliveryEntry) => void>();
   let stopped = false;
+
+  /** Writes the entry to the log, then tells subscribers; a failing subscriber never affects delivery. */
+  function record(entry: DeliveryEntry): void {
+    deliveries.record(entry);
+    for (const listener of [...listeners]) {
+      try {
+        listener({ ...entry });
+      } catch {
+        // subscribers are observers only
+      }
+    }
+  }
 
   const routeFor = (id: string): WebhookRoute | SepRoute | undefined => (config.sep?.id === id ? config.sep : config.routes.find((r) => r.id === id));
 
@@ -65,7 +80,7 @@ export function createRelay(config: RelayConfig): Relay {
     const route = routeFor(prior.routeId);
     const attempts = prior.attempts + 1;
     if (!route) {
-      deliveries.record({ ...withoutNext(prior), status: 'dead', attempts, error: 'route removed', at: new Date(now()).toISOString() });
+      record({ ...withoutNext(prior), status: 'dead', attempts, error: 'route removed', at: new Date(now()).toISOString() });
       return;
     }
     const result = await send(route, id, transfer);
@@ -79,22 +94,28 @@ export function createRelay(config: RelayConfig): Relay {
       at: new Date(now()).toISOString(),
     };
     if (result.ok) {
-      deliveries.record({ ...base, status: 'delivered' });
+      record({ ...base, status: 'delivered' });
       return;
     }
     const decision = result.final ? ({ kind: 'dead' } as const) : decideRetry({ attempts, ...(result.statusCode !== undefined && { statusCode: result.statusCode }), ...(result.retryAfter !== undefined && { retryAfter: result.retryAfter }), nowMs: now(), random });
     if (decision.kind === 'dead') {
-      deliveries.record({ ...base, status: 'dead' });
+      record({ ...base, status: 'dead' });
       config.logger?.warn('webhook delivery dead-lettered', { routeId: prior.routeId, deliveryId: id, statusCode: result.statusCode, error: result.error });
       return;
     }
-    deliveries.record({ ...base, status: 'retrying', nextAttemptAt: new Date(now() + decision.delayMs).toISOString() });
+    record({ ...base, status: 'retrying', nextAttemptAt: new Date(now() + decision.delayMs).toISOString() });
     config.logger?.warn('webhook delivery failed, will retry', { routeId: prior.routeId, deliveryId: id, statusCode: result.statusCode, error: result.error });
     if (!stopped) schedule(id, decision.delayMs);
   }
 
   return {
     deliveries,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     start() {
       stopped = false;
       for (const entry of deliveries.list()) {
@@ -116,7 +137,7 @@ export function createRelay(config: RelayConfig): Relay {
         const id = deliveryIdFor(transfer.transferId, target.id);
         if (deliveries.get(id)) continue;
         deliveries.saveTransfer(id, transfer);
-        deliveries.record({ id, transferId: transfer.transferId, routeId: target.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
+        record({ id, transferId: transfer.transferId, routeId: target.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
         await attempt(id);
       }
     },
@@ -124,7 +145,7 @@ export function createRelay(config: RelayConfig): Relay {
       const entry = deliveries.get(id);
       if (!entry) throw new Error(`unknown delivery ${id}`);
       if (entry.status !== 'dead') throw new Error(`delivery ${id} is not dead (status ${entry.status})`);
-      deliveries.record({ id, transferId: entry.transferId, routeId: entry.routeId, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
+      record({ id, transferId: entry.transferId, routeId: entry.routeId, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
       await attempt(id);
     },
   };
