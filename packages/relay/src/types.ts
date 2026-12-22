@@ -24,7 +24,7 @@ export interface SettledTransfer {
   destinationDomain: number;
   sourceTxHash: string;
   settlementTxHash: string;
-  /** Positive integer in the smallest unit, as a decimal string. */
+  /** Positive integer as a decimal string. Base units: 7-decimal Stellar units for inbound (minted amount), 6-decimal CCTP units for outbound (burn amount). */
   amount: string;
   recipient: string;
   hook: { metadata?: WireHookMetadata; raw: string };
