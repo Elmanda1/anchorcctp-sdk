@@ -39,11 +39,11 @@ export function AnimatedNavbar({
 }: AnimatedNavProps) {
   const [hidden, setHidden] = React.useState(false);
   const [wideNav, setWideNav] = React.useState(
-    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1240px)").matches,
+    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1320px)").matches,
   );
 
   React.useEffect(() => {
-    const query = window.matchMedia("(min-width: 1240px)");
+    const query = window.matchMedia("(min-width: 1320px)");
     const onChange = () => { setWideNav(query.matches); };
     query.addEventListener("change", onChange);
     return () => { query.removeEventListener("change", onChange); };
@@ -133,33 +133,35 @@ export function AnimatedNavbar({
       )}
     >
       <div className="flex w-full max-w-[1320px] items-center justify-center gap-3.5">
-        <PillNav
-          logo="/assets/img/final.svg"
-          logoAlt="AnchorCCTP"
-          logoHref="#hero"
-          items={items}
-          activeHref={`#${activeSection}`}
-          size="lg"
-          surface="solid"
-          itemStyle="pill"
-          hoverEffect="none"
-          indicator="dot"
-          linkComponent={NavAnchor}
-          onItemClick={handleItemClick}
-          ariaLabel="Primary navigation"
-          className="site-pill-nav"
-          barColor="rgba(8, 13, 23, 0.88)"
-          textColor="#F8FAFC"
-          highlightColor="#FFFFFF"
-          highlightTextColor="#070C18"
-          style={{
-            '--pn-tile': 'linear-gradient(180deg, rgba(31, 43, 72, 0.95) 0%, rgba(12, 19, 35, 0.98) 100%)',
-            '--pn-tile-rim':
-              'inset 0 0 0 1px rgba(255,255,255,0.08), inset 0 1px 0 rgba(255,255,255,0.10), 0 4px 10px -4px rgba(0,0,0,0.7)',
-            '--pn-dot': '#60A5FA',
-            '--pn-ring': 'rgba(96,165,250,0.55)',
-          }}
-        />
+        <div className="flex min-w-0 max-w-full justify-center">
+          <PillNav
+            logo="/assets/img/final.svg"
+            logoAlt="AnchorCCTP"
+            logoHref="#hero"
+            items={items}
+            activeHref={`#${activeSection}`}
+            size="lg"
+            surface="solid"
+            itemStyle="pill"
+            hoverEffect="none"
+            indicator="dot"
+            linkComponent={NavAnchor}
+            onItemClick={handleItemClick}
+            ariaLabel="Primary navigation"
+            className="site-pill-nav"
+            barColor="rgba(8, 13, 23, 0.88)"
+            textColor="#F8FAFC"
+            highlightColor="#FFFFFF"
+            highlightTextColor="#070C18"
+            style={{
+              '--pn-tile': 'linear-gradient(180deg, rgba(31, 43, 72, 0.95) 0%, rgba(12, 19, 35, 0.98) 100%)',
+              '--pn-tile-rim':
+                'inset 0 0 0 1px rgba(255,255,255,0.08), inset 0 1px 0 rgba(255,255,255,0.10), 0 4px 10px -4px rgba(0,0,0,0.7)',
+              '--pn-dot': '#60A5FA',
+              '--pn-ring': 'rgba(96,165,250,0.55)',
+            }}
+          />
+        </div>
         {wideNav && (
           <div className="rounded-full border border-white/10 bg-[rgba(8,13,23,0.92)] p-1 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.9)] backdrop-blur-sm">
             <button
