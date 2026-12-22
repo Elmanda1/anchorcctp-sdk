@@ -8,7 +8,7 @@ Each settled transfer is one `POST` per route with `content-type: application/js
 { "type": "cctp.transfer.settled", "version": 1, "id": "<delivery id>", "data": { "transferId": "0x...", "direction": "inbound", "sourceDomain": 6, "destinationDomain": 27, "sourceTxHash": "0x...", "settlementTxHash": "...", "amount": "10000000", "recipient": "G...", "hook": { "raw": "0x" }, "settledAt": "2026-12-22T10:00:00.000Z" } }
 ```
 
-`amount` is a decimal string in the smallest unit. `hook.metadata` appears when the burn carried AnchorCCTP [hook](../core/hooks) data such as `anchorTransactionId`. The schema is `packages/relay/schemas/settled-transfer.v1.json` in the repository.
+`amount` is an integer decimal string in base units: 7-decimal Stellar units for `inbound` (the minted amount, so `"10000000"` is 1 USDC), 6-decimal CCTP units for `outbound` (the burn amount). `hook.metadata` appears when the burn carried AnchorCCTP [hook](../core/hooks) data such as `anchorTransactionId`. The schema is `packages/relay/schemas/settled-transfer.v1.json` in the repository.
 
 ## Headers
 
