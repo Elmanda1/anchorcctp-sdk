@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { IconContext } from '@phosphor-icons/react';
+import { Analytics } from '@vercel/analytics/react';
 import App from './App';
 import './styles/globals.css';
 
@@ -14,5 +15,6 @@ ReactDOM.createRoot(rootElement).render(
     <IconContext.Provider value={{ weight: 'bold' }}>
       <App />
     </IconContext.Provider>
+    <Analytics />
   </React.StrictMode>,
 );
