@@ -8,9 +8,12 @@ const STELLAR_DOMAIN = 27;
 const BASE_DOMAIN = 6;
 const FEED_CAP = 50;
 
-/** CCTP amounts are 6-decimal USDC in both directions (the relay reports the burn amount). */
-export function formatRelayAmount(amount: string): string {
-  return formatUnits(amount, 6);
+/**
+ * Inbound amounts are the minted Stellar amount (7 decimals); outbound amounts are the CCTP burn
+ * amount (6 decimals).
+ */
+export function formatRelayAmount(amount: string, direction: 'inbound' | 'outbound'): string {
+  return formatUnits(amount, direction === 'inbound' ? 7 : 6);
 }
 
 export interface DetailRow {

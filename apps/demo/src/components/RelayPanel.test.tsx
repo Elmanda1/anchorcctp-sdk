@@ -27,7 +27,7 @@ describe('Relay panel list', () => {
     expect(html).toContain('Signature verified');
     expect(html).toContain('invoice 42');
     expect(html).toContain('tx-9');
-    expect(html).toContain('25.5 USDC');
+    expect(html).toContain('2.55 USDC');
     expect(html).toContain('Inbound');
     expect(html).toContain('https://stellar.expert/explorer/testnet/tx/' + 'cd'.repeat(32));
     expect(html).toContain('https://sepolia.basescan.org/tx/0x' + 'ab'.repeat(32));

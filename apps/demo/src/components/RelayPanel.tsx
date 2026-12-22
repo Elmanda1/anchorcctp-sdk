@@ -50,7 +50,7 @@ function DeliveryItem({ delivery, network }: { delivery: RelayDelivery; network:
           <Arrow className="w-4 h-4 text-[#8FB0FF]" aria-hidden="true" />
           {outbound ? 'Outbound' : 'Inbound'}
           <span className="font-mono font-bold text-slate-300">
-            {formatRelayAmount(t.amount)} USDC
+            {formatRelayAmount(t.amount, t.direction)} USDC
           </span>
         </p>
         <p className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200">

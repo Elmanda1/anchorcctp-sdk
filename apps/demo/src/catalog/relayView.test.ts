@@ -24,10 +24,12 @@ function delivery(id: string, over: Partial<RelayDelivery['transfer']> = {}): Re
 }
 
 describe('relay feed view model', () => {
-  it('formats the smallest-unit amount as 6-decimal USDC without float math', () => {
-    expect(formatRelayAmount('25000000')).toBe('25');
-    expect(formatRelayAmount('1')).toBe('0.000001');
-    expect(formatRelayAmount('9007199254740993123456')).toBe('9007199254740993.123456');
+  it('formats inbound as 7-decimal Stellar units and outbound as 6-decimal CCTP units, without float math', () => {
+    expect(formatRelayAmount('25000000', 'inbound')).toBe('2.5');
+    expect(formatRelayAmount('25000000', 'outbound')).toBe('25');
+    expect(formatRelayAmount('1', 'inbound')).toBe('0.0000001');
+    expect(formatRelayAmount('1', 'outbound')).toBe('0.000001');
+    expect(formatRelayAmount('9007199254740993123456', 'outbound')).toBe('9007199254740993.123456');
   });
 
   it('decodes the memo, anchor transaction id and the other metadata keys', () => {
