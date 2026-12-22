@@ -49,7 +49,7 @@ const report = (check, problems, okDetail) =>
 
 // 2. no-console
 {
-  const files = [...walk(path.join(root, 'packages/core/src')), ...walk(path.join(root, 'packages/cli/src'))];
+  const files = [...walk(path.join(root, 'packages/core/src')), ...walk(path.join(root, 'packages/cli/src')), ...walk(path.join(root, 'packages/relay/src'))];
   const problems = [];
   for (const f of files) {
     fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
@@ -61,7 +61,7 @@ const report = (check, problems, okDetail) =>
 
 // 3. pinned-deps
 {
-  const pkgs = ['packages/core/package.json', 'packages/cli/package.json', 'package.json', 'apps/demo/package.json'];
+  const pkgs = ['packages/core/package.json', 'packages/cli/package.json', 'packages/relay/package.json', 'package.json', 'apps/demo/package.json'];
   const sensitive = (n) =>
     /^@stellar\//.test(n) || /^@noble\//.test(n) || /^@scure\//.test(n) ||
     ['viem', 'ethers', 'tweetnacl'].includes(n) || /crypto/.test(n);

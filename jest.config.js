@@ -4,6 +4,7 @@ module.exports = {
   testEnvironment: 'node',
   projects: [
     '<rootDir>/packages/core',
-    '<rootDir>/packages/cli'
+    '<rootDir>/packages/cli',
+    '<rootDir>/packages/relay'
   ]
 };

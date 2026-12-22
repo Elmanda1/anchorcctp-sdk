@@ -1,0 +1,10 @@
+{
+  "jsonrpc": "2.0",
+  "id": 8675309,
+  "method": "notify_onchain_funds_sent",
+  "params": {
+    "transaction_id": "1c186184-09ee-486c-82a7-aa7a0ab1119d",
+    "message": "Onchain funds sent",
+    "stellar_transaction_id": "ab295bf48920f2bab4aa7cfe31f488eed779d42e57a243aacdff2e6e96ec484e"
+  }
+}

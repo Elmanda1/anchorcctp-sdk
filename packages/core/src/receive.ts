@@ -491,6 +491,8 @@ export async function receive(
     sourceDomain,
     destinationAddress: stellarDestination,
     timestamp,
+    burnTxHash,
+    hook,
   });
 
   if (dust > 0n) {

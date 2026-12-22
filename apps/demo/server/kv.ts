@@ -13,6 +13,7 @@ import type {
   SorobanTransport,
   TransferFee,
 } from '@anchor-cctp/core-sdk';
+import type { WireHookMetadata } from '@anchor-cctp/relay';
 import {
   createAnchorCCTPFromEnv,
   encodeSettlementRecord,
@@ -68,6 +69,184 @@ export interface IntentStore {
   has(burnTxHash: string, address: string, amount: string): Promise<boolean>;
 }
 
+/**
+ * Outbound (Stellar -> Base) send intent. The server never signs: it stores the plan
+ * fields and the hash of the assembled transaction it handed to the wallet, so a
+ * submitted envelope can be proven to be that exact transaction plus signatures.
+ */
+export interface SendIntent {
+  intentId: string;
+  sourceAccount: string;
+  /** Stellar 7-dp amount in stroops, decimal string. */
+  amountStroops: string;
+  destinationDomain: number;
+  /** 0x + 40 hex EVM address as supplied. */
+  mintRecipient: string;
+  memo?: string;
+  /** Base-6 max fee fixed at initiate, decimal string. */
+  maxFee: string;
+  step: 'approve' | 'burn' | 'attesting';
+  /** Signature-independent hash (hex) of the assembled tx awaiting a signature. */
+  assembledHash: string;
+  burnTxHash?: string;
+  createdAt: number;
+}
+
+export interface SendIntentStore {
+  put(intent: SendIntent): Promise<void>;
+  get(intentId: string): Promise<SendIntent | null>;
+  findByBurn(burnTxHash: string): Promise<SendIntent | null>;
+}
+
+export class MemorySendIntentStore implements SendIntentStore {
+  private readonly intents = new Map<string, SendIntent>();
+  private readonly clock: () => number;
+
+  constructor(opts: { now?: () => number } = {}) {
+    this.clock = opts.now ?? (() => Date.now());
+  }
+
+  private live(intent: SendIntent | undefined): SendIntent | null {
+    return intent && intent.createdAt + INTENT_TTL_MS > this.clock() ? intent : null;
+  }
+
+  put(intent: SendIntent): Promise<void> {
+    this.intents.set(intent.intentId, { ...intent });
+    return Promise.resolve();
+  }
+
+  get(intentId: string): Promise<SendIntent | null> {
+    return Promise.resolve(this.live(this.intents.get(intentId)));
+  }
+
+  findByBurn(burnTxHash: string): Promise<SendIntent | null> {
+    const wanted = burnTxHash.toLowerCase();
+    for (const intent of this.intents.values()) {
+      if (intent.burnTxHash?.toLowerCase() === wanted) return Promise.resolve(this.live(intent));
+    }
+    return Promise.resolve(null);
+  }
+}
+
+export class KvSendIntentStore implements SendIntentStore {
+  constructor(private readonly redis: RedisLike) {}
+
+  private ttl(): number {
+    return Math.ceil(INTENT_TTL_MS / 1000);
+  }
+
+  async put(intent: SendIntent): Promise<void> {
+    await this.redis.set(`sendintent:${intent.intentId}`, JSON.stringify(intent), { ex: this.ttl() });
+    if (intent.burnTxHash) {
+      await this.redis.set(`sendintent:burn:${intent.burnTxHash.toLowerCase()}`, intent.intentId, {
+        ex: this.ttl(),
+      });
+    }
+  }
+
+  async get(intentId: string): Promise<SendIntent | null> {
+    const raw = await this.redis.get(`sendintent:${intentId}`);
+    if (typeof raw !== 'string' || raw.length === 0) return null;
+    try {
+      const obj = JSON.parse(raw) as SendIntent | null;
+      return typeof obj?.intentId === 'string' ? obj : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async findByBurn(burnTxHash: string): Promise<SendIntent | null> {
+    const id = await this.redis.get(`sendintent:burn:${burnTxHash.toLowerCase()}`);
+    return typeof id === 'string' && id.length > 0 ? this.get(id) : null;
+  }
+}
+
+/** Most recent verified relay deliveries the demo sink keeps. */
+export const RELAY_SINK_CAP = 50;
+
+/** The settled transfer as the Relay panel needs it: the raw hook bytes are dropped. */
+export interface RelayTransferView {
+  transferId: string;
+  direction: 'inbound' | 'outbound';
+  sourceDomain: number;
+  destinationDomain: number;
+  sourceTxHash: string;
+  settlementTxHash: string;
+  /** Smallest unit, decimal string. */
+  amount: string;
+  recipient: string;
+  hook: { metadata?: WireHookMetadata };
+  settledAt: string;
+}
+
+/** One webhook that passed signature verification and shape validation. */
+export interface RelayDelivery {
+  webhookId: string;
+  /** ISO-8601 UTC. */
+  receivedAt: string;
+  verified: true;
+  transfer: RelayTransferView;
+}
+
+export interface RelaySinkStore {
+  /** Stores a delivery; false (and no change) when its webhookId is already held. */
+  add(delivery: RelayDelivery): Promise<boolean>;
+  /** The most recent deliveries, newest first, at most {@link RELAY_SINK_CAP}. */
+  list(): Promise<RelayDelivery[]>;
+}
+
+export class MemoryRelaySinkStore implements RelaySinkStore {
+  private items: RelayDelivery[] = [];
+
+  add(delivery: RelayDelivery): Promise<boolean> {
+    if (this.items.some((d) => d.webhookId === delivery.webhookId)) return Promise.resolve(false);
+    this.items = [delivery, ...this.items].slice(0, RELAY_SINK_CAP);
+    return Promise.resolve(true);
+  }
+
+  list(): Promise<RelayDelivery[]> {
+    return Promise.resolve([...this.items]);
+  }
+}
+
+const RELAY_SINK_LIST_KEY = 'relaysink:deliveries';
+const RELAY_SINK_SEEN_TTL_S = 24 * 60 * 60;
+
+/** Newest-first Redis list capped with LTRIM; a 24 h SET NX marker per webhook-id dedupes redeliveries. */
+export class KvRelaySinkStore implements RelaySinkStore {
+  constructor(private readonly redis: RedisLike) {}
+
+  async add(delivery: RelayDelivery): Promise<boolean> {
+    const redis = this.redis;
+    if (!redis.lpush || !redis.ltrim) throw new Error('KvRelaySinkStore requires an LPUSH/LTRIM-capable client');
+    const first = await redis.set(`relaysink:seen:${delivery.webhookId}`, '1', {
+      nx: true,
+      ex: RELAY_SINK_SEEN_TTL_S,
+    });
+    if (first === null) return false;
+    await redis.lpush(RELAY_SINK_LIST_KEY, JSON.stringify(delivery));
+    await redis.ltrim(RELAY_SINK_LIST_KEY, 0, RELAY_SINK_CAP - 1);
+    return true;
+  }
+
+  async list(): Promise<RelayDelivery[]> {
+    if (!this.redis.lrange) throw new Error('KvRelaySinkStore requires an LRANGE-capable client');
+    const raw = await this.redis.lrange(RELAY_SINK_LIST_KEY, 0, RELAY_SINK_CAP - 1);
+    if (!Array.isArray(raw)) return [];
+    const out: RelayDelivery[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      try {
+        const parsed = JSON.parse(item) as RelayDelivery | null;
+        if (typeof parsed?.webhookId === 'string') out.push(parsed);
+      } catch {
+        // a malformed entry is skipped, never fatal to the list
+      }
+    }
+    return out;
+  }
+}
+
 export interface LockStore {
   /** Returns an opaque token, or null when the lock is already held. */
   acquire(key: string, ttlMs: number): Promise<string | null>;
@@ -99,6 +278,9 @@ export interface RedisLike {
   incr?(key: string): Promise<number>;
   expire?(key: string, seconds: number): Promise<unknown>;
   del?(key: string): Promise<unknown>;
+  lpush?(key: string, ...elements: string[]): Promise<unknown>;
+  ltrim?(key: string, start: number, stop: number): Promise<unknown>;
+  lrange?(key: string, start: number, stop: number): Promise<unknown>;
 }
 
 /**
@@ -627,6 +809,8 @@ export interface EnvDeps {
   locks: LockStore;
   buckets: BucketStore;
   feeCache: FeeCache;
+  sendIntents: SendIntentStore;
+  relaySink: RelaySinkStore;
   cctp: AnchorCCTP;
   attestationBaseUrl: string;
   settleTransport: {
@@ -697,6 +881,8 @@ export function depsFromEnv(env: Record<string, string | undefined>): EnvDeps {
     locks: new RedisLock(redis),
     buckets: new RedisBuckets(redis),
     feeCache: new RedisFeeCache(redis),
+    sendIntents: new KvSendIntentStore(redis),
+    relaySink: new KvRelaySinkStore(redis),
     cctp: client,
     attestationBaseUrl: cold.attestationBaseUrl,
     settleTransport: {

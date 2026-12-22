@@ -13,7 +13,7 @@ export default tseslint.config(
     files: typed,
     languageOptions: {
       parserOptions: {
-        project: ['./packages/core/tsconfig.test.json', './packages/cli/tsconfig.test.json'],
+        project: ['./packages/core/tsconfig.test.json', './packages/cli/tsconfig.test.json', './packages/relay/tsconfig.test.json'],
         tsconfigRootDir: import.meta.dirname,
       },
     },

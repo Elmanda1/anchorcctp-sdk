@@ -252,6 +252,7 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 - [ ] `POST /api/send/initiate` returns unsigned `deposit_for_burn` XDR. Freighter signs it, then `submit` and `status` track it
 - [ ] The panel previews dust and fee and accepts a memo. Demo security tripwires still pass
 
+**Status:** API, panel and in-browser EVM-wallet mint are built on `feat/demo-outbound-panel` (`bd757a6`..`271dd7a`, Bridge Kit flow: approve if short → burn → attestation → mint signed by the user's EVM wallet). `plan_verify.sh D1` PASS and demo vitest 283/283, all against fakes. Still owed: a live testnet run of initiate → Freighter → submit → status → MetaMask mint (the local real-mode `initiate` probe could not reach the Iris sandbox from the agent sandbox).
 **Files:** `apps/demo/server/handlers.ts`, `apps/demo/server/handlers.test.ts`, `api/send/{initiate,submit,status}.ts`, an `apps/demo/src` panel component · **Deps:** S5
 
 ### D2: Demo Relay panel and sink (Dev B, M)

@@ -10,13 +10,18 @@ import {
   buildCsp,
   handleFees,
   handleInitiate,
+  handleSendInitiate,
+  handleSendStatus,
+  handleSendSubmit,
   handleSettle,
   handleStatus,
   trustedClientIp,
   NO_STORE,
 } from './handlers.js';
 import type { HandlerDeps, HandlerResult } from './handlers.js';
-import { MemoryBuckets, MemoryFeeCache, MemoryIntentStore, MemoryLock, SETTLE_MAX_RETRIES } from './kv.js';
+import { createRelaySinkRoutes } from './relay-sink.js';
+import { nodeToWebRequest, writeWebResponse } from './web-adapter.js';
+import { MemoryBuckets, MemoryFeeCache, MemoryRelaySinkStore, MemoryIntentStore, MemoryLock, MemorySendIntentStore, SETTLE_MAX_RETRIES } from './kv.js';
 import { Horizon, Networks } from '@stellar/stellar-sdk';
 
 // ─── Env ─────────────────────────────────────────────────────────────────────
@@ -91,6 +96,7 @@ const handlerDeps: HandlerDeps = {
   locks: new MemoryLock(),
   buckets: new MemoryBuckets(),
   feeCache: new MemoryFeeCache(),
+  sendIntents: new MemorySendIntentStore(),
   cctp: cctpClient ? cctpClient.client : simCctp,
   attestationBaseUrl: env.CIRCLE_ATTESTATION_BASE_URL,
   allowedOrigins: ALLOWED_ORIGINS,
@@ -130,6 +136,18 @@ function withLiveSequence(client: AnchorCCTP): AnchorCCTP {
     },
   };
 }
+
+// ─── Relay sink (webhook receiver + Relay panel feed) ────────────────────────
+// The same Fetch handlers the Vercel functions run, bridged from Node requests.
+
+const relayRoutes = createRelaySinkRoutes(
+  {
+    relaySink: new MemoryRelaySinkStore(),
+    buckets: handlerDeps.buckets,
+    secret: env.RELAY_SINK_SECRET,
+  },
+  { 'Cache-Control': NO_STORE, 'X-Content-Type-Options': 'nosniff' },
+);
 
 // ─── Headers ─────────────────────────────────────────────────────────────────
 
@@ -259,6 +277,48 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       res,
       await handleSettle({ ...(parsed as Record<string, unknown>), ip: getIp(req) }, handlerDeps),
     );
+    return;
+  }
+
+  // ─── Outbound send (Stellar -> Base): unsigned XDR out, signed XDR in ─
+  if (method === 'GET' && url.startsWith('/api/send/status')) {
+    const q = parseQuery(url);
+    sendHandlerResult(res, await handleSendStatus({ ...q, ip: getIp(req) }, handlerDeps));
+    return;
+  }
+  if (method === 'POST' && url.startsWith('/api/send/initiate')) {
+    const parsed = await readJsonBody(req, res);
+    if (parsed === undefined) return;
+    sendHandlerResult(
+      res,
+      await handleSendInitiate(
+        { ...(parsed as Record<string, unknown>), origin: req.headers.origin, ip: getIp(req) },
+        handlerDeps,
+      ),
+    );
+    return;
+  }
+  if (method === 'POST' && url.startsWith('/api/send/submit')) {
+    const parsed = await readJsonBody(req, res);
+    if (parsed === undefined) return;
+    sendHandlerResult(
+      res,
+      await handleSendSubmit(
+        { ...(parsed as Record<string, unknown>), origin: req.headers.origin, ip: getIp(req) },
+        handlerDeps,
+      ),
+    );
+    return;
+  }
+
+  // ─── Relay sink: POST webhook in, JSON list + SSE feed out ───────
+  const relayRoute =
+    method === 'POST' && url.startsWith('/api/relay/sink') ? 'sink'
+    : method === 'GET' && url.startsWith('/api/relay/deliveries') ? 'deliveries'
+    : method === 'GET' && url.startsWith('/api/relay/events') ? 'events'
+    : undefined;
+  if (relayRoute) {
+    await writeWebResponse(res, await relayRoutes[relayRoute](await nodeToWebRequest(req, 'http://localhost')));
     return;
   }
 
