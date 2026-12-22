@@ -30,6 +30,7 @@ describe('public API', () => {
       'RelayConfigError',
       'createForwarderSource',
       'createRelay',
+      'createRelayServer',
       'deliveryIdFor',
       'ingestReceiveResult',
       'ingestSendResult',

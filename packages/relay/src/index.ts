@@ -9,6 +9,8 @@ export { InMemoryDeliveryLog } from './log/memory.js';
 export { FileDeliveryLog } from './log/file.js';
 
 export { createRelay } from './relay.js';
+export { createRelayServer } from './server.js';
+export type { RelayServerOptions } from './server.js';
 export type { Relay } from './relay.js';
 export { route } from './router.js';
 export type { DispatchTarget } from './router.js';

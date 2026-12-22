@@ -26,7 +26,9 @@ describe('Relay.subscribe', () => {
     const relay = createRelay({ routes: [{ id: 'a', url: receiver.url, secret: SECRET }], random: () => 0, scheduler: { setTimeout: () => () => undefined } });
     await relay.ingest(sampleTransfer());
     const id = relay.deliveries.list()[0]?.id ?? '';
-    relay.deliveries.record({ ...(relay.deliveries.get(id) as DeliveryEntry), status: 'dead' });
+    const prior = relay.deliveries.get(id);
+    if (!prior) throw new Error('no delivery');
+    relay.deliveries.record({ ...prior, status: 'dead' });
     status = 200;
     const seen: string[] = [];
     relay.subscribe((e) => seen.push(e.status));
