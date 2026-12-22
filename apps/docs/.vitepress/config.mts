@@ -104,6 +104,7 @@ export default defineConfig({
       { text: 'Guide', link: '/overview/what' },
       { text: 'CLI', link: '/cli/overview' },
       { text: 'Core', link: '/core/overview' },
+      { text: 'Relay', link: '/relay/overview' },
       { text: 'SEP-CCTP', link: '/sep/overview' },
       { text: 'Demo', link: DEMO_URL },
     ],
@@ -166,6 +167,16 @@ export default defineConfig({
           { text: 'Outbound send', link: '/core/send' },
           { text: 'Fast transfers', link: '/core/fast-transfers' },
           { text: 'Events & errors', link: '/core/events-errors' },
+        ],
+      },
+      {
+        text: 'Relay',
+        collapsed: true,
+        items: [
+          { text: 'Overview', link: '/relay/overview' },
+          { text: 'Webhooks', link: '/relay/webhooks' },
+          { text: 'SEP and Anchor Platform', link: '/relay/sep' },
+          { text: 'Operating', link: '/relay/operating' },
         ],
       },
       {

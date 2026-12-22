@@ -94,6 +94,8 @@ Pass it as `destinationMinter`. It calls `receiveMessage` on the pinned MessageT
 
 The signer is your callback. The SDK never reads or stores a key.
 
+Once `result.status` is `minted`, the [relay](../relay/overview) can notify your systems with `ingestSendResult`.
+
 CLI: [anchor-cctp send](../cli/send).
 
 Next: [Events & errors](./events-errors).
