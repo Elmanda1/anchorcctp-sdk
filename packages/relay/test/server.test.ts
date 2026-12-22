@@ -126,4 +126,29 @@ describe('relay http server', () => {
     expect((await fetch(`${base}/ingest`, { headers: auth })).headers.get('allow')).toBe('POST');
     expect((await fetch(`${base}/health`, { method: 'POST' })).status).toBe(405);
   });
+
+  it('answers 405 for the stream and redeliver routes with the wrong method', async () => {
+    expect((await fetch(`${base}/deliveries/stream`, { method: 'POST', headers: auth })).headers.get('allow')).toBe('GET');
+    expect((await fetch(`${base}/deliveries/x/redeliver`, { headers: auth })).headers.get('allow')).toBe('POST');
+  });
+
+  it('returns a bare 500 and logs only the error class when the relay throws', async () => {
+    const warnings: unknown[] = [];
+    const broken = { ...relay, ingest: () => Promise.reject(new Error('secret-detail')) } as Relay;
+    const s2 = createRelayServer({ relay: broken, token: TOKEN, logger: { info: () => undefined, warn: () => undefined, debug: () => undefined, error: (_m, meta) => warnings.push(meta) } });
+    await new Promise<void>((r) => {
+      s2.listen(0, '127.0.0.1', r);
+    });
+    const url = `http://127.0.0.1:${String((s2.address() as AddressInfo).port)}`;
+    const res = await fetch(`${url}/ingest`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(sampleTransfer()) });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'internal_error' });
+    expect(JSON.stringify(warnings)).not.toContain('secret-detail');
+    s2.closeAllConnections();
+    await new Promise<void>((r) => {
+      s2.close(() => {
+        r();
+      });
+    });
+  });
 });
