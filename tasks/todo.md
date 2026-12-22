@@ -262,12 +262,12 @@ Sizes: XS = 1 file, S = 1–2, M = 3–5. A task is done when its check prints P
 **Deps:** R8
 
 ### D3: Deploy the relay (Dev A)
-- [ ] `$RELAY_URL/health` returns 200, and `/deliveries` without a token returns 401
+- [x] `$RELAY_URL/health` returns 200, and `/deliveries` without a token returns 401 (`https://relay.anchorcctp.dev`)
 
 **Deps:** R0, X3
 
 ### Checkpoint D-a
-- [ ] `bash tasks/plan_verify.sh D1 D2 D3` all PASS
+- [x] `bash tasks/plan_verify.sh D1 D2 D3` all PASS
 
 ### D4: E2E run (Dev A)
 - [ ] `scripts/e2e-phase2.ts` runs an inbound transfer with a memo (webhook and SEP callback), then an outbound send with a memo and mint (webhook). All 4 deliveries succeed (`--local` harness implemented and passing; live funded run pending)
