@@ -491,9 +491,17 @@ export async function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<
 
 // ─── POST /api/receive/settle ────────────────────────────────────────────────
 
+function alreadyProcessed(record: SettlementRecord): HandlerResult {
+  return ok(200, {
+    code: 'ALREADY_PROCESSED',
+    remediation: 'This transfer was already settled.',
+    receipt: receiptOf(record),
+  });
+}
+
 /**
  * Runs the mint for a previously recorded intent: bucket → replay → intent binding
- * (byte-for-byte) → server-side domain + cap re-check → single-flight lock → Iris
+ * (byte-for-byte) → server-side domain + cap re-check → single-flight lock → replay re-check → Iris
  * pre-flight → `receive()` (simulate → assemble → sign → send → confirm). The
  * permanent `settled` record is written by core **only** after a confirmed mint.
  */
@@ -529,55 +537,47 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
   const existingRead = deps.replay.getRecord(params.burnTxHash);
   const intentRead = startRead(() => deps.intents.get(intentId, params.burnTxHash));
   const existing = await existingRead;
-  if (existing?.status === 'settled') {
-    return ok(200, {
-      code: 'ALREADY_PROCESSED',
-      remediation: 'This transfer was already settled.',
-      receipt: receiptOf(existing),
-    });
-  }
-  if (existing) {
-    // Broadcast but never confirmed. The transaction can still land *after* the
-    // confirmation window closes — that is how a transfer which settled ends up
-    // recorded as a failure, with `status` answering `ready` forever and the receipt
-    // never written. `settleFailure` persisted this hash precisely so a later attempt
-    // could reconcile against it; until now nothing asked the chain.
-    const reconciled = await reconcileSubmitted(deps, existing);
-    if (reconciled) return ok(200, { receipt: reconciled });
-    return fail(
-      502,
-      'MINT_UNCONFIRMED',
-      `A mint (${existing.txHash}) for this burn was broadcast but not confirmed. Check it on a Stellar explorer before retrying.`,
-    );
-  }
+  if (existing?.status === 'settled') return alreadyProcessed(existing);
 
   // Intent binding is the real authorization (Origin headers are curl-spoofable).
-  const intent = await intentRead;
-  if (!intent) {
-    return fail(403, 'NO_INTENT', 'POST /api/receive/initiate first.');
-  }
-  if (
-    intent.address !== params.address ||
-    intent.amount !== String(params.amount) ||
-    intent.transferMode !== mode
-  ) {
-    return fail(403, 'ADDRESS_MISMATCH', 'Intent does not match this address, amount, and mode.');
+  const authorize = async (): Promise<{ intent: StoredIntent } | { refusal: HandlerResult }> => {
+    const intent = await intentRead;
+    if (!intent) {
+      return { refusal: fail(403, 'NO_INTENT', 'POST /api/receive/initiate first.') };
+    }
+    if (
+      intent.address !== params.address ||
+      intent.amount !== String(params.amount) ||
+      intent.transferMode !== mode
+    ) {
+      return { refusal: fail(403, 'ADDRESS_MISMATCH', 'Intent does not match this address, amount, and mode.') };
+    }
+
+    // Re-run the domain allow-list and the cap server-side — never trust the client.
+    try {
+      assertSupportedDomain(intent.sourceDomain);
+    } catch (e) {
+      return { refusal: invalidParams(e) };
+    }
+    if (intent.sourceDomain !== EVM_SOURCE_DOMAIN) {
+      return {
+        refusal: fail(400, 'INVALID_PARAMS', `sourceDomain must be ${String(EVM_SOURCE_DOMAIN)} (Base).`),
+      };
+    }
+    if (deps.maxMintBase6 !== undefined && BigInt(intent.amount) > deps.maxMintBase6) {
+      return { refusal: fail(400, 'AMOUNT_TOO_LARGE', 'Amount exceeds MAX_MINT_AMOUNT_USDC.') };
+    }
+    return { intent };
+  };
+
+  // A new mint is refused before it takes the lock. A `submitted` record is
+  // reconciled without an intent, which may have expired.
+  if (!existing) {
+    const early = await authorize();
+    if ('refusal' in early) return early.refusal;
   }
 
-  // Re-run the domain allow-list and the cap server-side — never trust the client.
-  try {
-    assertSupportedDomain(intent.sourceDomain);
-  } catch (e) {
-    return invalidParams(e);
-  }
-  if (intent.sourceDomain !== EVM_SOURCE_DOMAIN) {
-    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${String(EVM_SOURCE_DOMAIN)} (Base).`);
-  }
-  if (deps.maxMintBase6 !== undefined && BigInt(intent.amount) > deps.maxMintBase6) {
-    return fail(400, 'AMOUNT_TOO_LARGE', 'Amount exceeds MAX_MINT_AMOUNT_USDC.');
-  }
-
-  // Distributed single-flight: a crashed invocation's lock expires in 60s.
+  // Distributed single-flight: a crashed invocation's lock expires after SETTLE_LOCK_TTL_MS.
   const lockKey = `settle:${params.burnTxHash}`;
   const token = await deps.locks.acquire(lockKey, SETTLE_LOCK_TTL_MS);
   if (!token) {
@@ -585,6 +585,28 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
   }
 
   try {
+    // Read again: another settle may have finished between the first read and the lock.
+    const current = await deps.replay.getRecord(params.burnTxHash);
+    if (current?.status === 'settled') return alreadyProcessed(current);
+    if (current) {
+      // Broadcast but never confirmed. The transaction can still land *after* the
+      // confirmation window closes — that is how a transfer which settled ends up
+      // recorded as a failure, with `status` answering `ready` forever and the receipt
+      // never written. `settleFailure` persisted this hash precisely so a later attempt
+      // could reconcile against it; until now nothing asked the chain.
+      const reconciled = await reconcileSubmitted(deps, current);
+      if (reconciled) return ok(200, { receipt: reconciled });
+      return fail(
+        502,
+        'MINT_UNCONFIRMED',
+        `A mint (${current.txHash}) for this burn was broadcast but not confirmed. Check it on a Stellar explorer before retrying.`,
+      );
+    }
+
+    const authorized = await authorize();
+    if ('refusal' in authorized) return authorized.refusal;
+    const { intent } = authorized;
+
     const transport = deps.settleTransport;
     const sequenceRead = transport ? startRead(() => transport.readSequence()) : undefined;
 
@@ -718,13 +740,7 @@ async function settleFailure(
 ): Promise<HandlerResult> {
   if (err instanceof ReplayTransferError) {
     const record = await deps.replay.getRecord(burnTxHash);
-    if (record?.status === 'settled') {
-      return ok(200, {
-        code: 'ALREADY_PROCESSED',
-        remediation: 'This transfer was already settled.',
-        receipt: receiptOf(record),
-      });
-    }
+    if (record?.status === 'settled') return alreadyProcessed(record);
     return fail(409, 'NOT_READY', 'A mint for this burn is already recorded. Keep polling status.');
   }
   // A 404 means Circle has not indexed the burn yet: the same wait as a timeout.

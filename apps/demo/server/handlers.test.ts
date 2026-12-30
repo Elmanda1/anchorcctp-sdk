@@ -992,6 +992,30 @@ describe('handleSettle', () => {
     expect(mint.calls()).toBe(0);
   });
 
+  it('mints once when another settle finished before the lock was taken', async () => {
+    const deps = fakeDeps();
+    const mint = mintingReceive(deps.state);
+    deps.cctp = { receive: mint.receive };
+    const acquire = deps.locks.acquire.bind(deps.locks);
+    // The other invocation persists its receipt and releases between our first read and our lock.
+    deps.locks.acquire = async (key, ttlMs) => {
+      await deps.replay.markProcessed(HASH, {
+        burnTxHash: HASH,
+        txHash: 'MINT_TX_OTHER',
+        amount: 999_870n,
+        status: 'settled',
+      });
+      return acquire(key, ttlMs);
+    };
+
+    const r = await handleSettle(settleBody(), deps);
+
+    expect(r.status).toBe(200);
+    expect(bodyOf(r).code).toBe('ALREADY_PROCESSED');
+    expect(bodyOf(r).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'MINT_TX_OTHER' });
+    expect(mint.calls()).toBe(0);
+  });
+
   it('writes no settled record when the mint fails, and maps the error code', async () => {
     const deps = fakeDeps();
     deps.cctp = {

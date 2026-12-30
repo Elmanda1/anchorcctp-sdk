@@ -24,8 +24,11 @@ import {
 
 /** Intent lifetime. An expired intent must never re-enable a mint — the replay record outlives it. */
 export const INTENT_TTL_MS = 24 * 60 * 60 * 1000;
-/** Single-flight lock TTL: a crashed invocation cannot wedge a hash forever. */
-export const SETTLE_LOCK_TTL_MS = 60_000;
+/**
+ * Single-flight lock TTL: a crashed invocation cannot wedge a hash forever. Matches the
+ * function limit (vercel.json maxDuration) so the lock cannot lapse under a live settle.
+ */
+export const SETTLE_LOCK_TTL_MS = 300_000;
 /** Server-side "did we get Fast?" window; the client renders it, never computes it. */
 export const DEFAULT_FAST_WINDOW_MS = 90_000;
 /** Iris fee-route cache window. */
@@ -625,7 +628,7 @@ export class RedisReplayStore implements IReplayStoreAdapter {
   }
 }
 
-/** Single-flight settle lock over Upstash REST (SET NX EX). 60s TTL by default. */
+/** Single-flight settle lock over Upstash REST (SET NX EX). The caller supplies the TTL. */
 export class RedisLock implements LockStore {
   constructor(
     private readonly redis: RedisLike,
