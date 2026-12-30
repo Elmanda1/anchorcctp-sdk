@@ -37,6 +37,13 @@ interface RawTier {
   minimumFee?: number | string;
 }
 
+/** NaN for anything but a non-negative number or numeric string: Number(null) and Number('') are 0, a free fee. */
+function parseTierValue(raw: unknown): number {
+  const isNumeric = typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '');
+  const value = isNumeric ? Number(raw) : NaN;
+  return value >= 0 ? value : NaN;
+}
+
 /** Explicit option, then CIRCLE_ATTESTATION_BASE_URL, then the public API; empty string means unset. */
 function resolveBaseUrl(explicit: string | undefined): string {
   const env: NodeJS.ProcessEnv | undefined = typeof process !== 'undefined' ? process.env : undefined;
@@ -111,8 +118,8 @@ export async function fetchTransferFee(
   const rows: (RawTier | null | undefined)[] = Array.isArray(body) ? (body as RawTier[]) : [];
   const tiers = rows
     .map((row) => ({
-      finalityThreshold: Number(row?.finalityThreshold),
-      minimumFeeBps: Number(row?.minimumFee),
+      finalityThreshold: parseTierValue(row?.finalityThreshold),
+      minimumFeeBps: parseTierValue(row?.minimumFee),
     }))
     .filter((tier) => Number.isFinite(tier.finalityThreshold) && Number.isFinite(tier.minimumFeeBps));
 

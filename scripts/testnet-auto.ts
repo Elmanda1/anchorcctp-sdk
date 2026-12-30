@@ -240,7 +240,10 @@ async function main(): Promise<void> {
           BURN_FAILED: 'Burn reverted — check messenger address + hook args, re-run.',
           INVALID_BURN_AMOUNT: 'Check --amount, --source-domain (must match EVM_CHAIN_ID), EVM_MAX_FEE, and EVM_TRANSFER_MODE; maxFee must be below the amount.',
         };
-        fail(err.code, err.message, nexts[err.code] ?? '');
+        const next = err.burnTxHash
+          ? `Do not re-run as is: check ${err.burnTxHash} on https://sepolia.basescan.org, and if it succeeded resume with --skip-burn ${err.burnTxHash}.`
+          : nexts[err.code] ?? '';
+        fail(err.code, err.message, next);
       }
       if (err instanceof Error && /maxFee exceeds amount/.test(err.message)) {
         fail('INVALID_CONFIG', err.message, 'Lower EVM_MAX_FEE at or below --amount.');

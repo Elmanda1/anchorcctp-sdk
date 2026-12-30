@@ -313,6 +313,8 @@ const plan = await prepareBurn({
 const { burnTxHash } = await executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 });
 ```
 
+`executeBurn` throws `BurnError`. It refuses a plan addressed to the other network's forwarder (`INVALID_BURN_AMOUNT`) before any wallet transaction. On `BURN_FAILED`, `burnTxHash` is set when the burn was broadcast but not confirmed: check that transaction before burning again. It is unset when the burn reverted.
+
 ### `resolveMaxFee(amount, minimumFeeBps, opts?)`
 
 Converts Circle's `minimumFee` (basis points, a ratio such as `1.3`) to a `maxFee` in base units. Exact integer math, rounds up, adds a `1` bp buffer by default. `opts.bufferBps` replaces the buffer. A zero quote returns `0n`. Throws `BurnError` (`INVALID_BURN_AMOUNT`) when the fee is not below the amount.
