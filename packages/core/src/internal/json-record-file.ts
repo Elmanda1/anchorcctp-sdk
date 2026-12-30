@@ -35,8 +35,13 @@ function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Not ctime: rename changes it, and the signature is taken before the rename. */
+/** ctime catches an in-place rewrite that restores size and mtime. */
 function signatureOf(s: NodeFs.BigIntStats): string {
+  return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
+}
+
+/** What a rename leaves alone (it moves ctime). */
+function contentOf(s: NodeFs.BigIntStats): string {
   return [s.dev, s.ino, s.size, s.mtimeNs].join(':');
 }
 
@@ -53,23 +58,14 @@ export function decodeRecord(fragment: string): unknown {
 export function loadRecords(owner: object, path: string): ReadonlyMap<string, string> {
   const fs = builtin(path, 'node:fs') as typeof NodeFs;
   const cached = cache.get(owner);
-  if (cached) {
-    try {
-      if (signatureOf(fs.statSync(path, { bigint: true })) === cached.signature) {
-        return cached.fragments;
-      }
-    } catch {
-      // the read below reports the error
-    }
-    cache.delete(owner);
-  }
-
   let raw: string;
   let signature: string | undefined;
   try {
+    // open + fstat, not stat: NFS may answer a path stat from a stale cache, while open revalidates.
     const fd = fs.openSync(path, 'r');
     try {
       const before = signatureOf(fs.fstatSync(fd, { bigint: true }));
+      if (cached?.signature === before) return cached.fragments;
       raw = fs.readFileSync(fd, 'utf8');
       // Changed while being read: use the content once, but do not cache it.
       if (signatureOf(fs.fstatSync(fd, { bigint: true })) === before) signature = before;
@@ -77,6 +73,7 @@ export function loadRecords(owner: object, path: string): ReadonlyMap<string, st
       fs.closeSync(fd);
     }
   } catch (err: unknown) {
+    cache.delete(owner);
     if ((err as { code?: unknown }).code === 'ENOENT') {
       // A missing parent means writes will fail after a mint, so fail closed before it.
       const pathMod = nodeProcess()?.getBuiltinModule?.('node:path') as typeof NodePath | undefined;
@@ -90,6 +87,7 @@ export function loadRecords(owner: object, path: string): ReadonlyMap<string, st
     throw new ReplayStoreError(path, describe(err));
   }
 
+  cache.delete(owner);
   const fragments = new Map<string, string>();
   try {
     // Bigint-safe read (F1): `"…n"` strings come back as bigints.
@@ -122,7 +120,24 @@ function serialize(fragments: ReadonlyMap<string, string>): string {
   return `{${entries.join(',')}}`;
 }
 
-/** Atomic write (unique tmp + rename, 0o600). `fragments` must not be mutated afterwards. */
+/** Makes the rename itself durable. Best effort: not every platform can fsync a directory. */
+function syncDirectory(fs: typeof NodeFs, path: string): void {
+  try {
+    const fd = fs.openSync((builtin(path, 'node:path') as typeof NodePath).dirname(path), 'r');
+    try {
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // unsupported here
+  }
+}
+
+/**
+ * Atomic, durable write (unique tmp + fsync + rename, 0o600): send() relies on the burn hash being
+ * on disk before it submits. `fragments` must not be mutated afterwards.
+ */
 export function writeRecords(
   owner: object,
   path: string,
@@ -131,19 +146,32 @@ export function writeRecords(
   const fs = builtin(path, 'node:fs') as typeof NodeFs;
   const crypto = builtin(path, 'node:crypto') as typeof NodeCrypto;
   const tmp = `${path}.${String(nodeProcess()?.pid ?? 0)}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  cache.delete(owner);
+  let fd: number | undefined;
   try {
-    fs.writeFileSync(tmp, serialize(fragments), { mode: 0o600 });
-    // Taken before the rename: afterwards `path` may already hold another writer's file.
-    const signature = signatureOf(fs.statSync(tmp, { bigint: true }));
+    // Kept open across the rename: fstat on it always describes our file, whoever owns `path` by then.
+    fd = fs.openSync(tmp, 'wx', 0o600);
+    fs.writeFileSync(fd, serialize(fragments));
+    fs.fsyncSync(fd);
+    const before = contentOf(fs.fstatSync(fd, { bigint: true }));
     fs.renameSync(tmp, path);
-    cache.set(owner, { signature, fragments });
+    syncDirectory(fs, path);
+    try {
+      const after = fs.fstatSync(fd, { bigint: true });
+      if (contentOf(after) === before) {
+        cache.set(owner, { signature: signatureOf(after), fragments });
+      }
+    } catch {
+      // the record is in place; the next read just goes to disk
+    }
   } catch (err: unknown) {
-    cache.delete(owner);
     try {
       fs.unlinkSync(tmp);
     } catch {
       // never created, or already gone
     }
     throw err;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
