@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deliveryIdFor } from '../src/delivery-id.js';
@@ -51,6 +51,34 @@ describe('FileDeliveryLog', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     log.record(entry({ id: 'd3' }));
     expect(new FileDeliveryLog(file).get('d3')).toBeDefined();
+  });
+
+  it('closes a line torn after the log was already writing to the file', () => {
+    const log = new FileDeliveryLog(file);
+    log.record(entry());
+    appendFileSync(file, '{"deliveryId":"d9","trans');
+    log.record(entry({ id: 'd2' }));
+    expect(new FileDeliveryLog(file).get('d2')).toBeDefined();
+    expect(readFileSync(file, 'utf8')).not.toContain('\n\n');
+  });
+
+  it('closes a torn line that ends in a multi-byte character', () => {
+    writeFileSync(file, '{"deliveryId":"caf\u00e9');
+    new FileDeliveryLog(file).record(entry({ id: 'd2' }));
+    expect(new FileDeliveryLog(file).get('d2')).toBeDefined();
+    expect(readFileSync(file, 'utf8')).not.toContain('\n\n');
+  });
+
+  it('appends to a log too large to read into one string', () => {
+    const log = new FileDeliveryLog(file);
+    writeFileSync(file, '');
+    truncateSync(file, 600_000_000); // sparse, and longer than the longest string V8 can hold
+    log.record(entry());
+    const fd = openSync(file, 'r');
+    const tail = Buffer.alloc(fstatSync(fd).size - 600_000_000);
+    readSync(fd, tail, 0, tail.length, 600_000_000);
+    closeSync(fd);
+    expect(tail.toString('utf8')).toMatch(/^\n\{"deliveryId":"d1".*\}\n$/);
   });
 
   it('skips a corrupt line that is valid JSON of the wrong shape', () => {
