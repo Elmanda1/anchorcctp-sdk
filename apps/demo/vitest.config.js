@@ -12,5 +12,12 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     envDir: emptyEnvDir,
+    test: {
+      server: {
+        // Externalised dependencies bypass the react -> preact aliases and `dedupe`, which would
+        // put two runtimes in one tree.
+        deps: { inline: [/@phosphor-icons\/react/, /framer-motion/, /node_modules\/preact/] },
+      },
+    },
   }),
 )
