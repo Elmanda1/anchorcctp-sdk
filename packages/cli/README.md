@@ -77,10 +77,25 @@ anchor-cctp init --domain 27 --usdc-issuer GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQE
 | Flag | Description | Default |
 |---|---|---|
 | `--domain` | Stellar CCTP Domain ID | `27` |
-| `--usdc-issuer` | Circle Stellar USDC Issuer Public Key | `GBBD47...` |
-| `--forwarder` | Soroban Forwarder Contract ID | `CDLZFC3...` |
-| `--dust-collector`| Dust Sink Account Address | `GDDUST...` |
+| `--usdc-issuer` | Circle Stellar USDC Issuer Public Key | from `--forwarder`, else testnet `GBBD47...` |
+| `--forwarder` | Soroban Forwarder Contract ID | from `--usdc-issuer`, else testnet `CA66Q2...` |
+| `--dust-collector`| Dust Sink Account Address | none |
 | `--output` | Destination TOML file path | `./stellar.toml` |
+
+Circle's testnet and mainnet addresses are matched by network:
+
+- Neither flag: testnet issuer and forwarder.
+- One of Circle's issuers or forwarders: the other value comes from the same network.
+- Issuer and forwarder from different networks: refused with `INVALID_CONFIG`.
+- Custom issuer without `--forwarder`: refused with `INVALID_CONFIG`.
+- Custom forwarder without `--usdc-issuer`: testnet issuer, with a `[WARN]` on stderr.
+- Both set and either one custom: used as given.
+
+Mainnet (writes the mainnet forwarder):
+
+```bash
+anchor-cctp init --usdc-issuer GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN --output ./stellar.toml
+```
 
 #### Output (stdout JSON)
 ```json
