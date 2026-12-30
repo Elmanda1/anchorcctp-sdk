@@ -213,6 +213,13 @@ describe('fast-wait / degraded / cancel (§7)', () => {
     expect(s.step).toBe('degraded-standard');
   });
 
+  it('degrades on the allowance delay reasons', () => {
+    for (const delayReason of ['amount_above_max', 'insufficient_allowance_available']) {
+      const s = reduceDeposit(fastWait(), { type: 'status', frame: frame({ delayReason }) });
+      expect(s.step).toBe('degraded-standard');
+    }
+  });
+
   it('falls back to the frame degraded flag (elapsed-window signal)', () => {
     expect(reduceDeposit(fastWait(), { type: 'status', frame: frame({ degraded: true }) }).step).toBe('degraded-standard');
   });
