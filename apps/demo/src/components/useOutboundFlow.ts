@@ -8,7 +8,7 @@ import {
 } from '../catalog/outboundMachine';
 import { fetchSendStatus, initiateSend, OutboundApiError, submitSend } from '../catalog/outboundApi';
 import { signWithFreighter } from '../wallet/freighter';
-import { connectEvmWallet, injectedEvmProvider, mintOnBase, preloadMint, type DemoNetwork } from '../wallet/evm';
+import { connectEvmWallet, injectedEvmProvider, mintOnBase, MintCodeUnavailableError, preloadMint, type DemoNetwork } from '../wallet/evm';
 import { ensureBuffer } from '../polyfills';
 
 export interface OutboundDraft {
@@ -112,7 +112,11 @@ export function useOutboundFlow(sourceAccount: string | null, network: DemoNetwo
       const r = await mintOnBase(injectedEvmProvider(), network, message, attestation);
       dispatch({ type: 'minted', ...(r.txHash ? { txHash: r.txHash } : {}), alreadyMinted: r.alreadyMinted === true });
     } catch (e) {
-      fail(e, 'MINT_FAILED', 'Check your wallet is on the right Base network and holds ETH for gas, then retry.');
+      // A failed code download has nothing to do with the wallet, so its message is the whole advice.
+      const hint = e instanceof MintCodeUnavailableError
+        ? e.message
+        : 'Check your wallet is on the right Base network and holds ETH for gas, then retry.';
+      fail(e, 'MINT_FAILED', hint);
     }
   }, [state, network, fail]);
 

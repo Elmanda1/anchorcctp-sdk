@@ -3,6 +3,12 @@ import { base, baseSepolia } from 'viem/chains';
 import { ensureBuffer } from '../polyfills';
 import type { BaseMintResult, DemoNetwork, Eip1193Provider } from './evm';
 
+/** Everything the mint still has to download. Core's CCTP codec needs `Buffer` before it is evaluated. */
+export async function loadMinter() {
+  await ensureBuffer();
+  return import('@anchor-cctp/core-sdk/evm');
+}
+
 /** The viem half of `mintOnBase`, for a wallet already connected to the right Base chain. */
 export async function mintWithViem({
   provider,
@@ -19,9 +25,7 @@ export async function mintWithViem({
   message: string;
   attestation: string;
 }): Promise<BaseMintResult> {
-  // Core's CCTP message codec uses `Buffer`, so it must exist before the minter is evaluated.
-  await ensureBuffer();
-  const { createEvmMinter } = await import('@anchor-cctp/core-sdk/evm');
+  const { createEvmMinter } = await loadMinter();
   const chain = network === 'mainnet' ? base : baseSepolia;
   const transport = custom(provider);
   const walletClient = createWalletClient({ account: address, chain, transport });
