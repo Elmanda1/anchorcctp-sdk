@@ -37,7 +37,7 @@ export interface ReceiveParams {
   signer?: SignerCallback;
   allowTrustlineCreation?: boolean;
   spendCapXlm?: number;
-  /** Optional source chain block number for expirationBlock validation. */
+  /** @deprecated Ignored. expirationBlock is a Stellar ledger, which receive() reads from the Soroban transport. */
   sourceChainBlockNumber?: number;
   forwarderContractId?: string;
   sourceSequence?: string;
@@ -145,7 +145,6 @@ function validateInboundFrame(
     destinationAddress: string;
     forwarderContractId: string;
     amount: bigint;
-    sourceChainBlockNumber?: number;
   },
 ): void {
   if (frame.version !== 1) {
@@ -188,12 +187,32 @@ function validateInboundFrame(
       `hookData recipient ${frame.hookRecipient} does not match destinationAddress ${declared}`,
     );
   }
-  if (
-    expected.sourceChainBlockNumber !== undefined &&
-    frame.expirationBlock !== 0n &&
-    frame.expirationBlock < BigInt(expected.sourceChainBlockNumber)
-  ) {
-    throw new AttestationVerificationError('frame', `message expired at block ${String(frame.expirationBlock)}`);
+}
+
+/**
+ * Refuses a message whose `expirationBlock` (a Stellar ledger sequence, 0 = never)
+ * has been reached. An unreadable ledger is not fatal: the contract rejects expired
+ * messages itself (error 7117).
+ */
+async function assertNotExpired(
+  expiry: { expirationBlock: bigint; nonce: string },
+  burnTxHash: string,
+  rpc: SorobanTransport | undefined,
+  logger: Logger,
+): Promise<void> {
+  if (expiry.expirationBlock === 0n || !rpc?.getLatestLedger) return;
+  let ledger: number;
+  try {
+    ledger = await rpc.getLatestLedger();
+  } catch {
+    logger.warn('Could not read the latest ledger; leaving message expiry to the contract', { burnTxHash });
+    return;
+  }
+  if (expiry.expirationBlock <= BigInt(ledger)) {
+    throw new AttestationVerificationError(
+      'frame',
+      `message expired at Stellar ledger ${String(expiry.expirationBlock)} (current ${String(ledger)}); request a new attestation with Circle's POST /v2/reattest/${expiry.nonce}`,
+    );
   }
 }
 
@@ -333,6 +352,7 @@ export async function receive(
   let finality: ReceiveResult['finality'];
   let fee: ReceiveResult['fee'];
   let hook: DecodedHookData;
+  let expiry: { expirationBlock: bigint; nonce: string };
   try {
     const frame = decodeCctpMessage(attResult.message);
     validateInboundFrame(frame, {
@@ -340,7 +360,6 @@ export async function receive(
       destinationAddress: stellarDestination,
       forwarderContractId,
       amount,
-      ...(params.sourceChainBlockNumber === undefined ? {} : { sourceChainBlockNumber: params.sourceChainBlockNumber }),
     });
     feeExecuted = frame.feeExecuted;
     finality = {
@@ -349,6 +368,7 @@ export async function receive(
       mode: frame.finalityThresholdExecuted <= 1000 ? 'fast' : 'standard',
     };
     fee = { max: frame.maxFee, executed: frame.feeExecuted };
+    expiry = { expirationBlock: frame.expirationBlock, nonce: frame.nonce };
     hook = decodeHookData(frame.hookData);
   } catch (parseErr) {
     ctx.emitter.emit('onError', { error: parseErr, burnTxHash });
@@ -367,6 +387,14 @@ export async function receive(
     throw new MintFailedError(burnTxHash, 'No signer configured. Pass params.signer or config.signer.');
   }
   const sponsorSigner = params.sponsorSigner ?? ownerSigner;
+
+  // Before the trustline step: an expired message must not cost a reserve or a mint.
+  try {
+    await assertNotExpired(expiry, burnTxHash, params.rpc ?? ctx.defaultRpc, ctx.logger);
+  } catch (expiredErr) {
+    ctx.emitter.emit('onError', { error: expiredErr, burnTxHash });
+    throw expiredErr;
+  }
 
   if (isClassicAccount(stellarDestination)) {
     // B5: the config-supplied provider wins; `_test` stays a test-only fallback (the
