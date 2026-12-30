@@ -205,7 +205,7 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
   if (params.forwarderContractId === (network === 'mainnet' ? TESTNET_FORWARDER : MAINNET_FORWARDER)) {
     throw new BurnError(
       'INVALID_BURN_AMOUNT',
-      `forwarderContractId is Circle's ${otherNetwork} forwarder but network is ${network} — the USDC would be permanently stuck. Pass ${network === 'mainnet' ? MAINNET_FORWARDER : TESTNET_FORWARDER} (resolveForwarder('${network}')).`
+      `forwarderContractId is Circle's ${otherNetwork} forwarder but network is ${network} — the USDC would be permanently stuck. If ${otherNetwork} is the intended network, set network: '${otherNetwork}'; otherwise pass ${network === 'mainnet' ? MAINNET_FORWARDER : TESTNET_FORWARDER} (resolveForwarder('${network}')).`
     );
   }
   // Unreachable on mainnet: the guard above guarantees chainId whenever burnToken/messenger is omitted.
@@ -355,6 +355,15 @@ export class BurnError extends Error {
 export async function executeBurn(params: ExecuteBurnParams): Promise<{ burnTxHash: `0x${string}` }> {
   const { publicClient, walletClient, account: rawAccount, plan, expectedChainId, network = 'testnet' } = params;
   const account = typeof rawAccount === 'string' ? rawAccount : rawAccount.address;
+  // planBurn only sees the plan's own `network`, which may differ from the one the burn is sent on.
+  const otherNetwork = network === 'mainnet' ? 'testnet' : 'mainnet';
+  const otherForwarder = contractStrkeyToBytes32(network === 'mainnet' ? TESTNET_FORWARDER : MAINNET_FORWARDER).toLowerCase();
+  if ([plan.mintRecipient, plan.destinationCaller].some((field) => field.toLowerCase() === otherForwarder)) {
+    throw new BurnError(
+      'INVALID_BURN_AMOUNT',
+      `plan is addressed to Circle's ${otherNetwork} forwarder but the burn is on ${network} — the USDC would be permanently stuck. Re-plan with network: '${network}' and resolveForwarder('${network}').`
+    );
+  }
   const chainId = await publicClient.getChainId();
   const allowlist = network === 'mainnet' ? MAINNET_CHAIN_IDS : TESTNET_CHAIN_IDS;
   if (chainId !== expectedChainId || !allowlist.has(chainId)) {

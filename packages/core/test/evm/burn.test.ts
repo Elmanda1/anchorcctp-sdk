@@ -12,6 +12,8 @@ import {
   BASE_SEPOLIA_USDC,
   STELLAR_DOMAIN,
   BurnError,
+  EVM_MAINNET_MESSENGER,
+  usdcForChain,
 } from '../../src/evm/burn.js';
 import { FastTransferUnavailableError } from '../../src/errors/index.js';
 import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../../src/evm/hook.js';
@@ -237,6 +239,15 @@ describe('planBurn', () => {
     }
   });
 
+  test("planBurn suggests setting network when the forwarder is the other network's", () => {
+    expect(() => planBurn({ ...base, forwarderContractId: MAINNET_FWD })).toThrow(
+      /set network: 'mainnet'.*otherwise pass CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ/,
+    );
+    expect(() => planBurn({ ...base, network: 'mainnet', chainId: 8453 })).toThrow(
+      /set network: 'testnet'.*otherwise pass CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T/,
+    );
+  });
+
   test('planBurn accepts a custom forwarder contract on either network', () => {
     const forwarderContractId = StrKey.encodeContract(Buffer.alloc(32, 7));
     const expected = `0x${'07'.repeat(32)}`;
@@ -373,6 +384,32 @@ describe('executeBurn', () => {
     await expect(
       executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 }),
     ).rejects.toThrow(BurnError);
+  });
+
+  test("executeBurn refuses a plan addressed to the other network's forwarder", async () => {
+    // Explicit mainnet addresses with `network` omitted: planBurn treats it as testnet.
+    const testnetAddressed = planBurn({
+      amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: FWD, maxFee: 5000n,
+      burnToken: usdcForChain(8453), messenger: EVM_MAINNET_MESSENGER,
+    });
+    const mainnetAddressed = planBurn({
+      amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: MAINNET_FWD, maxFee: 5000n,
+      network: 'mainnet', chainId: 8453,
+    });
+    const upper = (hex: `0x${string}`): `0x${string}` => `0x${hex.slice(2).toUpperCase()}`;
+    const cases = [
+      { plan: testnetAddressed, chainId: 8453, network: 'mainnet' as const, message: /testnet forwarder.*on mainnet.*network: 'mainnet'/ },
+      { plan: mainnetAddressed, chainId: 84532, network: 'testnet' as const, message: /mainnet forwarder.*on testnet.*network: 'testnet'/ },
+      // Either field alone is enough, in any hex case.
+      { plan: { ...plan, mintRecipient: upper(mainnetAddressed.mintRecipient) }, chainId: 84532, network: 'testnet' as const, message: /mainnet forwarder/ },
+      { plan: { ...plan, destinationCaller: mainnetAddressed.destinationCaller }, chainId: 84532, network: 'testnet' as const, message: /mainnet forwarder/ },
+    ];
+    for (const c of cases) {
+      const { publicClient, walletClient } = fakes({ chainId: c.chainId });
+      const run = executeBurn({ publicClient, walletClient, account, plan: c.plan, expectedChainId: c.chainId, network: c.network });
+      await expect(run).rejects.toMatchObject({ code: 'INVALID_BURN_AMOUNT', message: expect.stringMatching(c.message) });
+      expect(walletClient.writeContract).not.toHaveBeenCalled();
+    }
   });
 
   test('allowance high + receipt reverted → BURN_FAILED', async () => {
