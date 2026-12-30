@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import type Lenis from 'lenis';
 import { AnimatedNavbar } from './components/ui/AnimatedNavbar';
 import { Reveal } from './components/ui/Reveal';
+import { SectionBoundary } from './components/ui/SectionBoundary';
 import { HeroSection } from './components/HeroSection';
 import type { WalletState } from './wallet/freighter';
 import { AnalyticsTracker } from './components/AnalyticsTracker';
@@ -250,26 +251,28 @@ export function App() {
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <div className="landing-backdrop absolute inset-0" />
         {shaderAllowed && shaderReady && (
-          <Suspense fallback={null}>
-            <FaultyTerminal
-              dpr={1}
-              pageLoadAnimation={false}
-              tint="#3E6BFF"
-              glyphs="blocks"
-              scale={1.4}
-              digitSize={1.25}
-              timeScale={0.3}
-              brightness={0.22}
-              glow={0.35}
-              persistence={0.45}
-              mouseStrength={0.25}
-              mouseGlow={0.45}
-              curvature={0.08}
-              vignette={0.45}
-              clickEffect="degauss"
-              className="h-full w-full opacity-65"
-            />
-          </Suspense>
+          <SectionBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <FaultyTerminal
+                dpr={1}
+                pageLoadAnimation={false}
+                tint="#3E6BFF"
+                glyphs="blocks"
+                scale={1.4}
+                digitSize={1.25}
+                timeScale={0.3}
+                brightness={0.22}
+                glow={0.35}
+                persistence={0.45}
+                mouseStrength={0.25}
+                mouseGlow={0.45}
+                curvature={0.08}
+                vignette={0.45}
+                clickEffect="degauss"
+                className="h-full w-full opacity-65"
+              />
+            </Suspense>
+          </SectionBoundary>
         )}
       </div>
 
@@ -294,30 +297,42 @@ export function App() {
             />
             {belowFoldReady ? (
               <Suspense fallback={<div id="catalog" className="min-h-[1200px]" aria-hidden="true" />}>
-                <Reveal>
-                  <CatalogSection
-                    wallet={wallet}
-                    onConnectWallet={() => { void handleConnectWallet(); }}
-                  />
-                </Reveal>
-                <Reveal>
-                  <OutboundPanel
-                    wallet={wallet}
-                    onConnectWallet={() => { void handleConnectWallet(); }}
-                  />
-                </Reveal>
-                <Reveal>
-                  <RelayPanel />
-                </Reveal>
-                <Reveal>
-                  <WorkflowSection />
-                </Reveal>
-                <Reveal>
-                  <InstallSection />
-                </Reveal>
-                <Reveal>
-                  <FaqSection />
-                </Reveal>
+                <SectionBoundary>
+                  <Reveal>
+                    <CatalogSection
+                      wallet={wallet}
+                      onConnectWallet={() => { void handleConnectWallet(); }}
+                    />
+                  </Reveal>
+                </SectionBoundary>
+                <SectionBoundary>
+                  <Reveal>
+                    <OutboundPanel
+                      wallet={wallet}
+                      onConnectWallet={() => { void handleConnectWallet(); }}
+                    />
+                  </Reveal>
+                </SectionBoundary>
+                <SectionBoundary>
+                  <Reveal>
+                    <RelayPanel />
+                  </Reveal>
+                </SectionBoundary>
+                <SectionBoundary>
+                  <Reveal>
+                    <WorkflowSection />
+                  </Reveal>
+                </SectionBoundary>
+                <SectionBoundary>
+                  <Reveal>
+                    <InstallSection />
+                  </Reveal>
+                </SectionBoundary>
+                <SectionBoundary>
+                  <Reveal>
+                    <FaqSection />
+                  </Reveal>
+                </SectionBoundary>
               </Suspense>
             ) : (
               <div id="catalog" className="min-h-[1200px]" aria-hidden="true" />
@@ -327,36 +342,44 @@ export function App() {
         {currentPage === 'privacy' && (
           <div className="w-full">
             <Suspense fallback={null}>
-              <Reveal>
-                <PrivacyPolicyPage onNavigate={setCurrentPage} />
-              </Reveal>
+              <SectionBoundary>
+                <Reveal>
+                  <PrivacyPolicyPage onNavigate={setCurrentPage} />
+                </Reveal>
+              </SectionBoundary>
             </Suspense>
           </div>
         )}
         {currentPage === 'terms' && (
           <div className="w-full">
             <Suspense fallback={null}>
-              <Reveal>
-                <TermsOfServicePage onNavigate={setCurrentPage} />
-              </Reveal>
+              <SectionBoundary>
+                <Reveal>
+                  <TermsOfServicePage onNavigate={setCurrentPage} />
+                </Reveal>
+              </SectionBoundary>
             </Suspense>
           </div>
         )}
         {currentPage === 'support' && (
           <div className="w-full">
             <Suspense fallback={null}>
-              <Reveal>
-                <SupportPage onNavigate={setCurrentPage} />
-              </Reveal>
+              <SectionBoundary>
+                <Reveal>
+                  <SupportPage onNavigate={setCurrentPage} />
+                </Reveal>
+              </SectionBoundary>
             </Suspense>
           </div>
         )}
       </main>
 
       {belowFoldReady && (
-        <Suspense fallback={null}>
-          <AnimatedFooter onNavigate={setCurrentPage} />
-        </Suspense>
+        <SectionBoundary>
+          <Suspense fallback={null}>
+            <AnimatedFooter onNavigate={setCurrentPage} />
+          </Suspense>
+        </SectionBoundary>
       )}
       <AnalyticsTracker currentPage={currentPage} />
     </div>
