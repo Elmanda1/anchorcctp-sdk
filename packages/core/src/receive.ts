@@ -138,6 +138,13 @@ export function normalizeBurnTxHash(h: string): string {
  */
 const STELLAR_DOMAIN_ID = 27;
 
+/** Iris `delayReason` values meaning a Fast burn is not being attested at the Fast tier. */
+const FAST_DELAY_REASONS: ReadonlySet<string> = new Set([
+  'insufficient_fee',
+  'amount_above_max',
+  'insufficient_allowance_available',
+]);
+
 function validateInboundFrame(
   frame: DecodedCctpMessage,
   expected: {
@@ -283,7 +290,7 @@ export async function receive(
 
   let degradedEmitted = false;
   const degrade = (reason: string): void => {
-    if (reason !== 'insufficient_fee' || degradedEmitted) return;
+    if (!FAST_DELAY_REASONS.has(reason) || degradedEmitted) return;
     degradedEmitted = true;
     ctx.emitter.emit('onDegraded', { burnTxHash, sourceDomain, reason });
   };

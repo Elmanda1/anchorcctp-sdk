@@ -185,7 +185,13 @@ client.on('onError', ({ error, burnTxHash }) => { ... });
 client.on('onDegraded', ({ burnTxHash, sourceDomain, reason }) => { ... });
 ```
 
-`onDegraded` is the spec's `transfer.degraded` event. It fires once per `receive()` when Iris reports `delayReason: 'insufficient_fee'`: a Fast burn whose `maxFee` was too low was downgraded to Standard. Polling continues within the existing deadline.
+`onDegraded` is the spec's `transfer.degraded` event. It fires once per `receive()` when Iris reports one of these `delayReason` values. Polling continues within the existing deadline.
+
+| `reason` | Meaning | What to do |
+|---|---|---|
+| `insufficient_fee` | `maxFee` was too low for Fast, so the burn was downgraded to Standard. | Wait. Set a higher `maxFee` on the next burn. |
+| `amount_above_max` | The amount exceeds the maximum allowance limit, so the transfer is delayed or downgraded to Standard. | Wait. Burn smaller amounts next time. |
+| `insufficient_allowance_available` | The amount exceeds the remaining allowance, so the transfer is delayed or downgraded to Standard. | Wait. Check the allowance before the next Fast burn. |
 
 ---
 

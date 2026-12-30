@@ -1710,4 +1710,38 @@ describe('P6: executed finality, fee and degradation', () => {
     expect(r.finality.mode).toBe('standard');
     expect(r.finality.requested).toBe(1000);
   });
+
+  async function receiveDelayed(delayReason: string) {
+    const message = wellFormedMsg(1000000n, 0n, { sourceDomain: 6, minFinalityThreshold: 1000, finalityThresholdExecuted: 2000 });
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      const messages =
+        calls <= 2
+          ? [{ status: 'pending_confirmations', delayReason, message: '0x', attestation: 'PENDING' }]
+          : [{ status: 'complete', delayReason, message, attestation: sig, decodedMessage: { finalityThresholdExecuted: '2000' } }];
+      return { ok: true, status: 200, json: async () => ({ messages }) } as unknown as Response;
+    };
+    const sdk = sdkWith({ fetchImpl, replayStore: new ReplayStore() });
+    const degraded: unknown[] = [];
+    sdk.on('onDegraded', (p: unknown) => degraded.push(p));
+    const result = await sdk.receive({ sourceDomain: 6, burnTxHash: burn, destinationAddress: dest, amount: 1000000n });
+    return { result, degraded, calls };
+  }
+
+  it.each(['amount_above_max', 'insufficient_allowance_available'])(
+    'emits transfer.degraded once for amount_above_max and insufficient_allowance_available',
+    async (reason) => {
+      const { result, degraded, calls } = await receiveDelayed(reason);
+      expect(calls).toBe(3);
+      expect(result.settled).toBe(true);
+      expect(degraded).toEqual([{ burnTxHash: burn, sourceDomain: 6, reason }]);
+    },
+  );
+
+  it('does not emit transfer.degraded for an unknown delay reason', async () => {
+    const { result, degraded } = await receiveDelayed('something_new');
+    expect(result.settled).toBe(true);
+    expect(degraded).toEqual([]);
+  });
 });

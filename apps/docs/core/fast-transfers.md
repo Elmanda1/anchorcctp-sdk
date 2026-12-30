@@ -16,11 +16,17 @@ result.fee;      // { max: 230n, executed: 100n }
 
 ## Degraded transfers
 
-If a Fast burn sets a `maxFee` that is too low, Circle downgrades it to Standard. Iris then reports `delayReason: 'insufficient_fee'`. `receive()` emits `onDegraded` once and keeps polling within the existing deadline.
+Iris reports a `delayReason` when it will not attest a Fast burn at the Fast tier for now. `receive()` emits `onDegraded` once and keeps polling within the existing deadline.
+
+| `reason` | Meaning | What to do |
+|---|---|---|
+| `insufficient_fee` | `maxFee` was too low, so Circle downgrades the burn to Standard. | Wait. Size the next `maxFee` with `resolveMaxFee`. |
+| `amount_above_max` | The amount exceeds the maximum allowance limit. The transfer is delayed or downgraded to Standard. | Wait. Burn smaller amounts next time. |
+| `insufficient_allowance_available` | The amount exceeds the remaining allowance. The transfer is delayed or downgraded to Standard. | Wait. Check the [Fast allowance](#fast-allowance) before the next burn. |
 
 ```ts
 cctp.on('onDegraded', ({ burnTxHash, sourceDomain, reason }) => {
-  console.error('Fast burn downgraded to Standard', burnTxHash, reason);
+  console.error('Fast burn delayed or downgraded', burnTxHash, reason);
 });
 ```
 
