@@ -78,7 +78,8 @@ export class AttestationRequestError extends AnchorCCTPError {
         (status === 429
           ? ' Rate limited — Circle blocks the client for five minutes; wait before retrying.'
           : status === 404
-            ? ' Iris has no attestation for this transaction after the configured 404 retry budget.'
+            ? ' Iris still has no attestation or other record of this transaction after repeated 404 responses;' +
+              ' check the transaction hash and source domain.'
             : ' The request is rejected as malformed or unauthorized; retrying cannot succeed.')
     );
   }

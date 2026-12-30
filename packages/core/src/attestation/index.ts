@@ -102,8 +102,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 const NOT_FOUND_STREAK = 3;
 
 /**
- * Delay before the next poll. Circle asks for at least 5s between polls, and Fast attestations land within a minute; when maxRetries,
- * not the timeout, limits the wait, extra early polls would use up the budget and give up sooner.
+ * Delay before the next poll: pollIntervalMs growing 1.5x per attempt up to maxIntervalMs. Fast attestations land within
+ * a minute, so during the first minute the gap is also capped at 5s (or pollIntervalMs if larger), unless maxRetries,
+ * not the timeout, limits the wait: extra early polls would use up the budget and give up sooner.
  */
 function pollDelay(
   attempt: number,
@@ -263,6 +264,7 @@ export class AttestationClient {
           throw err;
         }
         // Retry on network drops or 5xx/404/408/425 responses
+        consecutive404 = 0;
       }
 
       onPoll?.(attempt, elapsedMs);
@@ -385,6 +387,7 @@ export class AttestationClient {
           throw err;
         }
         // Retry on network drops or 5xx/404/408/425 responses
+        consecutive404 = 0;
       }
 
       onPoll?.(attempt, elapsedMs);

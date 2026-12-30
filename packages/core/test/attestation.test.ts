@@ -358,6 +358,21 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
       expect(fetchImpl).toHaveBeenCalledTimes(3);
     });
 
+    it('reports a timeout, not a 404, when the last polls were network errors', async () => {
+      for (const method of ['pollAttestation', 'pollAttestationByTx'] as const) {
+        let calls = 0;
+        const fetchImpl = jest.fn(async () => {
+          if (++calls > 3) throw new TypeError('fetch failed');
+          return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+        });
+        const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxIntervalMs: 0, maxRetries: 6 });
+        const hash = '0x' + 'ef'.repeat(32);
+        const done = method === 'pollAttestation' ? client.pollAttestation(hash) : client.pollAttestationByTx(6, hash);
+        await expect(done).rejects.toBeInstanceOf(AttestationTimeoutError);
+        expect(fetchImpl).toHaveBeenCalledTimes(6);
+      }
+    });
+
     it('treats complete-with-empty-attestation as terminal', async () => {
       const fetchImpl = jest.fn().mockResolvedValue({
         ok: true, status: 200,
