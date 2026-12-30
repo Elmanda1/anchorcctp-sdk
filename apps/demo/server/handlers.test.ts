@@ -114,6 +114,14 @@ function irisFrame(opts: { complete?: boolean; executed?: number | null; delayRe
   };
 }
 
+/** An attested CCTP v2 frame: `amount` at byte 216, `feeExecuted` at byte 312 (base-6). */
+function attestedFrame(amount: bigint, feeExecuted: bigint) {
+  const message = Buffer.alloc(376);
+  message.write(amount.toString(16).padStart(64, '0'), 216, 'hex');
+  message.write(feeExecuted.toString(16).padStart(64, '0'), 312, 'hex');
+  return { messages: [{ status: 'complete', attestation: '0x' + 'cd'.repeat(70), message: '0x' + message.toString('hex') }] };
+}
+
 // ─── In-memory KV fakes (mirror the kv.ts interfaces) ────────────────────────
 
 interface FakeState {
@@ -848,14 +856,57 @@ describe('handleSettle', () => {
 
     const second = await handleSettle(settleBody(), deps);
     expect(second.status).toBe(200);
-    expect(bodyOf(second).receipt).toEqual({
-      stellarAmount: AMOUNT_BASE6,
-      mintTxHash: 'BROADCAST_TX',
-    });
+    // Nothing attested the fee here, so no amount is claimed at all.
+    expect(bodyOf(second).receipt).toEqual({ mintTxHash: 'BROADCAST_TX' });
     expect(await deps.replay.getRecord(HASH)).toMatchObject({
       status: 'settled',
       txHash: 'BROADCAST_TX',
     });
+  });
+
+  const landed = {
+    sponsorAccount: G,
+    rpc: {
+      simulateTransaction: async () => ({}),
+      assembleTransaction: () => '',
+      sendTransaction: async () => ({ status: 'PENDING', hash: 'h' }),
+      getTransaction: async () => ({ status: 'SUCCESS' }),
+    },
+    readSequence: async () => '1',
+  };
+  const unconfirmed = {
+    receive: async (): Promise<ReceiveResult> => {
+      throw new MintUnconfirmedError(HASH, 'BROADCAST_TX');
+    },
+  };
+
+  it('records an unconfirmed mint in 7-decimal units net of the fee', async () => {
+    const deps = fakeDeps({
+      attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
+      fetch: async () => jsonResponse(attestedFrame(100_000n, 13n)),
+      cctp: unconfirmed,
+    });
+
+    await handleSettle(settleBody(), deps);
+    expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'submitted', amount: 999_870n });
+
+    deps.settleTransport = landed;
+    const second = await handleSettle(settleBody(), deps);
+    expect(bodyOf(second).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'BROADCAST_TX' });
+  });
+
+  it('asks Iris again at reconcile time when the fee was not known at broadcast', async () => {
+    const deps = fakeDeps({ cctp: unconfirmed });
+    await handleSettle(settleBody(), deps);
+
+    deps.settleTransport = landed;
+    deps.attestationBaseUrl = 'https://iris-api-sandbox.circle.com';
+    deps.fetch = async () => jsonResponse(attestedFrame(100_000n, 13n));
+    const second = await handleSettle(settleBody(), deps);
+
+    expect(bodyOf(second).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'BROADCAST_TX' });
+    const status = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT, ip: '1.1.1.1' }, deps);
+    expect(bodyOf(status).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'BROADCAST_TX' });
   });
 
   it('keeps reporting unconfirmed while the broadcast is still absent from the chain', async () => {

@@ -10,6 +10,8 @@ import {
   buildAllowanceQueryXdr,
   buildApproveXdr,
   buildDepositForBurnXdr,
+  convert6to7,
+  decodeCctpMessage,
   encodeHookData,
   fetchTransferFee,
   normalizeBurnTxHash,
@@ -188,6 +190,13 @@ interface AttestationProbe {
   attestationReady: boolean;
   finalityThresholdExecuted?: number;
   delayReason?: string | null;
+  /** From the attested message (base-6). Absent when it does not decode. */
+  minted?: AttestedAmounts;
+}
+
+interface AttestedAmounts {
+  amount: bigint;
+  feeExecuted: bigint;
 }
 
 // ─── Small helpers ───────────────────────────────────────────────────────────
@@ -247,8 +256,17 @@ function invalidParams(err: unknown): HandlerResult {
   return fail(400, 'INVALID_PARAMS', redact(raw.replace(/^400\s*/, '')));
 }
 
-function receiptOf(record: SettlementRecord): { stellarAmount: string; mintTxHash: string } {
-  return { stellarAmount: String(record.amount ?? 0n), mintTxHash: record.txHash };
+interface Receipt {
+  /** Omitted when unknown: a wrong figure is worse than none. */
+  stellarAmount?: string;
+  mintTxHash: string;
+}
+
+function receiptOf(record: SettlementRecord): Receipt {
+  return {
+    ...(record.amount === undefined ? {} : { stellarAmount: String(record.amount) }),
+    mintTxHash: record.txHash,
+  };
 }
 
 /**
@@ -293,6 +311,21 @@ function validateStatusParams(input: ApiInput): StatusParams {
 
 // ─── Iris probe (single fetch, never mints) ──────────────────────────────────
 
+function attestedAmounts(message: string | undefined): AttestedAmounts | undefined {
+  if (typeof message !== 'string') return undefined;
+  try {
+    const { amount, feeExecuted } = decodeCctpMessage(message);
+    return feeExecuted < amount ? { amount, feeExecuted } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the forwarder credits, in Stellar's 7 decimals: the burn less the executed fee. */
+function netStellarAmount({ amount, feeExecuted }: AttestedAmounts): bigint {
+  return convert6to7(amount - feeExecuted).stellarAmount;
+}
+
 /**
  * One Iris v2 message read for a burn. The base URL is server-side config — a
  * caller can never steer the host, and the domain comes from the KV intent.
@@ -317,6 +350,7 @@ async function probeAttestation(
       messages?: {
         status?: string;
         attestation?: string;
+        message?: string;
         delayReason?: string | null;
         decodedMessage?: {
           finalityThresholdExecuted?: number | string | null;
@@ -328,7 +362,9 @@ async function probeAttestation(
     if (!message) return { attempt: 1, attestationReady: false };
     const executed = message.decodedMessage?.finalityThresholdExecuted;
     const attestation = message.attestation;
+    const minted = attestedAmounts(message.message);
     return {
+      ...(minted === undefined ? {} : { minted }),
       attempt: 1,
       attestationReady:
         message.status === 'complete' &&
@@ -618,8 +654,10 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
 
     // Attestation pre-flight: one read. Not complete ⇒ NOT_READY without spending
     // the sponsor on a simulate/sign cycle; the client keeps polling.
+    let feeExecuted: bigint | undefined;
     if (deps.attestationBaseUrl) {
       const probe = await probeAttestation(deps, intent.sourceDomain, params.burnTxHash);
+      feeExecuted = probe.minted?.feeExecuted;
       if (probe.attempt > 0 && !probe.attestationReady) {
         return fail(409, 'NOT_READY', 'Circle has not attested this burn yet. Keep polling status.');
       }
@@ -646,7 +684,9 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
           : {}),
       });
     } catch (e) {
-      return await settleFailure(e, params.burnTxHash, deps, intent);
+      const minted =
+        feeExecuted === undefined ? undefined : { amount: BigInt(intent.amount), feeExecuted };
+      return await settleFailure(e, params.burnTxHash, deps, intent, minted);
     }
 
     // The durable replay store belongs to the handler: core writes its own record into
@@ -679,7 +719,8 @@ async function persistSettled(
   record: {
     burnTxHash: string;
     txHash: string;
-    amount: bigint;
+    /** Absent when reconciling a mint whose fee was never learned. */
+    amount?: bigint;
     /** Absent when reconciling: a broadcast record carries no sweep figure. */
     dust?: bigint;
     sourceDomain?: number;
@@ -689,7 +730,7 @@ async function persistSettled(
   await deps.replay.markProcessed(record.burnTxHash, {
     burnTxHash: record.burnTxHash,
     txHash: record.txHash,
-    amount: record.amount,
+    ...(record.amount === undefined ? {} : { amount: record.amount }),
     ...(record.dust === undefined ? {} : { dust: record.dust }),
     ...(record.sourceDomain === undefined ? {} : { sourceDomain: record.sourceDomain }),
     ...(record.destinationAddress === undefined ? {} : { destinationAddress: record.destinationAddress }),
@@ -715,7 +756,7 @@ async function reconcileSubmitted(
   deps: HandlerDeps,
   existing: SettlementRecord,
 ): Promise<
-  | { outcome: 'confirmed'; receipt: { stellarAmount: string; mintTxHash: string } }
+  | { outcome: 'confirmed'; receipt: Receipt }
   | { outcome: 'failed' | 'unknown' }
 > {
   const rpc = deps.settleTransport?.rpc;
@@ -735,10 +776,16 @@ async function reconcileSubmitted(
   }
   if (status !== 'SUCCESS') return { outcome: 'unknown' };
 
+  let amount = existing.amount;
+  if (amount === undefined && existing.sourceDomain !== undefined) {
+    const { minted } = await probeAttestation(deps, existing.sourceDomain, existing.burnTxHash);
+    if (minted) amount = netStellarAmount(minted);
+  }
+
   await persistSettled(deps, {
     burnTxHash: existing.burnTxHash,
     txHash: existing.txHash,
-    amount: existing.amount ?? 0n,
+    ...(amount === undefined ? {} : { amount }),
     ...(existing.dust === undefined ? {} : { dust: existing.dust }),
     ...(existing.sourceDomain === undefined ? {} : { sourceDomain: existing.sourceDomain }),
     ...(existing.destinationAddress === undefined ? {} : { destinationAddress: existing.destinationAddress }),
@@ -746,7 +793,7 @@ async function reconcileSubmitted(
 
   return {
     outcome: 'confirmed',
-    receipt: { stellarAmount: String(existing.amount ?? 0n), mintTxHash: existing.txHash },
+    receipt: receiptOf({ ...existing, ...(amount === undefined ? {} : { amount }) }),
   };
 }
 
@@ -755,6 +802,7 @@ async function settleFailure(
   burnTxHash: string,
   deps: HandlerDeps,
   intent?: StoredIntent,
+  minted?: AttestedAmounts,
 ): Promise<HandlerResult> {
   if (err instanceof ReplayTransferError) {
     const record = await deps.replay.getRecord(burnTxHash);
@@ -776,8 +824,8 @@ async function settleFailure(
         : {
             sourceDomain: intent.sourceDomain,
             destinationAddress: intent.address,
-            amount: BigInt(intent.amount),
           }),
+      ...(minted === undefined ? {} : { amount: netStellarAmount(minted) }),
       timestamp: new Date(nowMs(deps)).toISOString(),
       status: 'submitted',
     });
