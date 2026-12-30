@@ -34,6 +34,33 @@ cctp.on('onDegraded', ({ burnTxHash, sourceDomain, reason }) => {
 
 `CCTP_DOMAINS[id].fastSource` is `true` when Circle supports Fast Transfer from that chain. Stellar (27) is `false`. `instantFinality` is informational only. The default transfer mode is Standard for any source where `fastSource` is `false`. A mode you pass explicitly wins.
 
+## Planning a burn
+
+Use `prepareBurn`. It reads Circle's fee quote and the Fast allowance, then returns the burn plan. It refuses the burn before any wallet transaction if it could not run as Fast.
+
+```ts
+import { createPublicClient, createWalletClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { baseSepolia } from 'viem/chains';
+import { prepareBurn, executeBurn } from '@anchor-cctp/core-sdk';
+
+const account = privateKeyToAccount(process.env.EVM_PRIVATE_KEY as `0x${string}`);
+const publicClient = createPublicClient({ chain: baseSepolia, transport: http() });
+const walletClient = createWalletClient({ account, chain: baseSepolia, transport: http() });
+
+const plan = await prepareBurn({
+  amount: 1_000_000n, // 1 USDC
+  chainId: 84532,
+  stellarDestination: 'GCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUF3V',
+  forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+});
+const { burnTxHash } = await executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 });
+```
+
+`network` defaults to `'testnet'`. Omit `maxFee` to use the quote. `planBurn` makes no request, so you supply the fee and allowance yourself. It refuses a Fast burn with `maxFee` `0n` from a Fast source.
+
+The next two sections show the steps `prepareBurn` does for you.
+
 ## Sizing the fee
 
 `resolveMaxFee` turns Circle's `minimumFee` in basis points into a `maxFee`. It uses integer math, rounds up, and adds a 1 bp buffer.

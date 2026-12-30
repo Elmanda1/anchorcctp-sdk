@@ -286,6 +286,33 @@ import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk';
 CCTP_DOMAINS[6]?.fastSource; // true (Base)
 ```
 
+### `prepareBurn(params)`
+
+The recommended way to plan a burn. It reads Circle's fee quote and, for a Fast burn from a Fast source, the remaining Fast allowance, then returns a `BurnPlan`. It takes the `planBurn` params, with `chainId` required, plus `feeBufferBps`, `irisBaseUrl` and `fetch`. `network` defaults to `'testnet'`.
+
+* Omit `maxFee` to use the quote. A `maxFee` below the quote is refused with `BurnError` (`INVALID_BURN_AMOUNT`).
+* It throws `FeeUnavailableError` or `FastTransferUnavailableError` when Circle cannot be read or the amount is above the allowance. It never switches to Standard on its own.
+* `planBurn` makes no request. It refuses a Fast burn with `maxFee` `0n` from a Fast source.
+
+```ts
+import { createPublicClient, createWalletClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { baseSepolia } from 'viem/chains';
+import { prepareBurn, executeBurn } from '@anchor-cctp/core-sdk';
+
+const account = privateKeyToAccount(process.env.EVM_PRIVATE_KEY as `0x${string}`);
+const publicClient = createPublicClient({ chain: baseSepolia, transport: http() });
+const walletClient = createWalletClient({ account, chain: baseSepolia, transport: http() });
+
+const plan = await prepareBurn({
+  amount: 1_000_000n, // 1 USDC
+  chainId: 84532,
+  stellarDestination: 'GCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUF3V',
+  forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+});
+const { burnTxHash } = await executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 });
+```
+
 ### `resolveMaxFee(amount, minimumFeeBps, opts?)`
 
 Converts Circle's `minimumFee` (basis points, a ratio such as `1.3`) to a `maxFee` in base units. Exact integer math, rounds up, adds a `1` bp buffer by default. `opts.bufferBps` replaces the buffer. A zero quote returns `0n`. Throws `BurnError` (`INVALID_BURN_AMOUNT`) when the fee is not below the amount.
