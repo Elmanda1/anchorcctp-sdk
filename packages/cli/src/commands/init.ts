@@ -8,13 +8,9 @@ import {
   TESTNET_FORWARDER,
   TESTNET_USDC_ISSUER,
 } from '@anchor-cctp/core-sdk';
+import { StrKey } from '@stellar/stellar-sdk';
 
 import { failNotInteger, parseCommandArgs, parseIntegerStrict, type ArgSpec } from '../args.js';
-
-function isValidStrKey(value: string): boolean {
-  if (/[\r\n"']/.test(value)) return false;
-  return /^(G[A-Z2-7]{55}|C[A-Z2-7]{55})$/.test(value);
-}
 
 const MAINNET_USDC_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 
@@ -138,23 +134,24 @@ function initSync(args: string[]): number {
   const suppliedForwarder = options.forwarder === '' ? undefined : options.forwarder;
   const outputPath = orDefault(options.output, './stellar.toml');
 
+  // Checksums matter: a mistyped forwarder strands the USDC sent to it
   // Validate StrKey for usdcIssuer
-  if (suppliedIssuer !== undefined && !isValidStrKey(suppliedIssuer)) {
+  if (suppliedIssuer !== undefined && !StrKey.isValidEd25519PublicKey(suppliedIssuer)) {
     process.stdout.write(JSON.stringify({
       error: `Invalid usdc-issuer address: "${suppliedIssuer}"`,
       code: 'INVALID_CONFIG',
-      remediation: 'Provide a valid Stellar G... public key (55 base32 chars).'
+      remediation: 'Provide a valid Stellar G... public key; a mistyped character fails the checksum.'
     }, null, 2) + '\n');
     process.stderr.write(`[ERROR] Invalid usdc-issuer address\n`);
     return 1;
   }
 
-  // Validate StrKey for forwarder (C... contract or G... key)
-  if (suppliedForwarder !== undefined && !isValidStrKey(suppliedForwarder)) {
+  // Validate StrKey for forwarder (contract only: an account cannot forward)
+  if (suppliedForwarder !== undefined && !StrKey.isValidContract(suppliedForwarder)) {
     process.stdout.write(JSON.stringify({
       error: `Invalid forwarder address: "${suppliedForwarder}"`,
       code: 'INVALID_CONFIG',
-      remediation: 'Provide a valid Stellar C... contract or G... public key.'
+      remediation: 'Provide a valid Stellar C... contract ID; a mistyped character fails the checksum.'
     }, null, 2) + '\n');
     process.stderr.write(`[ERROR] Invalid forwarder address\n`);
     return 1;
@@ -162,11 +159,11 @@ function initSync(args: string[]): number {
 
   // Validate dust collector if provided (optional — omit if not given)
   if (options.dustCollector !== undefined) {
-    if (!isValidStrKey(options.dustCollector)) {
+    if (!StrKey.isValidEd25519PublicKey(options.dustCollector)) {
       process.stdout.write(JSON.stringify({
         error: `Invalid dust-collector address: "${options.dustCollector}"`,
         code: 'INVALID_CONFIG',
-        remediation: 'Provide a valid Stellar G... public key or omit --dust-collector.'
+        remediation: 'Provide a valid Stellar G... public key (a mistyped character fails the checksum) or omit --dust-collector.'
       }, null, 2) + '\n');
       process.stderr.write(`[ERROR] Invalid dust-collector address\n`);
       return 1;
@@ -250,6 +247,18 @@ function initSync(args: string[]): number {
     if (pair.network) process.stderr.write(`[INFO] Network: ${pair.network}\n`);
     if (pair.assumedTestnetIssuer) {
       process.stderr.write('[WARN] Assumed the testnet USDC issuer for a custom forwarder; pass --usdc-issuer for mainnet.\n');
+    }
+    // A known issuer with no network means the forwarder is nobody's Circle forwarder.
+    const issuerNet = NETWORKS.find((n) => n.issuer === usdcIssuer);
+    if (issuerNet && !pair.network) {
+      process.stderr.write(
+        `[WARN] ${forwarderAddress} is not Circle's ${issuerNet.name} forwarder (${issuerNet.forwarder}); USDC sent to a wrong forwarder is stuck.\n`
+      );
+    }
+    if (domainId !== 27) {
+      process.stderr.write(
+        `[WARN] Stellar's CCTP domain is 27; this file will advertise domain ${String(domainId)} next to a Stellar forwarder.\n`
+      );
     }
     return 0;
   } catch (err: unknown) {

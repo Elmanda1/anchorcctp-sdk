@@ -19,6 +19,7 @@ npx @anchor-cctp/cli --help
 - **Exit Codes**: `0` on success, non-zero (`1`) on error.
 - **Errors**: Structured JSON error object with `error`, `code`, and actionable `remediation` message.
 - **Help**: `anchor-cctp --help` and `anchor-cctp <command> --help` (or `-h`) print usage to stderr and exit `0`, with no side effects.
+- **Version**: `anchor-cctp --version` (or `-v`) prints `{ "version": "x.y.z" }` on stdout and exits `0`.
 - **Argument errors** (exit `1`, JSON on stdout): `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `MISSING_OPTION_VALUE` (a value flag with no value), `UNEXPECTED_ARGUMENT` (extra positional). A repeated flag uses its last value. `INVALID_ARGUMENT` (`listen`) and `INVALID_OPTION_VALUE` (`verify`) mean a count or interval flag was not a positive integer. `--limit`, `--rate-limit`, `--max-retries` and `--poll-interval` reject `0`, negatives, decimals and text. A non-integer `--domain` or `--source-domain` returns `INVALID_DOMAIN` echoing the value. `INTERNAL_ERROR` is emitted for unexpected failures (a bug; please report it).
 
 ---
@@ -82,6 +83,8 @@ anchor-cctp init --domain 27 --usdc-issuer GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQE
 | `--dust-collector`| Dust Sink Account Address | none |
 | `--output` | Destination TOML file path | `./stellar.toml` |
 
+Addresses are checked with the StrKey checksum before anything is written: `--usdc-issuer` and `--dust-collector` must be `G...` accounts and `--forwarder` a `C...` contract, otherwise `INVALID_CONFIG`.
+
 Circle's testnet and mainnet addresses are matched by network:
 
 - Neither flag: testnet issuer and forwarder.
@@ -90,6 +93,8 @@ Circle's testnet and mainnet addresses are matched by network:
 - Custom issuer without `--forwarder`: refused with `INVALID_CONFIG`.
 - Custom forwarder without `--usdc-issuer`: testnet issuer, with a `[WARN]` on stderr.
 - Both set and either one custom: used as given.
+- One of Circle's issuers with a forwarder that is not Circle's: written, with a `[WARN]` on stderr naming the expected forwarder.
+- `--domain` other than `27` (Stellar's CCTP domain): written, with a `[WARN]` on stderr.
 
 Mainnet (writes the mainnet forwarder):
 

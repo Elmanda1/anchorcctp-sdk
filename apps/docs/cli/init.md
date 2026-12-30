@@ -24,6 +24,8 @@ Circle's testnet and mainnet addresses are matched by network:
 - Custom issuer without `--forwarder`: refused with `INVALID_CONFIG`.
 - Custom forwarder without `--usdc-issuer`: testnet issuer, with a `[WARN]` on stderr.
 - Both set and either one custom: used as given.
+- One of Circle's issuers with a forwarder that is not Circle's: written, with a `[WARN]` on stderr naming the expected forwarder. USDC sent to a wrong forwarder is stuck.
+- `--domain` other than `27` (Stellar's CCTP domain): written, with a `[WARN]` on stderr.
 
 Mainnet (writes the mainnet forwarder):
 
@@ -39,7 +41,7 @@ Stdout example:
 { "success": true, "configBlock": "[[CURRENCIES]]\ncode = \"USDC\"...", "writtenPath": "./stellar.toml" }
 ```
 
-The command checks every address with StrKey checksum before it writes. If it rejects your issuer, confirm you pasted the full key with no line breaks. The published schema lives in [SEP-CCTP](../sep/overview).
+The command checks every address with the StrKey checksum before it writes: the issuer and dust collector must be `G...` accounts and the forwarder a `C...` contract. If it rejects an address, confirm you pasted the full key with no line breaks or mistyped characters. The published schema lives in [SEP-CCTP](../sep/overview).
 
 If `--output` points outside the current directory, confirm the path first to avoid overwriting an unrelated file.
 

@@ -15,6 +15,8 @@ npm install -g @anchor-cctp/cli
 anchor-cctp <subcommand> [options]
 ```
 
+`anchor-cctp --version` (or `-v`) prints `{ "version": "x.y.z" }` on stdout.
+
 Each subcommand prints its own examples:
 
 ```bash

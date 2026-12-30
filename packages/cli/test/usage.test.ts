@@ -32,4 +32,13 @@ describe('anchor-cctp usage', () => {
     });
     expect(stderr).toContain('Usage: anchor-cctp');
   });
+
+  test('prints the version as JSON', async () => {
+    const pkg = JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf8')) as { version: string };
+    for (const flag of ['--version', '-v']) {
+      const { stdout, code } = await runCli([flag]);
+      expect(code).toBe(0);
+      expect(stdout).toBe(`${JSON.stringify({ version: pkg.version }, null, 2)}\n`);
+    }
+  });
 });
