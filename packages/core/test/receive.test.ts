@@ -1254,6 +1254,22 @@ describe('receive() Orchestration Engine', () => {
     await expect(sdk.receive(params)).resolves.toMatchObject({ settled: true });
   });
 
+  it('leaves expiry to the contract when the transport returns a malformed ledger', async () => {
+    const sdk = makeExpiringSdk(4984877n);
+
+    for (const [i, ledger] of ([undefined, Number.NaN, 1.5] as number[]).entries()) {
+      const rpc = { ...fakeTransport(), getLatestLedger: async () => ledger };
+      const r = await sdk.receive({
+        sourceDomain: 0,
+        burnTxHash: H(`f${String(i)}`),
+        destinationAddress: validDestination,
+        amount: 1000000n,
+        rpc,
+      });
+      expect(r.settled).toBe(true);
+    }
+  });
+
   it('accepts a message one ledger before its expiry', async () => {
     const rpc = { ...fakeTransport(), getLatestLedger: async () => 4984876 };
     const sdk = makeExpiringSdk(4984877n);

@@ -28,6 +28,10 @@ export interface AnchorCCTPConfig {
   fetchImpl?: typeof fetch;
   pollIntervalMs?: number;
   maxRetries?: number;
+  /** Consecutive 404s before giving up. Unlimited by default, because Iris answers 404 until a burn is indexed. */
+  max404Retries?: number;
+  /** Aborts attestation polling for every receive() of this client. */
+  signal?: AbortSignal;
   dustCollectorAddress?: string;
   signer?: SignerCallback;
   trustline?: TrustlineConfig;
@@ -101,6 +105,8 @@ export function createAnchorCCTP(config: AnchorCCTPConfig): AnchorCCTP {
     pollIntervalMs: config.pollIntervalMs,
     maxRetries: config.maxRetries,
     timeoutMs: config.attestationTimeoutMs,
+    max404Retries: config.max404Retries,
+    signal: config.signal,
     logger,
   });
 

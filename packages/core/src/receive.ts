@@ -208,10 +208,14 @@ async function assertNotExpired(
   logger: Logger,
 ): Promise<void> {
   if (expiry.expirationBlock === 0n || !rpc?.getLatestLedger) return;
-  let ledger: number;
+  let ledger: number | undefined;
   try {
     ledger = await rpc.getLatestLedger();
   } catch {
+    ledger = undefined;
+  }
+  // A malformed value is as unusable as a failed read, and must not block a valid message.
+  if (ledger === undefined || !Number.isSafeInteger(ledger) || ledger < 0) {
     logger.warn('Could not read the latest ledger; leaving message expiry to the contract', { burnTxHash });
     return;
   }
