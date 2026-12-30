@@ -18,6 +18,8 @@ Replace `0x3a4b...` with the full `0x` plus 64 hex burn hash. Use `--source-doma
 
 `--max-retries` and `--poll-interval` must be positive integers, and `--source-domain` must be an integer. Run `anchor-cctp verify --help` for usage.
 
+A hash Circle hasn't indexed yet is polled until `--max-retries`, so lower it for a quick lookup.
+
 Stdout example:
 
 ```json

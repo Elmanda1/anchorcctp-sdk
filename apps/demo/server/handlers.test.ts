@@ -34,6 +34,7 @@ import {
 import type { BucketStore, StoredIntent } from './kv.js';
 import { publicConfigBundle } from './events.js';
 import {
+  AttestationRequestError,
   AttestationTimeoutError,
   FileReplayStore,
   MintFailedError,
@@ -984,6 +985,22 @@ describe('handleSettle', () => {
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(409);
     expect(bodyOf(r).error).toMatchObject({ code: 'NOT_READY' });
+  });
+
+  it.each([
+    [404, 409, 'NOT_READY'],
+    [429, 502, 'RECEIVE_FAILED'],
+  ])('answers an Iris %i from receive() with %i %s', async (irisStatus, status, code) => {
+    const deps = fakeDeps();
+    deps.cctp = {
+      receive: async () => {
+        throw new AttestationRequestError(irisStatus);
+      },
+    };
+
+    const r = await handleSettle(settleBody(), deps);
+    expect(r.status).toBe(status);
+    expect(bodyOf(r).error).toMatchObject({ code });
   });
 
   it('threads the sponsor, live sequence and network-passphrase transport into receive()', async () => {
