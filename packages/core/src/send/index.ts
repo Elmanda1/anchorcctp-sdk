@@ -14,6 +14,7 @@ import {
 import type { AnchorCCTPEventEmitter } from '../events/index.js';
 import type { SignerCallback, SorobanTransport } from '../forwarder/index.js';
 import type { Logger } from '../logger/index.js';
+import { confirmDelays } from '../internal/confirm-schedule.js';
 import { planSend, type SendPlan } from './plan.js';
 import type { OutboundRecord, OutboundStore } from './store.js';
 import { buildAllowanceQueryXdr, buildApproveXdr, buildDepositForBurnXdr } from './xdr.js';
@@ -112,6 +113,8 @@ function toResult(record: OutboundRecord): SendResult {
 }
 
 const DEFAULT_CONFIRM_POLL_MS = 2000;
+/** Least total wait when neither confirmation option is set on the context. */
+const DEFAULT_CONFIRM_WINDOW_MS = 40_000;
 
 function inspectSigned(
   signedXdr: string,
@@ -184,13 +187,18 @@ async function confirmBurn(
   ctx: SendContext,
   hash: string
 ): Promise<'SUCCESS' | 'FAILED' | 'UNCONFIRMED'> {
-  const maxAttempts = ctx.confirmMaxAttempts ?? 20;
+  const delays =
+    ctx.confirmMaxAttempts === undefined && ctx.confirmPollMs === undefined
+      ? [...confirmDelays(DEFAULT_CONFIRM_POLL_MS, DEFAULT_CONFIRM_WINDOW_MS)]
+      : undefined;
+  const maxAttempts = ctx.confirmMaxAttempts ?? (delays ? delays.length + 1 : 20);
   const pollMs = ctx.confirmPollMs ?? DEFAULT_CONFIRM_POLL_MS;
   for (let i = 0; i < maxAttempts; i++) {
     const txStatus = (await ctx.rpc.getTransaction(hash)).status;
     if (txStatus === 'SUCCESS') return 'SUCCESS';
     if (txStatus === 'FAILED') return 'FAILED';
-    if (i < maxAttempts - 1 && pollMs > 0) await sleep(pollMs);
+    const delayMs = delays?.[i] ?? pollMs;
+    if (i < maxAttempts - 1 && delayMs > 0) await sleep(delayMs);
   }
   return 'UNCONFIRMED';
 }

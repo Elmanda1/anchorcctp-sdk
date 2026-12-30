@@ -696,3 +696,32 @@ describe('branch gaps: unprefixed hex and non-Error / code-less failures', () =>
     );
   });
 });
+
+describe('submitMint default confirmation schedule', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('checks confirmation every second at first and still waits 60s in total', async () => {
+    jest.useFakeTimers();
+    const start = Date.now();
+    const polls: number[] = [];
+    const rpc = makeRpc({
+      getTransaction: async () => {
+        polls.push(Date.now() - start);
+        return { status: 'NOT_FOUND' };
+      },
+    });
+    const params = {
+      ...DEFAULTS,
+      message: '0x' + 'ab'.repeat(64),
+      signature: '0x' + 'cd'.repeat(65),
+      sourceAccount: SOURCE,
+    };
+    const result = submitMint(params, async (x) => x, rpc).catch((e: unknown) => e);
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(await result).toMatchObject({ code: 'MINT_UNCONFIRMED' });
+    expect(polls).toEqual([
+      ...Array.from({ length: 11 }, (_, i) => i * 1000),
+      ...Array.from({ length: 17 }, (_, i) => 13_000 + i * 3000),
+    ]);
+  });
+});

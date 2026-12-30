@@ -1193,4 +1193,46 @@ describe('send() orchestration (S5)', () => {
       expect(plain[0]?.name).toBe('deposit_for_burn');
     });
   });
+
+  it('checks burn confirmation every second at first and still waits 40s in total', async () => {
+    jest.useFakeTimers();
+    try {
+      const start = Date.now();
+      const polls: number[] = [];
+      const result = send(
+        {
+          amountStroops: 10_000_000n,
+          destinationDomain: 6,
+          mintRecipient: recipient,
+          maxFee: 100n,
+          idempotencyKey: 'idem-schedule',
+          sourceAccount,
+          signer: async (xdr) => xdr,
+        },
+        {
+          network: 'testnet',
+          networkPassphrase: Networks.TESTNET,
+          rpc: {
+            ...makeTransport(),
+            getTransaction: async () => {
+              polls.push(Date.now() - start);
+              return { status: 'NOT_FOUND' };
+            },
+          },
+          attestationClient: makeAttestationClient(),
+          outboundStore: new InMemoryOutboundStore(),
+          emitter: createEventEmitter(),
+          logger: createLogger('send-test', () => undefined),
+        }
+      ).catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(120_000);
+      expect(await result).toBeInstanceOf(BurnFailedError);
+      expect(polls).toEqual([
+        ...Array.from({ length: 11 }, (_, i) => i * 1000),
+        ...Array.from({ length: 15 }, (_, i) => 12_000 + i * 2000),
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
