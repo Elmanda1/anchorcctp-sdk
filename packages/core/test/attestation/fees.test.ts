@@ -30,6 +30,21 @@ function captureStub(sink: { url?: string }, body: unknown): typeof fetch {
 }
 
 describe('fetchTransferFee', () => {
+  it('fetchTransferFee refuses a tier whose fee is null, empty or negative', async () => {
+    for (const bad of [null, '', '  ', -1, '-1', true, []]) {
+      for (const tier of [
+        { finalityThreshold: 1000, minimumFee: bad },
+        { finalityThreshold: bad, minimumFee: 1.3 },
+      ]) {
+        await expect(fetchTransferFee(6, 27, { baseUrl: 'https://x', fetch: stubOf([tier]), mode: 'fast' }))
+          .rejects.toThrow(FeeUnavailableError);
+      }
+    }
+    const strings = [{ finalityThreshold: '1000', minimumFee: '1.3' }];
+    expect(await fetchTransferFee(6, 27, { baseUrl: 'https://x', fetch: stubOf(strings), mode: 'fast' }))
+      .toEqual({ minimumFeeBps: 1.3, finalityThreshold: 1000 });
+  });
+
   it('selects fast tier and returns bps for mode fast', async () => {
     expect(await fetchTransferFee(6, 27, { baseUrl: 'https://x', fetch: stub, mode: 'fast' }))
       .toEqual({ minimumFeeBps: 1.3, finalityThreshold: 1000 });
