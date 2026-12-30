@@ -129,6 +129,9 @@ export const ALLOWED_ORIGINS = [
  */
 export const EVM_SOURCE_DOMAIN = 6;
 
+/** Well past the mint transaction's 180s validity (core forwarder TX_VALIDITY_SECONDS). */
+const MINT_EXPIRED_AFTER_MS = 10 * 60_000;
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface ApiInput {
@@ -595,12 +598,15 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
       // never written. `settleFailure` persisted this hash precisely so a later attempt
       // could reconcile against it; until now nothing asked the chain.
       const reconciled = await reconcileSubmitted(deps, current);
-      if (reconciled) return ok(200, { receipt: reconciled });
-      return fail(
-        502,
-        'MINT_UNCONFIRMED',
-        `A mint (${current.txHash}) for this burn was broadcast but not confirmed. Check it on a Stellar explorer before retrying.`,
-      );
+      if (reconciled.outcome === 'confirmed') return ok(200, { receipt: reconciled.receipt });
+      if (reconciled.outcome === 'unknown') {
+        return fail(
+          502,
+          'MINT_UNCONFIRMED',
+          `A mint (${current.txHash}) for this burn was broadcast but not confirmed. Check it on a Stellar explorer before retrying.`,
+        );
+      }
+      // Failed for good: mint again below. The record stays until a new outcome replaces it.
     }
 
     const authorized = await authorize();
@@ -701,24 +707,33 @@ async function persistSettled(
  * answering `ready` indefinitely. This asks the chain about the hash that was recorded,
  * and closes the record out when the mint did in fact succeed.
  *
- * Returns the receipt when the recorded hash is a confirmed mint, and `null` when it is
- * not — including when the chain is unreachable, because an unreachable chain is not
- * evidence that the mint failed.
+ * `failed` means that hash can never mint: it failed on chain, or it never appeared and
+ * its validity window is long over. Anything else, including an unreachable chain, is
+ * `unknown`, because it is not evidence that the mint failed.
  */
 async function reconcileSubmitted(
   deps: HandlerDeps,
   existing: SettlementRecord,
-): Promise<{ stellarAmount: string; mintTxHash: string } | null> {
+): Promise<
+  | { outcome: 'confirmed'; receipt: { stellarAmount: string; mintTxHash: string } }
+  | { outcome: 'failed' | 'unknown' }
+> {
   const rpc = deps.settleTransport?.rpc;
-  if (!rpc || !existing.txHash) return null;
+  if (!rpc || !existing.txHash) return { outcome: 'unknown' };
 
   let status: string;
   try {
     ({ status } = await rpc.getTransaction(existing.txHash));
   } catch {
-    return null;
+    return { outcome: 'unknown' };
   }
-  if (status !== 'SUCCESS') return null;
+  if (status === 'FAILED') return { outcome: 'failed' };
+  if (status === 'NOT_FOUND') {
+    // NaN (no or unreadable timestamp) compares false.
+    const age = nowMs(deps) - Date.parse(existing.timestamp ?? '');
+    return { outcome: age > MINT_EXPIRED_AFTER_MS ? 'failed' : 'unknown' };
+  }
+  if (status !== 'SUCCESS') return { outcome: 'unknown' };
 
   await persistSettled(deps, {
     burnTxHash: existing.burnTxHash,
@@ -729,7 +744,10 @@ async function reconcileSubmitted(
     ...(existing.destinationAddress === undefined ? {} : { destinationAddress: existing.destinationAddress }),
   });
 
-  return { stellarAmount: String(existing.amount ?? 0n), mintTxHash: existing.txHash };
+  return {
+    outcome: 'confirmed',
+    receipt: { stellarAmount: String(existing.amount ?? 0n), mintTxHash: existing.txHash },
+  };
 }
 
 async function settleFailure(

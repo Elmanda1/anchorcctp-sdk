@@ -885,6 +885,68 @@ describe('handleSettle', () => {
     expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'submitted' });
   });
 
+  /** A burn whose earlier mint `OLD_TX` was never confirmed, seen on a chain answering `getTransaction`. */
+  async function stuckMint(getTransaction: () => Promise<{ status: string }>, ageMs: number) {
+    const deps = fakeDeps();
+    await deps.replay.markProcessed(HASH, {
+      burnTxHash: HASH,
+      txHash: 'OLD_TX',
+      timestamp: new Date(BASE - ageMs).toISOString(),
+      status: 'submitted',
+    });
+    deps.settleTransport = {
+      sponsorAccount: G,
+      rpc: {
+        simulateTransaction: async () => ({}),
+        assembleTransaction: () => '',
+        sendTransaction: async () => ({ status: 'PENDING', hash: 'h' }),
+        getTransaction,
+      },
+      readSequence: async () => '1',
+    };
+    const mint = mintingReceive(deps.state, { txHash: 'NEW_TX' });
+    deps.cctp = { receive: mint.receive };
+    return { deps, mint };
+  }
+
+  it('mints again after the recorded mint failed on chain', async () => {
+    const { deps, mint } = await stuckMint(async () => ({ status: 'FAILED' }), 1_000);
+
+    const r = await handleSettle(settleBody(), deps);
+
+    expect(r.status).toBe(200);
+    expect(bodyOf(r).receipt).toMatchObject({ mintTxHash: 'NEW_TX' });
+    expect(mint.calls()).toBe(1);
+    expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'settled', txHash: 'NEW_TX' });
+  });
+
+  it('mints again once a recorded mint that never appeared has expired', async () => {
+    const { deps, mint } = await stuckMint(async () => ({ status: 'NOT_FOUND' }), 11 * 60_000);
+
+    const r = await handleSettle(settleBody(), deps);
+
+    expect(r.status).toBe(200);
+    expect(mint.calls()).toBe(1);
+  });
+
+  it('does not mint again while the recorded mint may still land', async () => {
+    for (const read of [
+      async () => ({ status: 'NOT_FOUND' }),
+      async (): Promise<{ status: string }> => {
+        throw new Error('RPC down');
+      },
+    ]) {
+      const { deps, mint } = await stuckMint(read, 60_000);
+
+      const r = await handleSettle(settleBody(), deps);
+
+      expect(r.status).toBe(502);
+      expect(bodyOf(r).error).toMatchObject({ code: 'MINT_UNCONFIRMED' });
+      expect(mint.calls()).toBe(0);
+      expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'submitted', txHash: 'OLD_TX' });
+    }
+  });
+
   // F1: the local server wires `replay: FileReplayStore` (serve.ts). A bare
   // JSON.stringify throws on the bigint amount/dust, so a CONFIRMED mint would 500 and
   // leave no durable receipt → the next attempt would re-enter receive(). Exercises the
