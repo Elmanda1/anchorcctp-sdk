@@ -15,6 +15,7 @@ import type {
 } from '@anchor-cctp/core-sdk';
 import type { WireHookMetadata } from '@anchor-cctp/relay';
 import {
+  ReplayStoreError,
   createAnchorCCTPFromEnv,
   encodeSettlementRecord,
   decodeSettlementRecord,
@@ -619,12 +620,18 @@ export class RedisReplayStore implements IReplayStoreAdapter {
 
   async getRecord(burnTxHash: string): Promise<SettlementRecord | null> {
     const raw = await this.redis.get(this.key(burnTxHash));
-    if (typeof raw !== 'string' || raw.length === 0) return null;
+    if (raw === null || raw === undefined) return null;
+    // Only an absent key means unprocessed: anything unreadable could be a settled mint.
+    let record: Partial<SettlementRecord> | null = null;
     try {
-      return decodeSettlementRecord(raw);
+      if (typeof raw === 'string') record = decodeSettlementRecord(raw);
     } catch {
-      return null;
+      // reported below, without the parser message, which quotes the record
     }
+    if (typeof record?.txHash !== 'string') {
+      throw new ReplayStoreError(this.key(burnTxHash), 'unreadable record');
+    }
+    return record as SettlementRecord;
   }
 }
 

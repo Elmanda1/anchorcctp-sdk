@@ -1129,6 +1129,25 @@ describe('handleSettle', () => {
     expect(mint.calls()).toBe(0);
   });
 
+  it('refuses to treat an unreadable replay record as unprocessed', async () => {
+    for (const stored of ['{"txHash":', 'null', '', { txHash: 'MINT_TX_1' }]) {
+      const deps = fakeDeps();
+      deps.replay = new RedisReplayStore({ get: async () => stored, set: async () => 'OK' });
+      const mint = mintingReceive(deps.state);
+      deps.cctp = { receive: mint.receive };
+
+      const settle = await handleSettle(settleBody(), deps);
+      const status = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT, ip: '1.1.1.1' }, deps);
+
+      for (const r of [settle, status]) {
+        expect(r.status, JSON.stringify(stored)).toBe(503);
+        expect(bodyOf(r).error).toMatchObject({ code: 'REPLAY_STORE_UNAVAILABLE' });
+        expect(JSON.stringify(r.body)).not.toContain('MINT_TX_1');
+      }
+      expect(mint.calls()).toBe(0);
+    }
+  });
+
   it('writes no settled record when the mint fails, and maps the error code', async () => {
     const deps = fakeDeps();
     deps.cctp = {

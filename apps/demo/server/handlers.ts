@@ -31,6 +31,7 @@ import {
   InvalidDomainError,
   MintFailedError,
   MintUnconfirmedError,
+  ReplayStoreError,
   ReplayTransferError,
 } from '@anchor-cctp/core-sdk';
 import type {
@@ -463,11 +464,25 @@ export async function handleInitiate(input: ApiInput, deps: HandlerDeps): Promis
 
 // ─── GET /api/receive/status ─────────────────────────────────────────────────
 
+/** A replay record that cannot be read answers 503: it must never pass for "not processed". */
+async function guardReplayStore(run: () => Promise<HandlerResult>): Promise<HandlerResult> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e instanceof ReplayStoreError)) throw e;
+    return fail(503, e.code, 'The record of this transfer cannot be read. Contact the operator before retrying.');
+  }
+}
+
 /**
  * Read-only status: replay lookup + **one** Iris read. It never mints — the mint
  * side effect lives exclusively behind `handleSettle`.
  */
-export async function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+export function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+  return guardReplayStore(() => readStatus(input, deps));
+}
+
+async function readStatus(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
   const ip = input.ip ?? 'unknown';
   if (!(await deps.buckets.consumeIp('status', ip))) {
     return fail(429, 'RATE_LIMITED', 'Too many status requests. Slow down.');
@@ -544,7 +559,11 @@ function alreadyProcessed(record: SettlementRecord): HandlerResult {
  * pre-flight → `receive()` (simulate → assemble → sign → send → confirm). The
  * permanent `settled` record is written by core **only** after a confirmed mint.
  */
-export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+export function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+  return guardReplayStore(() => settle(input, deps));
+}
+
+async function settle(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
   const ip = input.ip ?? 'unknown';
 
   let params;
