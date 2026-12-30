@@ -49,7 +49,7 @@ function replay(path: string, onLine: (v: unknown) => boolean, onBad: (line: num
 
 /** Appends `line` on its own line, first closing a torn last line so the new record is not glued to it. */
 function appendLine(path: string, line: string): void {
-  const fd = openSync(path, 'a+');
+  const fd = openSync(path, 'a+', 0o600); // transfers hold recipients and amounts
   try {
     const { size } = fstatSync(fd);
     const last = Buffer.alloc(1);

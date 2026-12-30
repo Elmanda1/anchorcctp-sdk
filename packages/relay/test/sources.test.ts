@@ -5,7 +5,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deliveryIdFor } from '../src/delivery-id.js';
+import { InMemoryDeliveryLog } from '../src/log/memory.js';
 import { createRelay } from '../src/relay.js';
+import type { SettledTransfer } from '../src/types.js';
 import { ingestReceiveResult, ingestSendResult, watchCore } from '../src/sources/core.js';
 import { createForwarderSource, parseForwarderEvents, type ResolvedTransfer } from '../src/sources/forwarder.js';
 import { sampleTransfer, SECRET } from './support/fixtures.js';
@@ -229,6 +231,26 @@ describe('forwarder source', () => {
     });
     expect(await source.pollOnce()).toBe(0);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('not a valid transfer'), expect.anything());
+  });
+
+  it('keeps the cursor before an event whose ingest failed to write', async () => {
+    const cursorFile = join(dir, 'c.json');
+    let saves = 0;
+    const log = new (class extends InMemoryDeliveryLog {
+      override saveTransfer(id: string, transfer: SettledTransfer): void {
+        saves += 1;
+        if (saves === 2) throw new Error('disk full');
+        super.saveTransfer(id, transfer);
+      }
+    })();
+    const relay = createRelay({ routes: [{ id: 'main', url: receiver.url, secret: SECRET }], log });
+    const source = createForwarderSource({ rpcUrl: rpc.url, contractId: CONTRACT, cursorFile, relay, resolveTransfer: resolveByIndex(indexOf), startLedger: 1 });
+
+    expect(await source.pollOnce()).toBe(1);
+    expect(JSON.parse(readFileSync(cursorFile, 'utf8'))).toEqual({ cursor: recorded[0]?.id });
+
+    expect(await source.pollOnce()).toBe(3);
+    expect(receiver.requests).toHaveLength(4);
   });
 
   it('start() twice does not schedule twice, and stop() cancels', () => {

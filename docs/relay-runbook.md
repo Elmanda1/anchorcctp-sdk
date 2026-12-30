@@ -101,7 +101,7 @@ Rules:
 - Put values in `/etc/anchor-cctp-relay/env` (mode `0600`, owned by the relay user), not in the config file, shell history, tickets or chat.
 - Never commit an env file or paste a secret into a log.
 - One secret per route. Do not reuse the token as a webhook secret.
-- The delivery log files hold no headers, URLs or secrets. They do hold transfer payloads (recipient, amount, hook data), so give them the same file permissions as any financial record.
+- The delivery log files hold no headers, URLs or secrets. They do hold transfer payloads (recipient, amount, hook data), so give them the same file permissions as any financial record. The relay creates them with mode `0600`. Files that already exist keep their mode: if your log is from an older build, run `chmod 600` on the three files.
 
 ## 4. Rotating secrets
 
@@ -395,7 +395,7 @@ Rotate it now (section 4): a webhook secret lets anyone forge settlement notices
 See section 8. Treat as a possible attack; investigate before redelivering.
 
 **Disk full.**
-The relay appends to the log files synchronously, so when a write fails, `/ingest` answers 500 and deliveries cannot record their state. Free space by archiving old JSONL files only when you accept losing delivery history and claims (section 6), or grow the disk. Then restart and check for lines the relay skipped.
+The relay appends to the log files synchronously, so when a write fails, `/ingest` answers 500 and deliveries cannot record their state. A result that cannot be written is kept in memory and only the write is retried every 60 s; the webhook is not sent again. Restarting while a result is still unwritten may send it once more. Free space by archiving old JSONL files only when you accept losing delivery history and claims (section 6), or grow the disk. Then restart and check for lines the relay skipped.
 
 **Clock skew.**
 The relay stamps each attempt with its own clock. A receiver whose clock differs by more than the tolerance (300 s by default) rejects every webhook with a signature failure. Sync both hosts with NTP (`timedatectl status`). Failed deliveries retry and are re-signed with a fresh timestamp each time, so once the clock is right new attempts pass.

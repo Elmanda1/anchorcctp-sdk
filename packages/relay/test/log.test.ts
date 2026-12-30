@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deliveryIdFor } from '../src/delivery-id.js';
@@ -79,6 +79,14 @@ describe('FileDeliveryLog', () => {
     readSync(fd, tail, 0, tail.length, 600_000_000);
     closeSync(fd);
     expect(tail.toString('utf8')).toMatch(/^\n\{"deliveryId":"d1".*\}\n$/);
+  });
+
+  (process.platform === 'win32' ? it.skip : it)('creates its files readable by the owner only', () => {
+    const log = new FileDeliveryLog(file);
+    log.record(entry());
+    log.saveTransfer('d1', sampleTransfer());
+    log.claimAnchorTransaction('ap-1', 't1');
+    for (const f of [file, `${file}.transfers`, `${file}.claims`]) expect(statSync(f).mode & 0o777).toBe(0o600);
   });
 
   it('skips a corrupt line that is valid JSON of the wrong shape', () => {
