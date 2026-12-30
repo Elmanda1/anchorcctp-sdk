@@ -54,6 +54,15 @@ describe('createSorobanTransport', () => {
     await expect(transport.getAccountSequence?.(kp.publicKey())).resolves.toBe('42');
   });
 
+  it('createSorobanTransport reports the latest ledger sequence', async () => {
+    const server = fakeServer({
+      getLatestLedger: jest.fn(async () => ({ id: 'x', protocolVersion: 23, sequence: 4969340 })),
+    });
+    const transport = createSorobanTransport(server as unknown as rpc.Server, Networks.TESTNET);
+
+    await expect(transport.getLatestLedger?.()).resolves.toBe(4969340);
+  });
+
   it('reads status raw when the SDK cannot decode a successful transaction', async () => {
     // @stellar/stellar-sdk 13.3.0 throws `Bad union switch: 4` decoding the
     // TransactionMeta of a current-network Soroban tx — *even when it succeeded*.
