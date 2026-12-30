@@ -104,9 +104,9 @@ function irisFrame(opts: { complete?: boolean; executed?: number | null; delayRe
             status: 'complete',
             attestation: '0x' + 'cd'.repeat(70),
             message: '0x' + 'ab'.repeat(180),
+            delayReason: opts.delayReason ?? null,
             decodedMessage: {
               finalityThresholdExecuted: opts.executed ?? 1000,
-              delayReason: opts.delayReason ?? null,
             },
           }
         : { status: 'pending', attestation: 'PENDING' },
@@ -393,6 +393,31 @@ describe('handleStatus', () => {
     const deps = fakeDeps({
       attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
       fetch: (async () => jsonResponse(irisFrame({ delayReason: 'insufficient_fee' }))),
+    });
+    const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
+    expect(bodyOf(r).degraded).toBe(true);
+    expect(bodyOf(r).delayReason).toBe('insufficient_fee');
+  });
+
+  it('degraded via a top-level delayReason, as Iris sends it', async () => {
+    for (const reason of ['insufficient_fee', 'amount_above_max', 'insufficient_allowance_available']) {
+      const deps = fakeDeps({
+        attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
+        fetch: (async () => jsonResponse(irisFrame({ delayReason: reason }))),
+      });
+      const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
+      expect(bodyOf(r).degraded).toBe(true);
+      expect(bodyOf(r).delayReason).toBe(reason);
+    }
+  });
+
+  it('still reads a delayReason nested under decodedMessage', async () => {
+    const nested = {
+      messages: [{ status: 'pending', attestation: 'PENDING', decodedMessage: { delayReason: 'insufficient_fee' } }],
+    };
+    const deps = fakeDeps({
+      attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
+      fetch: (async () => jsonResponse(nested)),
     });
     const r = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT }, deps);
     expect(bodyOf(r).degraded).toBe(true);

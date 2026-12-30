@@ -38,6 +38,25 @@ describe('mainnet messenger registry', () => {
     expect(() => usdcForChain(999999)).toThrow(/no known mainnet USDC/i);
   });
 
+  // Source: https://developers.circle.com/stablecoins/usdc-contract-addresses
+  test("usdcForChain returns Circle's native USDC on Sei, XDC and Ink", () => {
+    expect(usdcForChain(1329)).toBe('0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392');
+    expect(usdcForChain(50)).toBe('0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1');
+    expect(usdcForChain(57073)).toBe('0x2D270e6886d130D724215A266106e6832161EAEd');
+  });
+
+  test('no two mainnet chains share a USDC address', () => {
+    const addresses = Object.values(MAINNET_USDC_BY_CHAIN_ID).map((a) => a.toLowerCase());
+    expect(new Set(addresses).size).toBe(addresses.length);
+  });
+
+  test('refuses chains that are not CCTP mainnets', () => {
+    for (const id of [5115, 998, 98865]) {
+      expect(() => usdcForChain(id)).toThrow(/no known mainnet USDC/i);
+      expect(() => messengerForChain(id, 'mainnet')).toThrow(/EVM_CHAIN_PIN/);
+    }
+  });
+
   test('messengerForChain: mainnet resolves V2 messenger, testnet resolves legacy', () => {
     expect(messengerForChain(8453, 'mainnet')).toBe(EVM_MAINNET_MESSENGER);
     expect(messengerForChain(84532, 'testnet')).toMatch(/^0x[0-9a-fA-F]{40}$/);

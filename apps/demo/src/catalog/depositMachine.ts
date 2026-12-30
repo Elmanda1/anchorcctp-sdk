@@ -142,12 +142,19 @@ function settleFrom(state: DepositState, event: Extract<DepositEvent, { type: 's
   };
 }
 
+/** Iris `delayReason` values meaning Fast is not on offer. */
+const FAST_DELAY_REASONS: ReadonlySet<string> = new Set([
+  'insufficient_fee',
+  'amount_above_max',
+  'insufficient_allowance_available',
+]);
+
 /**
  * Spec §7: degrade is driven by the status frame's Iris fields **first** — they
  * arrive within seconds, so "continuing as Standard" must not wait out the window.
  */
 function irisSaysDegraded(frame: StatusFrame): boolean {
-  return frame.finalityThresholdExecuted === 2000 || frame.delayReason === 'insufficient_fee';
+  return frame.finalityThresholdExecuted === 2000 || (frame.delayReason !== undefined && FAST_DELAY_REASONS.has(frame.delayReason));
 }
 
 /** Fast is no longer on offer: move to the Standard timeline (sticky once degraded). */

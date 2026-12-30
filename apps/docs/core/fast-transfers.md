@@ -16,17 +16,50 @@ result.fee;      // { max: 230n, executed: 100n }
 
 ## Degraded transfers
 
-If a Fast burn sets a `maxFee` that is too low, Circle downgrades it to Standard. Iris then reports `delayReason: 'insufficient_fee'`. `receive()` emits `onDegraded` once and keeps polling within the existing deadline.
+Iris reports a `delayReason` when it will not attest a Fast burn at the Fast tier for now. `receive()` emits `onDegraded` once and keeps polling within the existing deadline.
+
+| `reason` | Meaning | What to do |
+|---|---|---|
+| `insufficient_fee` | `maxFee` was too low, so Circle downgrades the burn to Standard. | Wait. Size the next `maxFee` with `resolveMaxFee`. |
+| `amount_above_max` | The amount exceeds the maximum allowance limit. The transfer is delayed or downgraded to Standard. | Wait. Burn smaller amounts next time. |
+| `insufficient_allowance_available` | The amount exceeds the remaining allowance. The transfer is delayed or downgraded to Standard. | Wait. Check the [Fast allowance](#fast-allowance) before the next burn. |
 
 ```ts
 cctp.on('onDegraded', ({ burnTxHash, sourceDomain, reason }) => {
-  console.error('Fast burn downgraded to Standard', burnTxHash, reason);
+  console.error('Fast burn delayed or downgraded', burnTxHash, reason);
 });
 ```
 
 ## Fast sources
 
 `CCTP_DOMAINS[id].fastSource` is `true` when Circle supports Fast Transfer from that chain. Stellar (27) is `false`. `instantFinality` is informational only. The default transfer mode is Standard for any source where `fastSource` is `false`. A mode you pass explicitly wins.
+
+## Planning a burn
+
+Use `prepareBurn`. It reads Circle's fee quote and the Fast allowance, then returns the burn plan. It refuses the burn before any wallet transaction if it could not run as Fast.
+
+```ts
+import { createPublicClient, createWalletClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { baseSepolia } from 'viem/chains';
+import { prepareBurn, executeBurn } from '@anchor-cctp/core-sdk';
+
+const account = privateKeyToAccount(process.env.EVM_PRIVATE_KEY as `0x${string}`);
+const publicClient = createPublicClient({ chain: baseSepolia, transport: http() });
+const walletClient = createWalletClient({ account, chain: baseSepolia, transport: http() });
+
+const plan = await prepareBurn({
+  amount: 1_000_000n, // 1 USDC
+  chainId: 84532,
+  stellarDestination: 'GCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUF3V',
+  forwarderContractId: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+});
+const { burnTxHash } = await executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 });
+```
+
+`network` defaults to `'testnet'`. Omit `maxFee` to use the quote. `planBurn` makes no request, so you supply the fee and allowance yourself. It refuses a Fast burn with `maxFee` `0n` from a Fast source. Use the forwarder for your network (`resolveForwarder(network)`); the other network's is refused.
+
+The next two sections show the steps `prepareBurn` does for you.
 
 ## Sizing the fee
 

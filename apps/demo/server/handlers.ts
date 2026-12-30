@@ -58,6 +58,13 @@ import { DEFAULT_FAST_WINDOW_MS, FEE_CACHE_TTL_MS, SETTLE_LOCK_TTL_MS } from './
 /** One Iris fetch per status call, hard-capped — a status poll must never hang a function. */
 export const IRIS_TIMEOUT_MS = 10_000;
 
+/** Iris `delayReason` values meaning Fast is not on offer. */
+const FAST_DELAY_REASONS: ReadonlySet<string> = new Set([
+  'insufficient_fee',
+  'amount_above_max',
+  'insufficient_allowance_available',
+]);
+
 /** Host origins the deployment-specific CSP allows connections to (spec §6/§9). */
 export interface CspOptions {
   /** Deployed API origin (Vercel) — the browser posts initiate/settle straight to it. */
@@ -307,6 +314,7 @@ async function probeAttestation(
       messages?: {
         status?: string;
         attestation?: string;
+        delayReason?: string | null;
         decodedMessage?: {
           finalityThresholdExecuted?: number | string | null;
           delayReason?: string | null;
@@ -327,7 +335,7 @@ async function probeAttestation(
       ...(executed === undefined || executed === null
         ? {}
         : { finalityThresholdExecuted: Number(executed) }),
-      delayReason: message.decodedMessage?.delayReason ?? null,
+      delayReason: message.delayReason ?? message.decodedMessage?.delayReason ?? null,
     };
   } catch {
     // Timeout/down/protocol error: report "still attesting" — never mint on a guess.
@@ -464,7 +472,7 @@ export async function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<
   const delayReason = probe.delayReason ?? null;
   const degraded =
     intent.transferMode === 'fast' &&
-    (elapsedMs > fastWindowMs || executed === 2000 || delayReason === 'insufficient_fee');
+    (elapsedMs > fastWindowMs || executed === 2000 || (delayReason !== null && FAST_DELAY_REASONS.has(delayReason)));
 
   return ok(200, {
     status: probe.attestationReady ? 'ready' : 'attesting',

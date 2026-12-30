@@ -2,6 +2,9 @@ import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from './hook.js';
 import { MAX_CCTP_AMOUNT } from '../decimals/index.js';
 import { CCTP_DOMAINS } from '../domains/index.js';
 import { FastTransferUnavailableError } from '../errors/index.js';
+import { TESTNET_FORWARDER, MAINNET_FORWARDER } from '../forwarder/index.js';
+// Circular with chains.ts, which reads this module's allowlists: both sides use the other only inside function bodies.
+import { evmDomainForChainId } from './chains.js';
 
 export const EVM_TESTNET_MESSENGER = '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA' as `0x${string}`;
 export const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as `0x${string}`;
@@ -19,14 +22,18 @@ export const MAINNET_USDC_BY_CHAIN_ID: Readonly<Record<number, `0x${string}`>> =
   8453: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
   137: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
   59144: '0x176211869cA2b568f2A7D4EE941E073a821EE1ff',
-  5115: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
   146: '0x29219dd400f2Bf60E5a23d13Be72B486D4038894',
   480: '0x79A02482A880bCE3F13e09Da970dC34db4CD24d1',
-  1329: '0x3894085Ef7Ff0f0aeDf52E2A2704928d1Ec074F1',
-  50: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  998: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  57073: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  98865: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  1329: '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392',
+  50: '0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1',
+  57073: '0x2D270e6886d130D724215A266106e6832161EAEd',
+};
+/** Native USDC per testnet chainId, one per TESTNET_CHAIN_IDS entry. */
+const TESTNET_USDC_BY_CHAIN_ID: Readonly<Record<number, `0x${string}`>> = {
+  84532: BASE_SEPOLIA_USDC,
+  421614: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
+  11155111: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+  43113: '0x5425890298aed601595a70AB815c96711a31Bc65',
 };
 /** F1-mainnet: mirror of TESTNET_CHAIN_IDS — testnet ids never admitted here. */
 export const MAINNET_CHAIN_IDS = new Set(Object.keys(MAINNET_USDC_BY_CHAIN_ID).map(Number));
@@ -43,6 +50,12 @@ function lookup<T>(table: Readonly<Record<number, T>>, key: number): T | undefin
 export function usdcForChain(chainId: number): `0x${string}` {
   const usdc = lookup(MAINNET_USDC_BY_CHAIN_ID, chainId);
   if (!usdc) throw new BurnError('INVALID_BURN_AMOUNT', `no known mainnet USDC for chainId=${String(chainId)} — pass burnToken explicitly.`);
+  return usdc;
+}
+
+function testnetUsdcForChain(chainId: number): `0x${string}` {
+  const usdc = lookup(TESTNET_USDC_BY_CHAIN_ID, chainId);
+  if (!usdc) throw new BurnError('INVALID_BURN_AMOUNT', `no known testnet USDC for chainId=${String(chainId)} — pass burnToken explicitly.`);
   return usdc;
 }
 
@@ -151,16 +164,17 @@ export interface PlanBurnParams {
    */
   transferMode?: 'fast' | 'standard';
   /**
-   * Circle CCTP domain of the source chain (e.g. 6 for Base). Defaults to 6.
-   * Used only to choose the default transfer tier.
+   * Circle CCTP domain of the source chain (e.g. 6 for Base). Defaults to the
+   * domain of `chainId` when known, else 6. Must agree with a known `chainId`.
+   * Used to choose the default transfer tier and to refuse a zero-fee Fast burn.
    */
   sourceChainDomain?: number;
   /** Burn network. Defaults `'testnet'` — mainnet needs explicit `chainId`. */
   network?: 'testnet' | 'mainnet';
   /**
    * EVM chainId for address/messenger resolution. Optional on testnet
-   * (Base Sepolia defaults); required on mainnet so the right native USDC
-   * is selected and no testnet address leaks across networks.
+   * (Base Sepolia USDC when omitted); required on mainnet so the right native
+   * USDC is selected and no testnet address leaks across networks.
    */
   chainId?: number;
   /** Remaining Fast allowance (6-decimal base units); when set and mode is fast, the burn is refused above it. */
@@ -180,12 +194,28 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
     && (params.burnToken === undefined || params.messenger === undefined)) {
     throw new BurnError('INVALID_BURN_AMOUNT', 'chainId is required on mainnet unless both burnToken and messenger are explicit.');
   }
+  const chain = params.chainId === undefined ? undefined : evmDomainForChainId(params.chainId);
+  if (chain && chain.network !== network) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `chainId=${String(params.chainId)} is a ${chain.network} chain but network is ${network}.`);
+  }
+  if (chain && params.sourceChainDomain !== undefined && params.sourceChainDomain !== chain.domain) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `sourceChainDomain=${String(params.sourceChainDomain)} does not match chainId=${String(params.chainId)}, which is domain ${String(chain.domain)}.`);
+  }
+  const otherNetwork = network === 'mainnet' ? 'testnet' : 'mainnet';
+  if (params.forwarderContractId === (network === 'mainnet' ? TESTNET_FORWARDER : MAINNET_FORWARDER)) {
+    throw new BurnError(
+      'INVALID_BURN_AMOUNT',
+      `forwarderContractId is Circle's ${otherNetwork} forwarder but network is ${network} — the USDC would be permanently stuck. Pass ${network === 'mainnet' ? MAINNET_FORWARDER : TESTNET_FORWARDER} (resolveForwarder('${network}')).`
+    );
+  }
   // Unreachable on mainnet: the guard above guarantees chainId whenever burnToken/messenger is omitted.
   const requireChainId = (): number => {
     throw new BurnError('INVALID_BURN_AMOUNT', 'chainId is required on mainnet unless both burnToken and messenger are explicit.');
   };
   const burnToken = params.burnToken
-    ?? (network === 'mainnet' ? usdcForChain(params.chainId ?? requireChainId()) : BASE_SEPOLIA_USDC);
+    ?? (network === 'mainnet'
+      ? usdcForChain(params.chainId ?? requireChainId())
+      : params.chainId === undefined ? BASE_SEPOLIA_USDC : testnetUsdcForChain(params.chainId));
   const messenger = params.messenger
     ?? (network === 'mainnet'
       ? messengerForChain(params.chainId ?? requireChainId(), 'mainnet')
@@ -199,13 +229,23 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
     );
   }
   const maxFee = params.maxFee;
+  if (maxFee < 0n) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must not be negative, received ${String(maxFee)}.`);
+  }
   if (maxFee >= params.amount) {
     throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${String(maxFee)} >= ${String(params.amount)}`);
   }
   // Typed as string: transferMode is caller input and JS callers can pass anything.
-  const mode: string = resolveTransferMode(params.sourceChainDomain ?? 6, params.transferMode);
+  const sourceDomain = params.sourceChainDomain ?? chain?.domain ?? 6;
+  const mode: string = resolveTransferMode(sourceDomain, params.transferMode);
   if (mode !== 'fast' && mode !== 'standard') {
     throw new BurnError('INVALID_BURN_AMOUNT', `transferMode must be 'fast'|'standard', got ${mode}`);
+  }
+  if (mode === 'fast' && maxFee === 0n && lookup(CCTP_DOMAINS, sourceDomain)?.fastSource) {
+    throw new BurnError(
+      'INVALID_BURN_AMOUNT',
+      'a Fast burn with maxFee 0 would be downgraded to Standard by Circle — pass resolveMaxFee(quote), or 1n if Circle currently quotes 0.'
+    );
   }
   if (mode === 'fast' && params.fastAllowance !== undefined) {
     assertWithinFastAllowance(params.amount, params.fastAllowance);

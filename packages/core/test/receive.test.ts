@@ -1191,6 +1191,122 @@ describe('receive() Orchestration Engine', () => {
 
     expect(used).toEqual(['param']);
   });
+
+  /** receive() of a Fast message carrying `expirationBlock`, a Stellar ledger sequence. */
+  function makeExpiringSdk(expirationBlock: bigint, over: any = {}) {
+    return makeSdk({
+      attestation: async () => ({
+        status: 'complete',
+        attestation: '0x' + 'ab'.repeat(40),
+        message: wellFormedMsg(1000000n, 0n, { expirationBlock }),
+        signature: goodSig,
+      }),
+      ...over,
+    });
+  }
+
+  it('accepts a Fast message whose expiry is below the source chain block number', async () => {
+    const rpc = { ...fakeTransport(), getLatestLedger: async () => 4969340 };
+    const sdk = makeExpiringSdk(4984877n);
+
+    const r = await sdk.receive({
+      sourceDomain: 0,
+      burnTxHash: H('e1'),
+      destinationAddress: validDestination,
+      amount: 1000000n,
+      sourceChainBlockNumber: 47546642,
+      rpc,
+    });
+
+    expect(r.settled).toBe(true);
+  });
+
+  it('rejects an expired message before creating a trustline or minting', async () => {
+    let ledger = 4984877;
+    const sendTransaction = jest.fn(async (signedXdr: string) => ({ status: 'PENDING', hash: signedXdr }));
+    let trusted = false;
+    const createTrustline = jest.fn(async () => {
+      trusted = true;
+      return 'TRUSTLINE_HASH';
+    });
+    const rpc = { ...fakeTransport(), sendTransaction, getLatestLedger: async () => ledger };
+    const sdk = makeExpiringSdk(4984877n, { hasTrustline: async () => trusted, createTrustline });
+    const errors: any[] = [];
+    sdk.on('onError', (p) => errors.push(p));
+    const params = {
+      sourceDomain: 0,
+      burnTxHash: H('e2'),
+      destinationAddress: validDestination,
+      amount: 1000000n,
+      allowTrustlineCreation: true,
+      spendCapXlm: 1,
+      rpc,
+    };
+
+    const rejected = sdk.receive(params);
+    await expect(rejected).rejects.toBeInstanceOf(AttestationVerificationError);
+    await expect(rejected).rejects.toThrow('expired at Stellar ledger 4984877');
+    expect(errors).toHaveLength(1);
+    expect(createTrustline).not.toHaveBeenCalled();
+    expect(sendTransaction).not.toHaveBeenCalled();
+
+    ledger = 4984876;
+    await expect(sdk.receive(params)).resolves.toMatchObject({ settled: true });
+  });
+
+  it('accepts a message one ledger before its expiry', async () => {
+    const rpc = { ...fakeTransport(), getLatestLedger: async () => 4984876 };
+    const sdk = makeExpiringSdk(4984877n);
+
+    const r = await sdk.receive({
+      sourceDomain: 0,
+      burnTxHash: H('e3'),
+      destinationAddress: validDestination,
+      amount: 1000000n,
+      rpc,
+    });
+
+    expect(r.settled).toBe(true);
+  });
+
+  it('does not read the ledger for a message without an expiry', async () => {
+    const getLatestLedger = jest.fn(async () => 4969340);
+    const rpc = { ...fakeTransport(), getLatestLedger };
+    const sdk = makeExpiringSdk(0n);
+
+    const r = await sdk.receive({
+      sourceDomain: 0,
+      burnTxHash: H('e4'),
+      destinationAddress: validDestination,
+      amount: 1000000n,
+      rpc,
+    });
+
+    expect(r.settled).toBe(true);
+    expect(getLatestLedger).not.toHaveBeenCalled();
+  });
+
+  it('leaves expiry to the contract when the ledger cannot be read', async () => {
+    const failing: SorobanTransport = {
+      ...fakeTransport(),
+      getLatestLedger: async () => {
+        throw new Error('rpc unavailable');
+      },
+    };
+
+    for (const [suffix, rpc] of [['e5', failing], ['e6', fakeTransport()]] as const) {
+      const sdk = makeExpiringSdk(4984877n);
+      await expect(
+        sdk.receive({
+          sourceDomain: 0,
+          burnTxHash: H(suffix),
+          destinationAddress: validDestination,
+          amount: 1000000n,
+          rpc,
+        }),
+      ).resolves.toMatchObject({ settled: true });
+    }
+  });
 });
 
 describe('resolveDustCollector', () => {
@@ -1619,5 +1735,39 @@ describe('P6: executed finality, fee and degradation', () => {
     expect(degraded).toEqual([{ burnTxHash: burn, sourceDomain: 6, reason: 'insufficient_fee' }]);
     expect(r.finality.mode).toBe('standard');
     expect(r.finality.requested).toBe(1000);
+  });
+
+  async function receiveDelayed(delayReason: string) {
+    const message = wellFormedMsg(1000000n, 0n, { sourceDomain: 6, minFinalityThreshold: 1000, finalityThresholdExecuted: 2000 });
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      const messages =
+        calls <= 2
+          ? [{ status: 'pending_confirmations', delayReason, message: '0x', attestation: 'PENDING' }]
+          : [{ status: 'complete', delayReason, message, attestation: sig, decodedMessage: { finalityThresholdExecuted: '2000' } }];
+      return { ok: true, status: 200, json: async () => ({ messages }) } as unknown as Response;
+    };
+    const sdk = sdkWith({ fetchImpl, replayStore: new ReplayStore() });
+    const degraded: unknown[] = [];
+    sdk.on('onDegraded', (p: unknown) => degraded.push(p));
+    const result = await sdk.receive({ sourceDomain: 6, burnTxHash: burn, destinationAddress: dest, amount: 1000000n });
+    return { result, degraded, calls };
+  }
+
+  it.each(['amount_above_max', 'insufficient_allowance_available'])(
+    'emits transfer.degraded once for amount_above_max and insufficient_allowance_available',
+    async (reason) => {
+      const { result, degraded, calls } = await receiveDelayed(reason);
+      expect(calls).toBe(3);
+      expect(result.settled).toBe(true);
+      expect(degraded).toEqual([{ burnTxHash: burn, sourceDomain: 6, reason }]);
+    },
+  );
+
+  it('does not emit transfer.degraded for an unknown delay reason', async () => {
+    const { result, degraded } = await receiveDelayed('something_new');
+    expect(result.settled).toBe(true);
+    expect(degraded).toEqual([]);
   });
 });

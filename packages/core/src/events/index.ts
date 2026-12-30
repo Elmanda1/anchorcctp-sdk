@@ -59,7 +59,7 @@ export interface AnchorCCTPEvents {
   onSettled: SettledPayload;
   onDustCollected: DustCollectedPayload;
   onError: ErrorPayload;
-  /** The spec's `transfer.degraded` event: Iris reported a delay (e.g. `insufficient_fee`) so Fast finality was lost. Fires at most once per receive(). */
+  /** The spec's `transfer.degraded` event: Iris reported `insufficient_fee`, `amount_above_max` or `insufficient_allowance_available`, so the Fast burn is delayed or downgraded to Standard. Fires at most once per receive(). */
   onDegraded: DegradedPayload;
   onSendBurned: SendBurnedPayload;
   onSendAttested: SendAttestedPayload;
