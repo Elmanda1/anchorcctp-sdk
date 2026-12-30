@@ -99,6 +99,8 @@ export * from './evm/burn.js';
 export * from './evm/minter.js';
 /** EVM chain ID to CCTP domain table and the `evmDomainForChainId` lookup. */
 export * from './evm/chains.js';
+/** Burn planning with Circle's live fee quote and Fast allowance. */
+export * from './evm/prepare.js';
 
 /**
  * Outbound CCTP (Stellar -> EVM/Solana) burn planner, XDR builder, and idempotent send().
