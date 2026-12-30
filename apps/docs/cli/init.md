@@ -24,6 +24,8 @@ Circle's testnet and mainnet addresses are matched by network:
 - Custom issuer without `--forwarder`: refused with `INVALID_CONFIG`.
 - Custom forwarder without `--usdc-issuer`: testnet issuer, with a `[WARN]` on stderr.
 - Both set and either one custom: used as given.
+- One of Circle's issuers with a forwarder that is not Circle's: written, with a `[WARN]` on stderr naming the expected forwarder. USDC sent to a wrong forwarder is stuck.
+- `--domain` other than `27` (Stellar's CCTP domain): written, with a `[WARN]` on stderr.
 
 Mainnet (writes the mainnet forwarder):
 

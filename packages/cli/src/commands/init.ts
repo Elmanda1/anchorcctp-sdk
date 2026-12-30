@@ -248,6 +248,18 @@ function initSync(args: string[]): number {
     if (pair.assumedTestnetIssuer) {
       process.stderr.write('[WARN] Assumed the testnet USDC issuer for a custom forwarder; pass --usdc-issuer for mainnet.\n');
     }
+    // A known issuer with no network means the forwarder is nobody's Circle forwarder.
+    const issuerNet = NETWORKS.find((n) => n.issuer === usdcIssuer);
+    if (issuerNet && !pair.network) {
+      process.stderr.write(
+        `[WARN] ${forwarderAddress} is not Circle's ${issuerNet.name} forwarder (${issuerNet.forwarder}); USDC sent to a wrong forwarder is stuck.\n`
+      );
+    }
+    if (domainId !== 27) {
+      process.stderr.write(
+        `[WARN] Stellar's CCTP domain is 27; this file will advertise domain ${String(domainId)} next to a Stellar forwarder.\n`
+      );
+    }
     return 0;
   } catch (err: unknown) {
     process.stdout.write(JSON.stringify({

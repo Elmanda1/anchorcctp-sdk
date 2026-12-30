@@ -363,4 +363,25 @@ describe('anchor-cctp init network matching', () => {
       expect(existsSync(out)).toBe(false);
     }
   });
+
+  test('init warns when a known issuer is paired with an unknown forwarder', async () => {
+    const cases = [
+      [MAINNET_ISSUER, MAINNET_FWD, 'mainnet'],
+      [TESTNET_ISSUER, TESTNET_FWD, 'testnet'],
+    ] as const;
+    for (const [issuer, expected, network] of cases) {
+      const { code, stdout, stderr } = await init(['--usdc-issuer', issuer, '--forwarder', CUSTOM_FWD, '--force']);
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout).success).toBe(true);
+      expect(stderr).toContain(`[WARN] ${CUSTOM_FWD} is not Circle's ${network} forwarder (${expected})`);
+      expect(stderr).toContain('stuck');
+    }
+  });
+
+  test('init warns when --domain is not the Stellar domain', async () => {
+    const { code, stdout, stderr } = await init(['--domain', '6']);
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout).success).toBe(true);
+    expect(stderr).toMatch(/\[WARN\].*Stellar's CCTP domain is 27.*advertise domain 6.*Stellar forwarder/);
+  });
 });
