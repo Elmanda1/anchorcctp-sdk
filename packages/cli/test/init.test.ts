@@ -237,7 +237,7 @@ describe('anchor-cctp init network matching', () => {
   const MAINNET_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
   const MAINNET_FWD = 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T';
   const CUSTOM_ISSUER = 'GAM2LT4MNPTLO6ODP5UEB2OTNJTEDSZRGVQG4354AUSFI27YOO5KHVES';
-  const CUSTOM_FWD = 'CA3D5KRYMCMCZVAC7SSXCWYAWY6UMTMVC6DW3EUKKU5GTHUMCDDMDA5C';
+  const CUSTOM_FWD = 'CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR';
 
   let dir: string;
   let out: string;
@@ -334,5 +334,33 @@ describe('anchor-cctp init network matching', () => {
     expect(JSON.parse(stdout).success).toBe(true);
     expect(readFileSync(out, 'utf8')).toContain(`issuer = "${TESTNET_ISSUER}"`);
     expect(stderr).toMatch(/\[WARN\].*testnet.*--usdc-issuer.*mainnet/);
+  });
+
+  test('init refuses a forwarder with a bad checksum', async () => {
+    const typo = `${MAINNET_FWD.slice(0, -1)}A`;
+    const { code, stdout, stderr } = await init(['--usdc-issuer', MAINNET_ISSUER, '--forwarder', typo]);
+    expect(code).toBe(1);
+    const body = JSON.parse(stdout);
+    expect(body.code).toBe('INVALID_CONFIG');
+    expect(body.remediation).toContain('C...');
+    expect(body.remediation).toContain('checksum');
+    expect(stderr).toContain('[ERROR]');
+    expect(existsSync(out)).toBe(false);
+  });
+
+  test('init refuses an account as forwarder and a contract as issuer', async () => {
+    const cases = [
+      ['--forwarder', CUSTOM_ISSUER, 'forwarder'],
+      ['--usdc-issuer', CUSTOM_FWD, 'usdc-issuer'],
+      ['--dust-collector', CUSTOM_FWD, 'dust-collector'],
+    ] as const;
+    for (const [flag, address, name] of cases) {
+      const { code, stdout } = await init([flag, address]);
+      expect(code).toBe(1);
+      const body = JSON.parse(stdout);
+      expect(body.code).toBe('INVALID_CONFIG');
+      expect(body.error).toContain(`Invalid ${name} address`);
+      expect(existsSync(out)).toBe(false);
+    }
   });
 });

@@ -82,6 +82,8 @@ anchor-cctp init --domain 27 --usdc-issuer GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQE
 | `--dust-collector`| Dust Sink Account Address | none |
 | `--output` | Destination TOML file path | `./stellar.toml` |
 
+Addresses are checked with the StrKey checksum before anything is written: `--usdc-issuer` and `--dust-collector` must be `G...` accounts and `--forwarder` a `C...` contract, otherwise `INVALID_CONFIG`.
+
 Circle's testnet and mainnet addresses are matched by network:
 
 - Neither flag: testnet issuer and forwarder.
