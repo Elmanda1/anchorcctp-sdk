@@ -1,6 +1,3 @@
-import { createPublicClient, createWalletClient, custom } from 'viem';
-import { base, baseSepolia } from 'viem/chains';
-
 /** The slice of EIP-1193 this demo uses (MetaMask and friends inject it as `window.ethereum`). */
 export interface Eip1193Provider {
   request(args: { method: string; params?: unknown }): Promise<unknown>;
@@ -79,6 +76,16 @@ export interface BaseMintResult {
   alreadyMinted?: boolean;
 }
 
+// viem is loaded on demand so that importing the small helpers above does not download it.
+function loadMint() {
+  return import('./evmMint');
+}
+
+/** Starts downloading the mint code ahead of the click; a later `mintOnBase` reports any failure. */
+export function preloadMint(): void {
+  void loadMint().catch(() => undefined);
+}
+
 /**
  * Mints the attested transfer on Base from the user's own EVM wallet through core's
  * `createEvmMinter` (pinned MessageTransmitterV2, chain allow-list, "Nonce already used"
@@ -92,22 +99,6 @@ export async function mintOnBase(
 ): Promise<BaseMintResult> {
   const { address, chainId } = await connectEvmWallet(provider, network);
   if (!provider) throw new Error('No EVM wallet found.');
-  // Core's CCTP message codec uses the Node global `Buffer`; browsers have none.
-  if (typeof (globalThis as { Buffer?: unknown }).Buffer === 'undefined') {
-    const { Buffer } = await import('buffer');
-    (globalThis as { Buffer?: unknown }).Buffer = Buffer;
-  }
-  const { createEvmMinter } = await import('@anchor-cctp/core-sdk/evm');
-  const chain = network === 'mainnet' ? base : baseSepolia;
-  const transport = custom(provider);
-  const walletClient = createWalletClient({ account: address, chain, transport });
-  const publicClient = createPublicClient({ chain, transport });
-  const minter = createEvmMinter({
-    walletClient: walletClient,
-    publicClient: publicClient,
-    chainId,
-  });
-  // `DestinationMinter.mint` is declared narrower than the EVM minter's real result.
-  const result = (await minter.mint(message, attestation)) as { txHash: string; alreadyMinted?: boolean };
-  return result.alreadyMinted ? { alreadyMinted: true } : { txHash: result.txHash };
+  const { mintWithViem } = await loadMint();
+  return mintWithViem({ provider, network, address, chainId, message, attestation });
 }

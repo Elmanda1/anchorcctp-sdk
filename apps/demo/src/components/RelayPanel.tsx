@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { ArrowDownLeftIcon, ArrowUpRightIcon, SealCheckIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { CCTP_DOMAINS } from '@anchor-cctp/core-sdk/domains';
 import { loadNetworkConfig } from '../config/network';
@@ -126,11 +126,12 @@ export function RelayPanel() {
   const network = useMemo<DemoNetwork | null>(() => {
     try { return loadNetworkConfig().network; } catch { return null; }
   }, []);
-  const { deliveries, status, error } = useRelayFeed();
+  const sectionRef = useRef<HTMLElement>(null);
+  const { deliveries, status, error } = useRelayFeed(sectionRef);
   const sinkUrl = `${typeof window === 'undefined' ? '' : window.location.origin}/api/relay/sink`;
 
   return (
-    <section id="relay" aria-labelledby="relay-heading" className="py-16 lg:py-24 relative w-full">
+    <section ref={sectionRef} id="relay" aria-labelledby="relay-heading" className="py-16 lg:py-24 relative w-full">
       <div className="w-full max-w-[1700px] mx-auto px-6 sm:px-10 lg:px-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
         <div className="lg:col-span-4 space-y-4">
           <p className="font-mono text-xs font-bold uppercase tracking-[0.3em] text-[#6B93FF]">Relay</p>

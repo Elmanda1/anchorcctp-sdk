@@ -8,7 +8,7 @@ import {
 } from '../catalog/outboundMachine';
 import { fetchSendStatus, initiateSend, OutboundApiError, submitSend } from '../catalog/outboundApi';
 import { signWithFreighter } from '../wallet/freighter';
-import { connectEvmWallet, injectedEvmProvider, mintOnBase, type DemoNetwork } from '../wallet/evm';
+import { connectEvmWallet, injectedEvmProvider, mintOnBase, preloadMint, type DemoNetwork } from '../wallet/evm';
 
 export interface OutboundDraft {
   amount: string;
@@ -66,6 +66,8 @@ export function useOutboundFlow(sourceAccount: string | null, network: DemoNetwo
   const sign = useCallback(async () => {
     const { xdr, intentId } = state;
     if (!xdr || !intentId) return;
+    // The approve step needs the SDK for its hash: download it while the user is signing.
+    if (state.step === 'awaiting-approve-signature') void import('@stellar/stellar-sdk').catch(() => undefined);
     let signed: string;
     try {
       const cached = signedRef.current;
@@ -108,6 +110,11 @@ export function useOutboundFlow(sourceAccount: string | null, network: DemoNetwo
   }, [state, network, fail]);
 
   const { step, attempts, intentId } = state;
+  // Fetch the mint code while attestation is pending, so the mint click does not wait for it.
+  useEffect(() => {
+    if (step === 'attesting' && intentId) preloadMint();
+  }, [step, intentId]);
+
   useEffect(() => {
     if (step !== 'attesting' || !intentId) return;
     let cancelled = false;
