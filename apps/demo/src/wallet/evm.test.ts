@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import {
   evmChainFor,
   connectEvmWallet,
@@ -97,6 +97,9 @@ describe('connectEvmWallet', () => {
 });
 
 describe('mintOnBase', () => {
+  // mintOnBase loads viem and core's minter on demand; loading them here keeps that out of the first test's time limit.
+  beforeAll(() => Promise.all([import('./evmMint.js'), import('@anchor-cctp/core-sdk/evm')]), 60_000);
+
   it('refuses to mint a message that is not for Base, before any signature', async () => {
     const p = fakeProvider('0x14a34');
     await expect(mintOnBase(p, 'testnet', messageFor(3), ATT)).rejects.toThrow(/domain/i);
