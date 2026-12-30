@@ -422,17 +422,17 @@
   }
 }
 
-/* Mobile menu as a compact dropdown under the toggle, not a full-width sheet. */
-@media (max-width: 767px) {
-  .site-pill-nav .pill-nav__panel {
-    top: calc(var(--pn-h) + 10px);
-    right: 0;
-    left: auto;
-    width: min(300px, calc(100vw - 40px));
-    padding: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 20px;
-  }
+/* The collapsed menu is a compact dropdown under the toggle, not a full-width sheet. The nav is
+   only as wide as its logo and toggle, so the panel is centred on it to stay inside the viewport. */
+.site-pill-nav .pill-nav__panel {
+  --menu-w: min(300px, calc(100vw - 40px));
+  top: calc(var(--pn-h) + 10px);
+  right: auto;
+  left: calc(50% - var(--menu-w) / 2);
+  width: var(--menu-w);
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
 }
 
 /* CSS-only chain marquee. Transform animation runs on the compositor, so it

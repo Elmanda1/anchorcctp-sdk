@@ -76,9 +76,23 @@ export interface BaseMintResult {
   alreadyMinted?: boolean;
 }
 
+/** The mint code never arrived, so nothing was signed or sent. */
+export class MintCodeUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('Could not load the mint code: check your connection and try again. Nothing was sent.', { cause });
+    this.name = 'MintCodeUnavailableError';
+  }
+}
+
 // viem is loaded on demand so that importing the small helpers above does not download it.
-function loadMint() {
-  return import('./evmMint');
+async function loadMint() {
+  try {
+    const mint = await import('./evmMint');
+    await mint.loadMinter();
+    return mint;
+  } catch (cause) {
+    throw new MintCodeUnavailableError(cause);
+  }
 }
 
 /** Starts downloading the mint code ahead of the click; a later `mintOnBase` reports any failure. */

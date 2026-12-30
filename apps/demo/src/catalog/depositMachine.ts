@@ -44,7 +44,7 @@ export interface StatusFrame {
   finalityThresholdExecuted?: number;
   delayReason?: string;
   attestationReady: boolean;
-  receipt?: { stellarAmount: string; mintTxHash: string };
+  receipt?: { stellarAmount?: string; mintTxHash: string };
   error?: { code?: string; remediation?: string };
 }
 
@@ -62,12 +62,14 @@ export interface DepositState {
   /** Preserved through `cancelled` so the retry button can resume the same burn. */
   burnTxHash?: string;
   receipt?: {
-    stellarAmount: string;
+    stellarAmount?: string;
     dust: string;
     txHash: string;
     simulated: boolean;
   };
   errorDetails?: string;
+  /** The wait that `settling` came from, to return to when the server says "not yet". */
+  settlingFrom?: DepositStep;
 }
 
 export const initialDeposit: DepositState = { step: 'idle', attempts: 0, mode: 'fast' };
@@ -104,7 +106,7 @@ export type DepositEvent =
   // Legacy SSE frames (kept for the deprecated local stream; spec §11.3).
   | { type: 'receiving'; attempt: number }
   | { type: 'submitting' }
-  | { type: 'settled'; simulated: boolean; txHash: string; stellarAmount: string; dust?: string }
+  | { type: 'settled'; simulated: boolean; txHash: string; stellarAmount?: string; dust?: string }
   | { type: 'error'; message: string }
   // Spec §7 fast-transfer flow.
   | { type: 'mode-change'; mode: TransferMode }
@@ -116,11 +118,17 @@ export type DepositEvent =
   | { type: 'status'; frame: StatusFrame }
   | { type: 'fast-window-expired' }
   | { type: 'settle-ready' }
+  | { type: 'settle-deferred' }
   | { type: 'cancel' }
   | { type: 'retry-standard' };
 
 export function isPollingStep(step: DepositStep): boolean {
   return POLLING_STEPS.includes(step);
+}
+
+/** Steps in which the poller must stay alive: a deferred settle goes back to polling. */
+export function isAwaitingOutcome(step: DepositStep): boolean {
+  return isPollingStep(step) || step === 'settling';
 }
 
 export function isTerminalStep(step: DepositStep): boolean {
@@ -244,7 +252,10 @@ export function reduceDeposit(state: DepositState, event: DepositEvent): Deposit
       return degrade(state);
 
     case 'settle-ready':
-      return isPollingStep(state.step) ? { ...state, step: 'settling' } : state;
+      return isPollingStep(state.step) ? { ...state, step: 'settling', settlingFrom: state.step } : state;
+
+    case 'settle-deferred':
+      return state.step === 'settling' ? { ...state, step: state.settlingFrom ?? 'attesting' } : state;
 
     case 'cancel': {
       // Cancel stops the wait only — the intent persists, so the burn hash stays

@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import type { WalletState } from "../../wallet/freighter";
 import { DOCS_URL } from "../../config/links";
 import PillNav from "../PillNav/PillNav";
+import { watchNavVisibility } from "./navVisibility";
 
 interface AnimatedNavProps {
   wallet?: WalletState;
@@ -49,26 +50,26 @@ export function AnimatedNavbar({
     return () => { query.removeEventListener("change", onChange); };
   }, []);
 
-  React.useEffect(() => {
-    const hiddenRef = { current: false };
-    const onScroll = () => {
-      const reveal = document.querySelector<HTMLElement>('[data-footer-reveal]');
-      const top = reveal
-        ? reveal.getBoundingClientRect().top
-        : document.body.offsetHeight - window.scrollY - window.innerHeight;
-      const threshold = hiddenRef.current
-        ? window.innerHeight * 0.9
-        : window.innerHeight * 0.72;
-      const next = top < threshold;
-      if (next !== hiddenRef.current) {
-        hiddenRef.current = next;
-        setHidden(next);
-      }
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-    return () => { window.removeEventListener("scroll", onScroll); };
-  }, []);
+  React.useEffect(
+    () =>
+      watchNavVisibility({
+        footerTop: () => {
+          const reveal = document.querySelector<HTMLElement>('[data-footer-reveal]');
+          return reveal
+            ? reveal.getBoundingClientRect().top
+            : document.body.offsetHeight - window.scrollY - window.innerHeight;
+        },
+        viewportHeight: () => window.innerHeight,
+        scrollTarget: window,
+        onLayout: (callback) => {
+          const observer = new ResizeObserver(callback);
+          observer.observe(document.body);
+          return () => { observer.disconnect(); };
+        },
+        onChange: setHidden,
+      }),
+    [],
+  );
 
   const NavAnchor = React.useCallback(
     function NavAnchor({
