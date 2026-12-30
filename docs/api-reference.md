@@ -288,7 +288,7 @@ CCTP_DOMAINS[6]?.fastSource; // true (Base)
 
 ### `prepareBurn(params)`
 
-The recommended way to plan a burn. It reads Circle's fee quote and, for a Fast burn from a Fast source, the remaining Fast allowance, then returns a `BurnPlan`. It takes the `planBurn` params, with `chainId` required, plus `feeBufferBps`, `irisBaseUrl` and `fetch`. `network` defaults to `'testnet'`.
+The recommended way to plan a burn. It reads Circle's fee quote and, for a Fast burn from a Fast source, the remaining Fast allowance, then returns a `BurnPlan`. It takes the `planBurn` params, with `chainId` required, plus `feeBufferBps`, `irisBaseUrl` and `fetch`. `network` defaults to `'testnet'`. Use the forwarder for your network (`resolveForwarder(network)`); the other network's is refused.
 
 * Omit `maxFee` to use the quote. A `maxFee` below the quote is refused with `BurnError` (`INVALID_BURN_AMOUNT`).
 * It throws `FeeUnavailableError` or `FastTransferUnavailableError` when Circle cannot be read or the amount is above the allowance. It never switches to Standard on its own.

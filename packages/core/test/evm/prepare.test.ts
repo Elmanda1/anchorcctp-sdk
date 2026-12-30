@@ -4,6 +4,7 @@ import { prepareBurn, BurnError, FeeUnavailableError, FastTransferUnavailableErr
 
 const FWD = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 const DEST = 'GCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUF3V';
+const MAINNET_FWD = 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T';
 const base = { amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: FWD };
 
 /** Live sandbox shape for GET /v2/burn/USDC/fees/6/27 (see test/attestation/fees.test.ts). */
@@ -36,7 +37,7 @@ function iris(opts: { tiers?: unknown; allowance?: string; feeStatus?: number; a
 describe('prepareBurn', () => {
   test("prepareBurn sizes maxFee from Circle's Fast quote", async () => {
     const { fetch, urls } = iris();
-    const plan = await prepareBurn({ ...base, chainId: 8453, network: 'mainnet', fetch });
+    const plan = await prepareBurn({ ...base, chainId: 8453, network: 'mainnet', forwarderContractId: MAINNET_FWD, fetch });
     expect(plan.maxFee).toBe(230n);
     expect(plan.minFinalityThreshold).toBe(1000);
     expect(urls).toContain('https://iris-api.circle.com/v2/burn/USDC/fees/6/27');
@@ -56,7 +57,7 @@ describe('prepareBurn', () => {
   });
 
   test("prepareBurn refuses a maxFee below Circle's quote", async () => {
-    const params = { ...base, chainId: 8453, network: 'mainnet' as const, fetch: iris().fetch };
+    const params = { ...base, chainId: 8453, network: 'mainnet' as const, forwarderContractId: MAINNET_FWD, fetch: iris().fetch };
     const err = await prepareBurn({ ...params, maxFee: 100n }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BurnError);
     expect(err).toMatchObject({ code: 'INVALID_BURN_AMOUNT' });
@@ -69,7 +70,7 @@ describe('prepareBurn', () => {
 
   test('prepareBurn plans Standard without reading the allowance for a source without Fast', async () => {
     const { fetch, urls } = iris();
-    const plan = await prepareBurn({ ...base, chainId: 43114, network: 'mainnet', fetch });
+    const plan = await prepareBurn({ ...base, chainId: 43114, network: 'mainnet', forwarderContractId: MAINNET_FWD, fetch });
     expect(plan.minFinalityThreshold).toBe(2000);
     expect(urls).toEqual(['https://iris-api.circle.com/v2/burn/USDC/fees/1/27']);
   });
@@ -106,6 +107,18 @@ describe('prepareBurn', () => {
     await expect(prepareBurn({ ...good, amount: 1n })).rejects.toMatchObject({ code: 'INVALID_BURN_AMOUNT' });
     // A 1-subunit Standard burn has no fee to leave room for, and stays valid.
     await expect(prepareBurn({ ...good, amount: 1n, transferMode: 'standard' })).resolves.toMatchObject({ maxFee: 0n });
+  });
+
+  test("prepareBurn refuses the other network's forwarder without any request", async () => {
+    const { fetch, urls } = iris();
+    const refused = [
+      { ...base, chainId: 8453, network: 'mainnet' as const, fetch },
+      { ...base, chainId: 84532, forwarderContractId: MAINNET_FWD, fetch },
+    ];
+    for (const params of refused) {
+      await expect(prepareBurn(params)).rejects.toThrow(/permanently stuck/);
+    }
+    expect(urls).toEqual([]);
   });
 
   test('prepareBurn plans a Fast burn when Circle quotes zero', async () => {

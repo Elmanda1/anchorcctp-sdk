@@ -2,6 +2,7 @@ import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from './hook.js';
 import { MAX_CCTP_AMOUNT } from '../decimals/index.js';
 import { CCTP_DOMAINS } from '../domains/index.js';
 import { FastTransferUnavailableError } from '../errors/index.js';
+import { TESTNET_FORWARDER, MAINNET_FORWARDER } from '../forwarder/index.js';
 // Circular with chains.ts, which reads this module's allowlists: both sides use the other only inside function bodies.
 import { evmDomainForChainId } from './chains.js';
 
@@ -199,6 +200,13 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
   }
   if (chain && params.sourceChainDomain !== undefined && params.sourceChainDomain !== chain.domain) {
     throw new BurnError('INVALID_BURN_AMOUNT', `sourceChainDomain=${String(params.sourceChainDomain)} does not match chainId=${String(params.chainId)}, which is domain ${String(chain.domain)}.`);
+  }
+  const otherNetwork = network === 'mainnet' ? 'testnet' : 'mainnet';
+  if (params.forwarderContractId === (network === 'mainnet' ? TESTNET_FORWARDER : MAINNET_FORWARDER)) {
+    throw new BurnError(
+      'INVALID_BURN_AMOUNT',
+      `forwarderContractId is Circle's ${otherNetwork} forwarder but network is ${network} — the USDC would be permanently stuck. Pass ${network === 'mainnet' ? MAINNET_FORWARDER : TESTNET_FORWARDER} (resolveForwarder('${network}')).`
+    );
   }
   // Unreachable on mainnet: the guard above guarantees chainId whenever burnToken/messenger is omitted.
   const requireChainId = (): number => {

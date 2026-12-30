@@ -1,4 +1,5 @@
 import { parseAbi } from 'viem';
+import { StrKey } from '@stellar/stellar-sdk';
 import {
   planBurn,
   resolveMaxFee,
@@ -17,6 +18,7 @@ import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from '../../src/e
 
 const FWD = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
 const DEST = 'GCX2EQXSPCHMBSEGYZRVTZWOIDRXWRWYEFRTCNVOZPYXE4QEFPKNUF3V';
+const MAINNET_FWD = 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T';
 
 describe('planBurn', () => {
   test('pure args: domain 27, explicit maxFee, recipient===caller, hookData, finality 1000', () => {
@@ -177,13 +179,13 @@ describe('planBurn', () => {
   const invalid = expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' });
 
   test('planBurn derives the default tier from chainId when no domain is given', () => {
-    expect(planBurn({ ...base, network: 'mainnet', chainId: 43114 }).minFinalityThreshold).toBe(2000);
-    expect(planBurn({ ...base, network: 'mainnet', chainId: 8453 }).minFinalityThreshold).toBe(1000);
+    expect(planBurn({ ...base, forwarderContractId: MAINNET_FWD, network: 'mainnet', chainId: 43114 }).minFinalityThreshold).toBe(2000);
+    expect(planBurn({ ...base, forwarderContractId: MAINNET_FWD, network: 'mainnet', chainId: 8453 }).minFinalityThreshold).toBe(1000);
     expect(planBurn({ ...base, chainId: 43113 }).minFinalityThreshold).toBe(2000);
   });
 
   test("planBurn refuses a sourceChainDomain that is not the chain's domain", () => {
-    const params = { ...base, network: 'mainnet' as const, chainId: 8453, sourceChainDomain: 1 };
+    const params = { ...base, forwarderContractId: MAINNET_FWD, network: 'mainnet' as const, chainId: 8453, sourceChainDomain: 1 };
     expect(() => planBurn(params)).toThrow(invalid);
     expect(() => planBurn(params)).toThrow(/sourceChainDomain=1 .*domain 6/);
     expect(() => planBurn({ ...params, sourceChainDomain: 6 })).not.toThrow();
@@ -197,8 +199,8 @@ describe('planBurn', () => {
     };
     expect(() => planBurn({ ...explicit, chainId: 8453 })).toThrow(invalid);
     expect(() => planBurn({ ...explicit, chainId: 8453 })).toThrow(/mainnet.*testnet/);
-    expect(() => planBurn({ ...explicit, chainId: 84532, network: 'mainnet' })).toThrow(invalid);
-    expect(() => planBurn({ ...explicit, chainId: 84532, network: 'mainnet' })).toThrow(/testnet.*mainnet/);
+    expect(() => planBurn({ ...explicit, forwarderContractId: MAINNET_FWD, chainId: 84532, network: 'mainnet' })).toThrow(invalid);
+    expect(() => planBurn({ ...explicit, forwarderContractId: MAINNET_FWD, chainId: 84532, network: 'mainnet' })).toThrow(/testnet.*mainnet/);
   });
 
   test('planBurn refuses a Fast burn with a zero maxFee', () => {
@@ -219,6 +221,27 @@ describe('planBurn', () => {
     expect(planBurn({ ...base, maxFee: 0n, transferMode: 'standard' }).minFinalityThreshold).toBe(2000);
     expect(planBurn({ ...base, maxFee: 0n, sourceChainDomain: 1 }).minFinalityThreshold).toBe(2000);
     expect(planBurn({ ...base, maxFee: 0n, sourceChainDomain: 1, transferMode: 'fast' }).minFinalityThreshold).toBe(1000);
+  });
+
+  test('planBurn refuses the testnet forwarder on mainnet', () => {
+    const params = { ...base, network: 'mainnet' as const, chainId: 8453 };
+    expect(() => planBurn(params)).toThrow(invalid);
+    expect(() => planBurn(params)).toThrow(/testnet forwarder.*permanently stuck.*CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T/);
+  });
+
+  test('planBurn refuses the mainnet forwarder on testnet', () => {
+    for (const network of [{ network: 'testnet' as const }, {}]) {
+      const params = { ...base, ...network, forwarderContractId: MAINNET_FWD };
+      expect(() => planBurn(params)).toThrow(invalid);
+      expect(() => planBurn(params)).toThrow(/mainnet forwarder.*permanently stuck.*CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ/);
+    }
+  });
+
+  test('planBurn accepts a custom forwarder contract on either network', () => {
+    const forwarderContractId = StrKey.encodeContract(Buffer.alloc(32, 7));
+    const expected = `0x${'07'.repeat(32)}`;
+    expect(planBurn({ ...base, forwarderContractId }).mintRecipient).toBe(expected);
+    expect(planBurn({ ...base, forwarderContractId, network: 'mainnet', chainId: 8453 }).mintRecipient).toBe(expected);
   });
 
   test('F3: invalid burnToken throws', () => {

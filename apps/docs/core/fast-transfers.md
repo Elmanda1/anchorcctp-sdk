@@ -57,7 +57,7 @@ const plan = await prepareBurn({
 const { burnTxHash } = await executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 });
 ```
 
-`network` defaults to `'testnet'`. Omit `maxFee` to use the quote. `planBurn` makes no request, so you supply the fee and allowance yourself. It refuses a Fast burn with `maxFee` `0n` from a Fast source.
+`network` defaults to `'testnet'`. Omit `maxFee` to use the quote. `planBurn` makes no request, so you supply the fee and allowance yourself. It refuses a Fast burn with `maxFee` `0n` from a Fast source. Use the forwarder for your network (`resolveForwarder(network)`); the other network's is refused.
 
 The next two sections show the steps `prepareBurn` does for you.
 
