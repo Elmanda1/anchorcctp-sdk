@@ -19,7 +19,7 @@
     "build:core": "npm run build --workspace=@anchor-cctp/core-sdk",
     "build:cli": "npm run build --workspace=@anchor-cctp/cli",
     "build:relay": "npm run build --workspace=@anchor-cctp/relay",
-    "build": "npm run build --workspaces",
+    "build": "npm run build:core && npm run build:cli && npm run build:relay && npm run build:demo && npm run build:docs",
     "clean:buildinfo": "node -e \"const fs=require('fs');for(const f of ['packages/core/tsconfig.tsbuildinfo','packages/cli/tsconfig.tsbuildinfo','packages/relay/tsconfig.tsbuildinfo'])fs.rmSync(f,{force:true})\"",
     "pretest": "npm run clean:buildinfo && npm run build:core && npm run build:cli && npm run build:relay",
     "check:coverage": "node scripts/check-coverage-floors.mjs",
