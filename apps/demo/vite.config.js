@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import preact from '@preact/preset-vite'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -178,8 +178,11 @@ function seoStaticShellPlugin() {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), seoMetaPlugin(), seoStaticShellPlugin()],
+  plugins: [preact(), seoMetaPlugin(), seoStaticShellPlugin()],
   resolve: {
+    // The preset aliases `react` to `preact/compat`. The docs app hoists an older preact to the
+    // root node_modules, so hoisted packages must be pointed at this app's copy.
+    dedupe: ['preact'],
     alias: {
       // Subpath entries must come before the barrel alias: these pull only the
       // domain table / integer math, so the landing chunk never drags in the
@@ -198,12 +201,12 @@ export default defineConfig({
         advancedChunks: {
           groups: [
             {
-              name: 'vendor-react',
-              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              name: 'vendor-preact',
+              test: /[\\/]node_modules[\\/]preact[\\/]/,
             },
             {
               name: 'vendor-motion',
-              test: /[\\/]node_modules[\\/](framer-motion|motion-dom|motion-utils|gsap|@gsap)[\\/]/,
+              test: /[\\/]node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/,
             },
             {
               name: 'vendor-stellar',

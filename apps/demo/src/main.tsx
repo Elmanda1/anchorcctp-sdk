@@ -1,4 +1,3 @@
-import './polyfills';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { IconContext } from '@phosphor-icons/react';
