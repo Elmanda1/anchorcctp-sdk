@@ -1,4 +1,3 @@
-import { parseAbi } from 'viem';
 import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from './hook.js';
 import { MAX_CCTP_AMOUNT } from '../decimals/index.js';
 import { CCTP_DOMAINS } from '../domains/index.js';
@@ -62,15 +61,62 @@ export const STELLAR_DOMAIN = 27;
 export const TESTNET_CHAIN_IDS = new Set([84532, 421614, 11155111, 43113]);
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
-export const ERC20_ABI = parseAbi([
-  'function approve(address spender, uint256 amount) returns (bool)',
-  'function allowance(address owner, address spender) view returns (uint256)',
-  'function balanceOf(address account) view returns (uint256)',
-]);
+export const ERC20_ABI = [
+  {
+    name: 'approve',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { type: 'address', name: 'spender' },
+      { type: 'uint256', name: 'amount' },
+    ],
+    outputs: [
+      { type: 'bool' },
+    ],
+  },
+  {
+    name: 'allowance',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [
+      { type: 'address', name: 'owner' },
+      { type: 'address', name: 'spender' },
+    ],
+    outputs: [
+      { type: 'uint256' },
+    ],
+  },
+  {
+    name: 'balanceOf',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [
+      { type: 'address', name: 'account' },
+    ],
+    outputs: [
+      { type: 'uint256' },
+    ],
+  },
+] as const;
 
-export const MESSENGER_ABI = parseAbi([
-  'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
-]);
+export const MESSENGER_ABI = [
+  {
+    name: 'depositForBurnWithHook',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { type: 'uint256', name: 'amount' },
+      { type: 'uint32', name: 'destinationDomain' },
+      { type: 'bytes32', name: 'mintRecipient' },
+      { type: 'address', name: 'burnToken' },
+      { type: 'bytes32', name: 'destinationCaller' },
+      { type: 'uint256', name: 'maxFee' },
+      { type: 'uint32', name: 'minFinalityThreshold' },
+      { type: 'bytes', name: 'hookData' },
+    ],
+    outputs: [],
+  },
+] as const;
 
 export interface BurnPlan {
   amount: bigint;

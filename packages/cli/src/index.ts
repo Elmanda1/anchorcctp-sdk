@@ -1,12 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runDomainsCommand } from './commands/domains.js';
-import { runHookCommand } from './commands/hook.js';
-import { runInitCommand } from './commands/init.js';
-import { runListenCommand } from './commands/listen.js';
-import { runSendCommand } from './commands/send.js';
-import { runVerifyCommand } from './commands/verify.js';
 import { reportFatal } from './report.js';
 
 // Read the version from the package manifest so the banner can never drift from
@@ -26,12 +20,12 @@ async function main(): Promise<number> {
   const command = args[0];
   const commandArgs = args.slice(1);
 
-  if (command === 'domains') return runDomainsCommand(commandArgs);
-  if (command === 'init') return runInitCommand(commandArgs);
-  if (command === 'verify') return runVerifyCommand(commandArgs);
-  if (command === 'hook') return runHookCommand(commandArgs);
-  if (command === 'listen') return runListenCommand(commandArgs);
-  if (command === 'send') return runSendCommand(commandArgs);
+  if (command === 'domains') return (await import('./commands/domains.js')).runDomainsCommand(commandArgs);
+  if (command === 'init') return (await import('./commands/init.js')).runInitCommand(commandArgs);
+  if (command === 'verify') return (await import('./commands/verify.js')).runVerifyCommand(commandArgs);
+  if (command === 'hook') return (await import('./commands/hook.js')).runHookCommand(commandArgs);
+  if (command === 'listen') return (await import('./commands/listen.js')).runListenCommand(commandArgs);
+  if (command === 'send') return (await import('./commands/send.js')).runSendCommand(commandArgs);
 
   // Diagnostics to stderr
   process.stderr.write(`AnchorCCTP CLI v${readVersion()}\nUsage: anchor-cctp <init|listen|verify|domains|hook|send>\n`);
