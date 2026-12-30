@@ -1,4 +1,4 @@
+// apps/demo has its own lint-staged.config.mjs (lint-staged runs it from that directory).
 export default {
-  'packages/{core,cli}/{src,test}/**/*.ts': 'eslint --max-warnings=0',
-  'apps/demo/**/*.{ts,tsx,js,jsx}': () => 'npm run lint --workspace=@anchor-cctp/demo',
+  'packages/{core,cli,relay}/{src,test}/**/*.ts': 'eslint --max-warnings=0',
 };
