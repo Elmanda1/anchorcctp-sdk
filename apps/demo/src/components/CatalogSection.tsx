@@ -26,6 +26,7 @@ import {
   nextPollDelay,
   quoteFeeOverMax,
 } from '../catalog/depositMachine';
+import { formatReceiptAmount } from '../catalog/receipt';
 
 /**
  * Chain marks for the domain list, keyed by the domain's `chain` slug.
@@ -402,7 +403,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           type: 'settled',
           simulated: false,
           txHash: body.receipt?.mintTxHash ?? 'UNKNOWN',
-          stellarAmount: body.receipt?.stellarAmount ?? '',
+          stellarAmount: body.receipt?.stellarAmount,
           ...(body.receipt?.dust === undefined ? {} : { dust: body.receipt.dust }),
         }),
       );
@@ -1039,7 +1040,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                       </div>
                       <div className="flex justify-between text-slate-400">
                         <span>Minting Output:</span>
-                        <span className="text-white font-bold">{deposit.receipt.stellarAmount} USDC</span>
+                        <span className="text-white font-bold">{formatReceiptAmount(deposit.receipt.stellarAmount)}</span>
                       </div>
                       <div className="flex justify-between text-slate-400">
                         <span>Dust sweep:</span>

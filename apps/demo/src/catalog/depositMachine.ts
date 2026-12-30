@@ -44,7 +44,7 @@ export interface StatusFrame {
   finalityThresholdExecuted?: number;
   delayReason?: string;
   attestationReady: boolean;
-  receipt?: { stellarAmount: string; mintTxHash: string };
+  receipt?: { stellarAmount?: string; mintTxHash: string };
   error?: { code?: string; remediation?: string };
 }
 
@@ -62,7 +62,7 @@ export interface DepositState {
   /** Preserved through `cancelled` so the retry button can resume the same burn. */
   burnTxHash?: string;
   receipt?: {
-    stellarAmount: string;
+    stellarAmount?: string;
     dust: string;
     txHash: string;
     simulated: boolean;
@@ -104,7 +104,7 @@ export type DepositEvent =
   // Legacy SSE frames (kept for the deprecated local stream; spec §11.3).
   | { type: 'receiving'; attempt: number }
   | { type: 'submitting' }
-  | { type: 'settled'; simulated: boolean; txHash: string; stellarAmount: string; dust?: string }
+  | { type: 'settled'; simulated: boolean; txHash: string; stellarAmount?: string; dust?: string }
   | { type: 'error'; message: string }
   // Spec §7 fast-transfer flow.
   | { type: 'mode-change'; mode: TransferMode }
