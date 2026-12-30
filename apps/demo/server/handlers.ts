@@ -54,7 +54,7 @@ import type {
   SendIntentStore,
   StoredIntent,
 } from './kv.js';
-import { DEFAULT_FAST_WINDOW_MS, FEE_CACHE_TTL_MS, SETTLE_LOCK_TTL_MS } from './kv.js';
+import { DEFAULT_FAST_WINDOW_MS, FEE_CACHE_TTL_MS, SEND_LOCK_TTL_MS, SETTLE_LOCK_TTL_MS } from './kv.js';
 
 // ─── Public constants ────────────────────────────────────────────────────────
 
@@ -1281,7 +1281,7 @@ export async function handleSendSubmit(input: ApiInput, deps: HandlerDeps): Prom
   if (intent.step === 'attesting') return ok(200, attestingBody(intent));
 
   const lockKey = `send:${intentId}`;
-  const token = await deps.locks.acquire(lockKey, SETTLE_LOCK_TTL_MS);
+  const token = await deps.locks.acquire(lockKey, SEND_LOCK_TTL_MS);
   if (!token) return fail(429, 'RATE_LIMITED', 'A submit is already in flight for this intent.');
   try {
     // Re-read under the lock: a concurrent submit may have finished the step.

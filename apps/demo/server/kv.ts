@@ -30,6 +30,8 @@ export const INTENT_TTL_MS = 24 * 60 * 60 * 1000;
  * function limit (vercel.json maxDuration) so the lock cannot lapse under a live settle.
  */
 export const SETTLE_LOCK_TTL_MS = 300_000;
+/** Same rule for a send submit, whose function limit is 60s. */
+export const SEND_LOCK_TTL_MS = 60_000;
 /** Server-side "did we get Fast?" window; the client renders it, never computes it. */
 export const DEFAULT_FAST_WINDOW_MS = 90_000;
 /** Iris fee-route cache window. */
