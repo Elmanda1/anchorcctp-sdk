@@ -5,9 +5,11 @@ import {
 import { FileReplayStore } from '../../src/replay/file-store.js';
 import { ReplayStoreError } from '../../src/errors/index.js';
 import { settlementRecordReplacer } from '../../src/replay/settlement-json.js';
+import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import * as ts from 'typescript';
 
 const TMP_DIR = path.join(os.tmpdir(), 'opencode');
 
@@ -223,6 +225,77 @@ describe('FileReplayStore', () => {
     expect(reread.status).toBe('submitted');
     expect(reread.amount).toBeUndefined();
     expect(reread.dust).toBeUndefined();
+  });
+});
+
+/** Emits the store's sources as CJS so child processes can run them without a prior build. */
+function transpileSources(outDir: string): void {
+  const src = path.join(__dirname, '../../src');
+  for (const name of ['errors/index.ts', 'replay/file-store.ts', 'replay/settlement-json.ts'].concat(
+    fs.readdirSync(path.join(src, 'internal')).map((f) => `internal/${f}`)
+  )) {
+    const out = path.join(outDir, name.replace(/\.ts$/, '.js'));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const { outputText } = ts.transpileModule(fs.readFileSync(path.join(src, name), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    });
+    fs.writeFileSync(out, outputText);
+  }
+}
+
+describe('FileReplayStore across processes', () => {
+  let dir = '';
+  let file = '';
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anchorcctp-replay-mp-'));
+    file = path.join(dir, 'replay.json');
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps every record when two processes write at once', async () => {
+    const lib = path.join(dir, 'lib');
+    transpileSources(lib);
+    const script = path.join(dir, 'writer.js');
+    fs.writeFileSync(
+      script,
+      `const { FileReplayStore } = require('./lib/replay/file-store.js');
+       const [file, prefix] = process.argv.slice(2);
+       process.once('message', () => {
+         const store = new FileReplayStore(file);
+         for (let i = 0; i < 100; i++) store.markProcessed(prefix + i, { txHash: 'T' });
+         process.disconnect();
+       });
+       process.send('ready');`
+    );
+    const writers = ['a', 'b'].map((prefix) =>
+      spawn(process.execPath, [script, file, prefix], {
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      })
+    );
+    const exits = writers.map((w) => new Promise((resolve) => w.once('exit', resolve)));
+    // Release both together, so their writes overlap.
+    await Promise.all(writers.map((w) => new Promise((resolve) => w.once('message', resolve))));
+    writers.forEach((w) => w.send('go'));
+    expect(await Promise.all(exits)).toEqual([0, 0]);
+
+    expect(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')) as object)).toHaveLength(200);
+  }, 20_000);
+
+  it('still records a settlement when a stale lockfile was left behind', () => {
+    const lock = `${file}.lock`;
+    fs.writeFileSync(lock, '');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, old, old);
+
+    const started = Date.now();
+    new FileReplayStore(file).markProcessed('k', { burnTxHash: 'k', txHash: 'T' });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(new FileReplayStore(file).isProcessed('k')).toBe(true);
+    expect(fs.existsSync(lock)).toBe(false);
   });
 });
 
