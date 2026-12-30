@@ -101,7 +101,7 @@ Rules:
 - Put values in `/etc/anchor-cctp-relay/env` (mode `0600`, owned by the relay user), not in the config file, shell history, tickets or chat.
 - Never commit an env file or paste a secret into a log.
 - One secret per route. Do not reuse the token as a webhook secret.
-- The delivery log files hold no headers, URLs or secrets. They do hold transfer payloads (recipient, amount, hook data), so give them the same file permissions as any financial record.
+- The delivery log files hold no headers, URLs or secrets. They do hold transfer payloads (recipient, amount, hook data), so give them the same file permissions as any financial record. The relay creates them with mode `0600`. Files that already exist keep their mode: if your log is from an older build, run `chmod 600` on the three files.
 
 ## 4. Rotating secrets
 
