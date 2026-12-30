@@ -99,6 +99,21 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
+ * Delay before the next poll. Circle asks for at least 5s between polls, and Fast attestations land within a minute; when maxRetries,
+ * not the timeout, limits the wait, extra early polls would use up the budget and give up sooner.
+ */
+function pollDelay(
+  attempt: number,
+  elapsed: number,
+  limits: { pollIntervalMs: number; maxIntervalMs: number; maxRetries: number; timeoutMs: number }
+): number {
+  const { pollIntervalMs, maxIntervalMs, maxRetries, timeoutMs } = limits;
+  const backoff = Math.min(pollIntervalMs * Math.pow(1.5, attempt - 1), maxIntervalMs);
+  const retriesToSpare = (maxRetries - attempt - 1) * maxIntervalMs >= timeoutMs - elapsed;
+  return elapsed < 60_000 && retriesToSpare ? Math.min(backoff, Math.max(pollIntervalMs, 5000)) : backoff;
+}
+
+/**
  * Client for polling and verifying Circle's CCTP Iris Attestation Service proofs.
  */
 export class AttestationClient {
@@ -252,12 +267,14 @@ export class AttestationClient {
         break;
       }
 
-      const backoffInterval = Math.min(
-        this.pollIntervalMs * Math.pow(1.5, attempt - 1),
-        this.maxIntervalMs
-      );
+      const delay = pollDelay(attempt, Date.now() - startTime, {
+        pollIntervalMs: this.pollIntervalMs,
+        maxIntervalMs: this.maxIntervalMs,
+        maxRetries: this.maxRetries,
+        timeoutMs: this.timeoutMs,
+      });
       try {
-        await sleep(backoffInterval, this.signal);
+        await sleep(delay, this.signal);
       } catch {
         break;
       }
@@ -367,12 +384,14 @@ export class AttestationClient {
 
       onPoll?.(attempt, elapsedMs);
       if (attempt === this.maxRetries || this.signal?.aborted || Date.now() - startTime >= this.timeoutMs) break;
-      const backoffInterval = Math.min(
-        this.pollIntervalMs * Math.pow(1.5, attempt - 1),
-        this.maxIntervalMs
-      );
+      const delay = pollDelay(attempt, Date.now() - startTime, {
+        pollIntervalMs: this.pollIntervalMs,
+        maxIntervalMs: this.maxIntervalMs,
+        maxRetries: this.maxRetries,
+        timeoutMs: this.timeoutMs,
+      });
       try {
-        await sleep(backoffInterval, this.signal);
+        await sleep(delay, this.signal);
       } catch {
         break;
       }

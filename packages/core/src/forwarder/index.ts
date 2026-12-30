@@ -1,5 +1,6 @@
 import { StrKey, Contract, TransactionBuilder, Account, nativeToScVal } from '@stellar/stellar-sdk';
 import { AnchorCCTPError, MintFailedError, MintUnconfirmedError, ForwarderContractError, InvalidConfigError, InvalidAddressError } from '../errors/index.js';
+import { confirmDelays } from '../internal/confirm-schedule.js';
 
 export interface MintParams {
   message: string;
@@ -52,12 +53,14 @@ export interface MintConfirmOptions {
 
 const DEFAULT_CONFIRM_ATTEMPTS = 20;
 const DEFAULT_CONFIRM_POLL_MS = 3000;
+/** Least total wait when the caller sets neither confirmation option. */
+const DEFAULT_CONFIRM_WINDOW_MS = 60_000;
 
 /**
  * How long the assembled mint transaction stays valid.
  *
- * This **must** outlive the confirmation window below
- * (`DEFAULT_CONFIRM_ATTEMPTS × DEFAULT_CONFIRM_POLL_MS` = 60s). At 30s a transaction
+ * This **must** outlive the default confirmation window below
+ * (about 60s). At 30s a transaction
  * that was merely slow to be included expired (`txTOO_LATE`) and was dropped with its
  * sequence unconsumed, while `submitMint` kept polling for another 30s and finally
  * reported `MINT_UNCONFIRMED` for a transaction that could never confirm.
@@ -231,7 +234,11 @@ export async function submitMint(
   rpc: SorobanTransport,
   confirm: MintConfirmOptions = {}
 ): Promise<{ txHash: string }> {
-  const maxAttempts = confirm.maxAttempts ?? DEFAULT_CONFIRM_ATTEMPTS;
+  const delays =
+    confirm.maxAttempts === undefined && confirm.pollIntervalMs === undefined
+      ? [...confirmDelays(DEFAULT_CONFIRM_POLL_MS, DEFAULT_CONFIRM_WINDOW_MS)]
+      : undefined;
+  const maxAttempts = confirm.maxAttempts ?? (delays ? delays.length + 1 : DEFAULT_CONFIRM_ATTEMPTS);
   const pollIntervalMs = confirm.pollIntervalMs ?? DEFAULT_CONFIRM_POLL_MS;
   const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -314,7 +321,8 @@ export async function submitMint(
         throw new MintFailedError(params.message, 'transaction FAILED on network');
       }
       const isLastAttempt = attempt === maxAttempts - 1;
-      if (!isLastAttempt && pollIntervalMs > 0) await sleep(pollIntervalMs);
+      const delayMs = delays?.[attempt] ?? pollIntervalMs;
+      if (!isLastAttempt && delayMs > 0) await sleep(delayMs);
     }
     throw new MintUnconfirmedError(params.message, hash);
   } catch (error) {

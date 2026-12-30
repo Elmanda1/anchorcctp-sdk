@@ -335,6 +335,17 @@ async function probeAttestation(
   }
 }
 
+/**
+ * Starts a read ahead of the point where its result is needed. An earlier answer may
+ * make it irrelevant, so a failure surfaces only if the caller awaits it; a
+ * synchronous throw becomes a rejection.
+ */
+function startRead<T>(read: () => Promise<T>): Promise<T> {
+  const pending = (async () => read())();
+  pending.catch(() => undefined);
+  return pending;
+}
+
 // ─── POST /api/receive/initiate ──────────────────────────────────────────────
 
 /**
@@ -424,7 +435,11 @@ export async function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<
 
   // Permanent replay record first: a settled transfer stays answerable after the
   // 24h intent TTL drops the intent out of KV.
-  const record = await deps.replay.getRecord(params.burnTxHash);
+  const recordRead = deps.replay.getRecord(params.burnTxHash);
+  const intentRead = startRead(() =>
+    deps.intents.find(params.burnTxHash, params.address, String(params.amount)),
+  );
+  const record = await recordRead;
   if (record?.status === 'settled') {
     return ok(200, {
       status: 'settled',
@@ -436,7 +451,7 @@ export async function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<
     });
   }
 
-  const intent = await deps.intents.find(params.burnTxHash, params.address, String(params.amount));
+  const intent = await intentRead;
   if (!intent) {
     return fail(403, 'NO_INTENT', 'POST /api/receive/initiate first.');
   }
@@ -503,7 +518,9 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
 
   // Permanent replay record: an intent expiring must never re-enable a mint, and a
   // double-submit returns the original receipt instead of minting again.
-  const existing = await deps.replay.getRecord(params.burnTxHash);
+  const existingRead = deps.replay.getRecord(params.burnTxHash);
+  const intentRead = startRead(() => deps.intents.get(intentId, params.burnTxHash));
+  const existing = await existingRead;
   if (existing?.status === 'settled') {
     return ok(200, {
       code: 'ALREADY_PROCESSED',
@@ -527,7 +544,7 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
   }
 
   // Intent binding is the real authorization (Origin headers are curl-spoofable).
-  const intent = await deps.intents.get(intentId, params.burnTxHash);
+  const intent = await intentRead;
   if (!intent) {
     return fail(403, 'NO_INTENT', 'POST /api/receive/initiate first.');
   }
@@ -560,6 +577,9 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
   }
 
   try {
+    const transport = deps.settleTransport;
+    const sequenceRead = transport ? startRead(() => transport.readSequence()) : undefined;
+
     // Attestation pre-flight: one read. Not complete ⇒ NOT_READY without spending
     // the sponsor on a simulate/sign cycle; the client keeps polling.
     if (deps.attestationBaseUrl) {
@@ -569,8 +589,7 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
       }
     }
 
-    const transport = deps.settleTransport;
-    const sourceSequence = transport ? await transport.readSequence() : undefined;
+    const sourceSequence = await sequenceRead;
 
     let result: ReceiveResult;
     try {

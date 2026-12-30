@@ -1,4 +1,3 @@
-import { parseAbi } from 'viem';
 import { decodeCctpMessage } from '../cctp-message.js';
 import { DestinationMintError, InvalidConfigError } from '../errors/index.js';
 import type { DestinationMinter } from '../send/index.js';
@@ -8,9 +7,20 @@ import {
 } from '../send/addresses.js';
 import { evmDomainForChainId } from './chains.js';
 
-const MESSAGE_TRANSMITTER_ABI = parseAbi([
-  'function receiveMessage(bytes message, bytes attestation) returns (bool success)',
-]);
+const MESSAGE_TRANSMITTER_ABI = [
+  {
+    name: 'receiveMessage',
+    type: 'function',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { type: 'bytes', name: 'message' },
+      { type: 'bytes', name: 'attestation' },
+    ],
+    outputs: [
+      { type: 'bool', name: 'success' },
+    ],
+  },
+] as const;
 const HEX_RE = /^0x(?:[0-9a-fA-F]{2})+$/;
 const USED_NONCE = 'Nonce already used';
 /** Domain reported in errors raised before the message could be decoded. */

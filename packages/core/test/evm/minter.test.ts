@@ -1,3 +1,4 @@
+import { parseAbi } from 'viem';
 import { createEvmMinter } from '../../src/evm/minter.js';
 import { DestinationMintError, InvalidConfigError } from '../../src/errors/index.js';
 import {
@@ -130,4 +131,14 @@ describe('createEvmMinter', () => {
     expect((err as DestinationMintError).reason).toBe('message is not a CCTP v2 message');
     expect(f.publicClient.simulateContract).not.toHaveBeenCalled();
   });
+});
+
+test('passes the parseAbi form of receiveMessage to simulateContract', async () => {
+  const f = fakes();
+  await createEvmMinter({ ...f, chainId: 84532 }).mint(MSG, ATT);
+  expect(f.publicClient.simulateContract).toHaveBeenCalledWith(
+    expect.objectContaining({
+      abi: parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool success)']),
+    })
+  );
 });

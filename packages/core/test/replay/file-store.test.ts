@@ -4,6 +4,7 @@ import {
 } from '../../src/replay/index.js';
 import { FileReplayStore } from '../../src/replay/file-store.js';
 import { ReplayStoreError } from '../../src/errors/index.js';
+import { settlementRecordReplacer } from '../../src/replay/settlement-json.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -255,3 +256,98 @@ describe('replay keys for non-EVM sources', () => {
   });
 });
 
+
+describe('FileReplayStore on-disk consistency', () => {
+  const hashA = '0x' + 'a1'.repeat(32);
+  const hashB = '0x' + 'b2'.repeat(32);
+  const record = (hash: string): SettlementRecord => ({
+    burnTxHash: hash,
+    txHash: 'MINT',
+    amount: 10000000n,
+    dust: 0n,
+    status: 'settled',
+  });
+  let dir = '';
+  let file = '';
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anchorcctp-replay-'));
+    file = path.join(dir, 'replay.json');
+  });
+
+  afterEach(() => {
+    fs.chmodSync(dir, 0o700);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('sees a record another store instance wrote after this one cached the file', () => {
+    const a = new FileReplayStore(file);
+    const b = new FileReplayStore(file);
+    a.markProcessed('0x01', record('0x01'));
+    expect(a.isProcessed(hashB)).toBe(false);
+
+    b.markProcessed(hashB, record(hashB));
+    expect(a.isProcessed(hashB)).toBe(true);
+
+    a.markProcessed(hashA, record(hashA));
+    const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(onDisk).sort()).toEqual(['0x01', hashA, hashB]);
+  });
+
+  it('reports a file deleted after caching as empty', () => {
+    const s = new FileReplayStore(file);
+    s.markProcessed(hashA, record(hashA));
+    expect(s.isProcessed(hashA)).toBe(true);
+    fs.unlinkSync(file);
+    expect(s.isProcessed(hashA)).toBe(false);
+    expect(s.getRecord(hashA)).toBeNull();
+  });
+
+  it('fails closed when the file is corrupted after caching', () => {
+    const s = new FileReplayStore(file);
+    s.markProcessed(hashA, record(hashA));
+    expect(s.isProcessed(hashA)).toBe(true);
+    fs.writeFileSync(file, '{"truncated":', 'utf8');
+    expect(() => s.isProcessed(hashA)).toThrow(ReplayStoreError);
+    expect(() => { s.markProcessed(hashB, record(hashB)); }).toThrow(ReplayStoreError);
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"truncated":');
+  });
+
+  it('is not affected by mutating a returned or passed-in record', () => {
+    const s = new FileReplayStore(file);
+    const passed = record(hashA);
+    s.markProcessed(hashA, passed);
+    passed.txHash = 'CHANGED';
+    const first = s.getRecord(hashA);
+    if (!first) throw new Error('fixture missing');
+    first.txHash = 'CHANGED';
+    first.status = 'submitted';
+    expect(s.getRecord(hashA)).toEqual(record(hashA));
+  });
+
+  it('writes the same bytes as stringifying the whole store, and leaves no tmp file', () => {
+    const s = new FileReplayStore(file);
+    s.markProcessed('zeta', record('zeta'));
+    s.markProcessed('10', record('10'));
+    s.markProcessed('2', record('2'));
+    s.markProcessed('zeta', { ...record('zeta'), txHash: 'MINT2' });
+    const expected: Record<string, SettlementRecord> = {};
+    expected.zeta = { ...record('zeta'), txHash: 'MINT2' };
+    expected['10'] = record('10');
+    expected['2'] = record('2');
+    expect(fs.readFileSync(file, 'utf8')).toBe(JSON.stringify(expected, settlementRecordReplacer));
+    expect(fs.readdirSync(dir)).toEqual(['replay.json']);
+  });
+
+  const itReadOnlyDir = process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it;
+
+  itReadOnlyDir('keeps earlier records and drops the new one when a write fails', () => {
+    const s = new FileReplayStore(file);
+    s.markProcessed(hashA, record(hashA));
+    fs.chmodSync(dir, 0o500);
+    expect(() => { s.markProcessed(hashB, record(hashB)); }).toThrow();
+    expect(s.isProcessed(hashA)).toBe(true);
+    expect(s.isProcessed(hashB)).toBe(false);
+    expect(fs.readdirSync(dir)).toEqual(['replay.json']);
+  });
+});

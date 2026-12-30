@@ -1,9 +1,11 @@
+import { parseAbi } from 'viem';
 import {
   planBurn,
   resolveMaxFee,
   assertWithinFastAllowance,
   resolveTransferMode,
   executeBurn,
+  ERC20_ABI,
   MESSENGER_ABI,
   EVM_TESTNET_MESSENGER,
   BASE_SEPOLIA_USDC,
@@ -319,4 +321,19 @@ describe('fast fee sizing and allowance', () => {
     expect(() => planBurn({ ...base, transferMode: 'fast' })).toThrow(FastTransferUnavailableError);
     expect(() => planBurn({ ...base, transferMode: 'standard' })).not.toThrow();
   });
+});
+
+test('the exported ABIs equal parseAbi of the contract signatures', () => {
+  expect(ERC20_ABI).toEqual(
+    parseAbi([
+      'function approve(address spender, uint256 amount) returns (bool)',
+      'function allowance(address owner, address spender) view returns (uint256)',
+      'function balanceOf(address account) view returns (uint256)',
+    ])
+  );
+  expect(MESSENGER_ABI).toEqual(
+    parseAbi([
+      'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
+    ])
+  );
 });

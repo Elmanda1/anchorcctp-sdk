@@ -617,3 +617,39 @@ describe('Attestation branch gaps', () => {
     });
   });
 });
+
+describe('Attestation polling schedule', () => {
+  afterEach(() => jest.useRealTimers());
+
+  // Returns the gaps between consecutive polls of an endpoint that stays pending.
+  async function pollGaps(maxRetries: number | undefined, forMs: number): Promise<number[]> {
+    jest.useFakeTimers();
+    const times: number[] = [];
+    const abort = new AbortController();
+    const client = new AttestationClient({
+      network: 'testnet',
+      ...(maxRetries === undefined ? {} : { maxRetries }),
+      signal: abort.signal,
+      logger: () => {},
+      fetchImpl: async () => {
+        times.push(Date.now());
+        return { ok: true, json: async () => ({ status: 'pending' }) } as unknown as Response;
+      },
+    });
+    const done = client.pollAttestation('0x1').catch(() => undefined);
+    await jest.advanceTimersByTimeAsync(forMs);
+    abort.abort();
+    await done;
+    return times.slice(1).map((t, i) => t - (times[i] ?? 0));
+  }
+
+  it('polls at most 5s apart during the first minute when retries are to spare', async () => {
+    const gaps = await pollGaps(undefined, 110_000);
+    expect(gaps).toEqual([2000, 3000, 4500, ...Array<number>(11).fill(5000), 15000, 15000, 15000]);
+  });
+
+  it('keeps the original backoff when maxRetries limits the wait', async () => {
+    const gaps = await pollGaps(30, 70_000);
+    expect(gaps).toEqual([2000, 3000, 4500, 6750, 10125, 15000, 15000]);
+  });
+});
