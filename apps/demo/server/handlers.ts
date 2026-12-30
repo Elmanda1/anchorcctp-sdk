@@ -719,7 +719,8 @@ async function settleFailure(
     }
     return fail(409, 'NOT_READY', 'A mint for this burn is already recorded. Keep polling status.');
   }
-  if (err instanceof AttestationTimeoutError) {
+  // A 404 means Circle has not indexed the burn yet: the same wait as a timeout.
+  if (err instanceof AttestationTimeoutError || (err instanceof AttestationRequestError && err.status === 404)) {
     return fail(409, 'NOT_READY', 'Circle has not attested this burn yet. Keep polling status.');
   }
   if (err instanceof MintUnconfirmedError) {

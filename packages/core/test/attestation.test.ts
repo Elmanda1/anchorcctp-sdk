@@ -351,9 +351,9 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
       expect(fetchImpl).toHaveBeenCalledTimes(1);
     });
 
-    it('gives up after three consecutive 404s with a not-indexed message', async () => {
+    it('gives up after max404Retries consecutive 404s with a not-indexed message', async () => {
       const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
-      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxRetries: 10 });
+      const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, maxRetries: 10, max404Retries: 3 });
       await expect(client.pollAttestationByTx(6, '0x' + 'ef'.repeat(32))).rejects.toThrow(AttestationRequestError);
       expect(fetchImpl).toHaveBeenCalledTimes(3);
     });
@@ -651,5 +651,74 @@ describe('Attestation polling schedule', () => {
   it('keeps the original backoff when maxRetries limits the wait', async () => {
     const gaps = await pollGaps(30, 70_000);
     expect(gaps).toEqual([2000, 3000, 4500, 6750, 10125, 15000, 15000]);
+  });
+});
+
+describe('404 while Circle has not indexed the burn yet', () => {
+  const notIndexed = { ok: false, status: 404, json: async () => ({}) };
+  const message = '0x' + 'ab'.repeat(400);
+  const attestation = '0x' + 'cd'.repeat(65);
+  const hash = '0x' + '77'.repeat(32);
+  const methods = [
+    {
+      name: 'pollAttestation',
+      pending: { status: 'pending' },
+      complete: { status: 'complete', attestation, message },
+      poll: (c: AttestationClient, onPoll?: () => void) => c.pollAttestation(hash, onPoll),
+    },
+    {
+      name: 'pollAttestationByTx',
+      pending: { messages: [] },
+      complete: { messages: [{ status: 'complete', attestation, message }] },
+      poll: (c: AttestationClient, onPoll?: () => void) => c.pollAttestationByTx(6, hash, onPoll),
+    },
+  ];
+  const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+  const client = (fetchImpl: jest.Mock, extra: { maxRetries: number; signal?: AbortSignal }) =>
+    new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 0, logger: () => {}, ...extra });
+
+  describe.each(methods)('$name', ({ pending, complete, poll }) => {
+    it('keeps polling through 404s until the burn is indexed', async () => {
+      const fetchImpl = jest.fn()
+        .mockResolvedValueOnce(notIndexed)
+        .mockResolvedValueOnce(notIndexed)
+        .mockResolvedValueOnce(notIndexed)
+        .mockResolvedValueOnce(notIndexed)
+        .mockResolvedValueOnce(notIndexed)
+        .mockResolvedValue(ok(complete));
+      await expect(poll(client(fetchImpl, { maxRetries: 10 }))).resolves.toMatchObject({ status: 'complete' });
+      expect(fetchImpl).toHaveBeenCalledTimes(6);
+    });
+
+    it('reports a 404 when the hash is never indexed', async () => {
+      const fetchImpl = jest.fn().mockResolvedValue(notIndexed);
+      const err: unknown = await poll(client(fetchImpl, { maxRetries: 7 })).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AttestationRequestError);
+      expect(err).toMatchObject({ status: 404 });
+      expect(fetchImpl).toHaveBeenCalledTimes(7);
+    });
+
+    it('times out when 404s give way to pending responses', async () => {
+      const fetchImpl = jest.fn()
+        .mockResolvedValueOnce(notIndexed)
+        .mockResolvedValueOnce(notIndexed)
+        .mockResolvedValue(ok(pending));
+      await expect(poll(client(fetchImpl, { maxRetries: 6 }))).rejects.toThrow(AttestationTimeoutError);
+      expect(fetchImpl).toHaveBeenCalledTimes(6);
+    });
+
+    it('times out, not 404, when the caller aborts during a 404 streak', async () => {
+      const ctrl = new AbortController();
+      const fetchImpl = jest.fn().mockResolvedValue(notIndexed);
+      let polls = 0;
+      const pollsThenAbort = () => {
+        polls += 1;
+        if (polls === 2) ctrl.abort();
+      };
+      await expect(
+        poll(client(fetchImpl, { maxRetries: 10, signal: ctrl.signal }), pollsThenAbort)
+      ).rejects.toThrow(AttestationTimeoutError);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
   });
 });

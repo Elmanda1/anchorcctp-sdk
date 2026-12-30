@@ -19,7 +19,8 @@ Abstracts Circle's Cross-Chain Transfer Protocol (CCTP) Attestation Service poll
    - `pending`: Emit `onReceiving({ status: 'pending', attempt, elapsedTimeMs })` and continue polling.
    - `complete`: Parse the attestation signature bytes, verify structure, and proceed to minting/crediting.
    - HTTP errors ($5xx$ / network drops): Retry with backoff until timeout.
-   - Terminal errors ($404$ after grace period, $400$ bad hash): Throw `AttestationNotFoundError`.
+   - `404`: not confirmed or indexed yet, so keep polling until `maxRetries`/timeout (Circle: "Don't treat 404 as a failure"). An explicit `max404Retries` stops earlier.
+   - Terminal errors (`400` bad hash, `429`): Throw `AttestationRequestError`.
 
 ## Security Invariants
 - **NEVER authorize mint or settlement on a `pending` status.**

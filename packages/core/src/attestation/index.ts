@@ -98,6 +98,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** When the wait runs out, this many 404s in a row are reported as "not found" rather than as a timeout. */
+const NOT_FOUND_STREAK = 3;
+
 /**
  * Delay before the next poll. Circle asks for at least 5s between polls, and Fast attestations land within a minute; when maxRetries,
  * not the timeout, limits the wait, extra early polls would use up the budget and give up sooner.
@@ -147,7 +150,8 @@ export class AttestationClient {
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.maxIntervalMs = options.maxIntervalMs ?? 15000;
     this.maxRetries = options.maxRetries ?? 200;
-    this.max404Retries = options.max404Retries ?? 3;
+    // Iris answers 404 until a burn is confirmed and indexed, so by default only maxRetries/timeoutMs end the wait.
+    this.max404Retries = options.max404Retries ?? Infinity;
     this.timeoutMs = options.timeoutMs ?? 25 * 60 * 1000;
     this.signal = options.signal;
 
@@ -287,6 +291,7 @@ export class AttestationClient {
       totalElapsedMs,
     });
 
+    if (consecutive404 >= NOT_FOUND_STREAK && !this.signal?.aborted) throw new AttestationRequestError(404);
     throw new AttestationTimeoutError(burnTxHash, totalElapsedMs);
   }
 
@@ -399,6 +404,7 @@ export class AttestationClient {
 
     const totalElapsedMs = Date.now() - startTime;
     this.logger.error('Attestation v2 polling timed out', { txHash, sourceDomain, attempts: this.maxRetries, totalElapsedMs });
+    if (consecutive404 >= NOT_FOUND_STREAK && !this.signal?.aborted) throw new AttestationRequestError(404);
     throw new AttestationTimeoutError(txHash, totalElapsedMs);
   }
 }
