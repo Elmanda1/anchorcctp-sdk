@@ -120,3 +120,39 @@ test('kills its scripts when it is terminated', { skip: process.platform === 'wi
     }
   });
 });
+
+async function waitUntil(check) {
+  const end = Date.now() + 30000;
+  while (!check()) {
+    assert.ok(Date.now() < end, 'timed out');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+const gone = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+test('kills its scripts and exits 129 when its terminal closes', { skip: process.platform === 'win32' }, async (t) => {
+  // b outlives a, so the runner reports a into the closed terminal while b is still running.
+  const script = (name, delay) => `
+    process.on('SIGHUP', () => setTimeout(() => process.exit(0), ${delay}));
+    require('fs').writeFileSync('${name}.pid', String(process.pid));
+    setInterval(() => {}, 1000);`;
+  const dir = fixture(t, { a: script('a', 0), b: script('b', 1000) });
+  const { child, done } = start(dir, ['--jobs', '2', 'a', 'b']);
+  const pidFiles = ['a.pid', 'b.pid'].map((f) => path.join(dir, f));
+  await waitUntil(() => pidFiles.every((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8') !== ''));
+  const pids = pidFiles.map((f) => Number(fs.readFileSync(f, 'utf8')));
+  child.stdout.destroy();
+  child.stderr.destroy();
+  child.kill('SIGHUP');
+  const { code } = await done;
+  assert.equal(code, 129);
+  await waitUntil(() => pids.every(gone));
+});

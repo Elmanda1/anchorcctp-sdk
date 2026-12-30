@@ -26,7 +26,7 @@
     "test": "npm run test:suites",
     "test:suites": "node scripts/run-parallel.mjs test:core test:cli test:relay test:demo test:runner",
     "test:core": "npm run test --workspace=@anchor-cctp/core-sdk -- --maxWorkers=50% && npm run check:coverage",
-    "test:cli": "npm run test --workspace=@anchor-cctp/cli -- --maxWorkers=50%",
+    "test:cli": "tsc --build packages/cli && npm run test --workspace=@anchor-cctp/cli -- --maxWorkers=50%",
     "test:relay": "npm run test --workspace=@anchor-cctp/relay -- --maxWorkers=50%",
     "test:demo": "npm run test --workspace=@anchor-cctp/demo",
     "test:runner": "node --test scripts/run-parallel.test.mjs",

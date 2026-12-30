@@ -13,22 +13,27 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
           registry-url: https://registry.npmjs.org
 
+      # Exact version: this job holds id-token: write.
       - name: Use npm with trusted publishing support
-        run: npm install -g npm@11
+        run: npm install -g npm@11.21.3
 
       - name: Install
         run: npm ci
 
-      - name: Lint, typecheck, test
-        run: npm run lint && npm run typecheck && npm test
+      - name: Audit Production Dependencies
+        run: npm audit --omit=dev
+
+      # verify builds first: typed lint needs the declarations in dist.
+      - name: Verify
+        run: npm run verify
 
       - name: Publish core-sdk
         run: npm publish -w @anchor-cctp/core-sdk --provenance --access public

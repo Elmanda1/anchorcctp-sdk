@@ -51,7 +51,12 @@ function killTree(child, signal) {
   }
 }
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
+// Writing to a closed terminal fails (EPIPE, EIO); without a listener that
+// would end the runner while its scripts are still being stopped.
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
+
+for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     // A second signal forces the issue.
     const forward = interrupted ? 'SIGKILL' : signal;
@@ -93,5 +98,5 @@ await Promise.all(Array.from({ length: Math.min(jobs, names.length) }, worker));
 
 process.stdout.write('\n===== summary =====\n');
 for (const { name, status } of results) process.stdout.write(`${name}: ${status}\n`);
-if (interrupted) process.exitCode = interrupted === 'SIGINT' ? 130 : 143;
+if (interrupted) process.exitCode = 128 + os.constants.signals[interrupted];
 else process.exitCode = results.some((r) => r.failure) ? 1 : 0;
