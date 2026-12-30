@@ -404,6 +404,22 @@ describe('AttestationClient v2 by-txHash (testnet path)', () => {
       expect(fetchImpl.mock.calls.length).toBeLessThan(10_000);
     });
 
+    it.each(['pollAttestation', 'pollAttestationByTx'] as const)('%s sends no request when the deadline passes between polls', async (method) => {
+      jest.useFakeTimers();
+      try {
+        const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ status: 'pending', messages: [] }) });
+        const client = new AttestationClient({ baseUrl: IRIS_MAINNET, fetchImpl, pollIntervalMs: 40, timeoutMs: 20, maxRetries: 10, logger: () => {} });
+        const hash = '0x' + '79'.repeat(32);
+        const polling = method === 'pollAttestation' ? client.pollAttestation(hash) : client.pollAttestationByTx(6, hash);
+        const outcome = expect(polling).rejects.toThrow(AttestationTimeoutError);
+        await jest.advanceTimersByTimeAsync(40);
+        await outcome;
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('an aborted signal stops immediately', async () => {
       const controller = new AbortController();
       const fetchImpl = jest.fn().mockImplementation(async () => {
