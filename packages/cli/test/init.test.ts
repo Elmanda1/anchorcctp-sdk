@@ -230,3 +230,109 @@ describe('anchor-cctp init argument handling', () => {
     }
   });
 });
+
+describe('anchor-cctp init network matching', () => {
+  const TESTNET_ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+  const TESTNET_FWD = 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ';
+  const MAINNET_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+  const MAINNET_FWD = 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T';
+  const CUSTOM_ISSUER = 'GAM2LT4MNPTLO6ODP5UEB2OTNJTEDSZRGVQG4354AUSFI27YOO5KHVES';
+  const CUSTOM_FWD = 'CA3D5KRYMCMCZVAC7SSXCWYAWY6UMTMVC6DW3EUKKU5GTHUMCDDMDA5C';
+
+  let dir: string;
+  let out: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'anchorcctp-init-net-'));
+    out = join(dir, 'stellar.toml');
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function init(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+    let stdout = '';
+    let stderr = '';
+    const o = jest.spyOn(process.stdout, 'write').mockImplementation((s) => {
+      stdout += String(s);
+      return true;
+    });
+    const e = jest.spyOn(process.stderr, 'write').mockImplementation((s) => {
+      stderr += String(s);
+      return true;
+    });
+    try {
+      const code = await runInitCommand([...args, '--output', out]);
+      return { code, stdout, stderr };
+    } finally {
+      o.mockRestore();
+      e.mockRestore();
+    }
+  }
+
+  test("init picks the mainnet forwarder for Circle's mainnet issuer", async () => {
+    const { stdout, stderr, code } = await runCli(['init', '--usdc-issuer', MAINNET_ISSUER, '--output', out]);
+    expect(code).toBe(0);
+    expect(Object.keys(JSON.parse(stdout))).toEqual(['success', 'configBlock', 'writtenPath']);
+    const toml = readFileSync(out, 'utf8');
+    expect(toml).toContain(`issuer = "${MAINNET_ISSUER}"`);
+    expect(toml).toContain(`cctp_forwarder = "${MAINNET_FWD}"`);
+    expect(toml).toContain(`FORWARDER_ADDRESS = "${MAINNET_FWD}"`);
+    expect(toml).not.toContain(TESTNET_FWD);
+    expect(stderr).toContain('[INFO] stellar.toml CCTP block generated');
+    expect(stderr).toContain('mainnet');
+  });
+
+  test("init picks the mainnet issuer for Circle's mainnet forwarder", async () => {
+    const { code } = await init(['--forwarder', MAINNET_FWD]);
+    expect(code).toBe(0);
+    const toml = readFileSync(out, 'utf8');
+    expect(toml).toContain(`issuer = "${MAINNET_ISSUER}"`);
+    expect(toml).toContain(`FORWARDER_ADDRESS = "${MAINNET_FWD}"`);
+  });
+
+  test('init refuses an issuer and forwarder from different networks', async () => {
+    const cases = [
+      [MAINNET_ISSUER, TESTNET_FWD, MAINNET_FWD],
+      [TESTNET_ISSUER, MAINNET_FWD, TESTNET_FWD],
+    ] as const;
+    for (const [issuer, forwarder, right] of cases) {
+      const { code, stdout, stderr } = await init(['--usdc-issuer', issuer, '--forwarder', forwarder]);
+      expect(code).toBe(1);
+      const body = JSON.parse(stdout);
+      expect(body.code).toBe('INVALID_CONFIG');
+      expect(body.error).toBeDefined();
+      expect(body.remediation).toContain(right);
+      expect(stderr).toContain('[ERROR]');
+      expect(existsSync(out)).toBe(false);
+    }
+  });
+
+  test('init refuses an unknown issuer without a forwarder', async () => {
+    const { code, stdout, stderr } = await init(['--usdc-issuer', CUSTOM_ISSUER]);
+    expect(code).toBe(1);
+    const body = JSON.parse(stdout);
+    expect(body.code).toBe('INVALID_CONFIG');
+    expect(body.remediation).toContain('--forwarder');
+    expect(body.remediation).toContain(MAINNET_FWD);
+    expect(body.remediation).toContain(TESTNET_FWD);
+    expect(stderr).toContain('[ERROR]');
+    expect(existsSync(out)).toBe(false);
+  });
+
+  test('init accepts a custom issuer and forwarder pair', async () => {
+    const { code, stderr } = await init(['--usdc-issuer', CUSTOM_ISSUER, '--forwarder', CUSTOM_FWD]);
+    expect(code).toBe(0);
+    const toml = readFileSync(out, 'utf8');
+    expect(toml).toContain(`issuer = "${CUSTOM_ISSUER}"`);
+    expect(toml).toContain(`FORWARDER_ADDRESS = "${CUSTOM_FWD}"`);
+    expect(stderr).not.toContain('[WARN]');
+  });
+
+  test('init warns when it assumes the testnet issuer for a custom forwarder', async () => {
+    const { code, stdout, stderr } = await init(['--forwarder', CUSTOM_FWD]);
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout).success).toBe(true);
+    expect(readFileSync(out, 'utf8')).toContain(`issuer = "${TESTNET_ISSUER}"`);
+    expect(stderr).toMatch(/\[WARN\].*testnet.*--usdc-issuer.*mainnet/);
+  });
+});

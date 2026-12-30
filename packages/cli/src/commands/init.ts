@@ -1,12 +1,71 @@
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { CCTP_DOMAINS, getDomainMeta, InvalidDomainError, TESTNET_FORWARDER, TESTNET_USDC_ISSUER } from '@anchor-cctp/core-sdk';
+import {
+  CCTP_DOMAINS,
+  getDomainMeta,
+  InvalidDomainError,
+  MAINNET_FORWARDER,
+  TESTNET_FORWARDER,
+  TESTNET_USDC_ISSUER,
+} from '@anchor-cctp/core-sdk';
 
 import { failNotInteger, parseCommandArgs, parseIntegerStrict, type ArgSpec } from '../args.js';
 
 function isValidStrKey(value: string): boolean {
   if (/[\r\n"']/.test(value)) return false;
   return /^(G[A-Z2-7]{55}|C[A-Z2-7]{55})$/.test(value);
+}
+
+const MAINNET_USDC_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+
+const NETWORKS = [
+  { name: 'testnet', issuer: TESTNET_USDC_ISSUER, forwarder: TESTNET_FORWARDER },
+  { name: 'mainnet', issuer: MAINNET_USDC_ISSUER, forwarder: MAINNET_FORWARDER },
+] as const;
+
+type NetworkName = (typeof NETWORKS)[number]['name'];
+
+type NetworkPair =
+  | { ok: true; issuer: string; forwarder: string; network?: NetworkName; assumedTestnetIssuer: boolean }
+  | { ok: false; error: string; remediation: string };
+
+/**
+ * Picks the issuer and forwarder to publish. USDC burned to another network's
+ * forwarder is permanently stuck, so Circle's known addresses must never be mixed.
+ */
+function resolveNetworkPair(issuer: string | undefined, forwarder: string | undefined): NetworkPair {
+  const issuerNet = NETWORKS.find((n) => n.issuer === issuer);
+  const forwarderNet = NETWORKS.find((n) => n.forwarder === forwarder);
+
+  if (issuer === undefined) {
+    if (forwarder === undefined || forwarderNet) {
+      const net = forwarderNet ?? NETWORKS[0];
+      return { ok: true, issuer: net.issuer, forwarder: net.forwarder, network: net.name, assumedTestnetIssuer: false };
+    }
+    return { ok: true, issuer: TESTNET_USDC_ISSUER, forwarder, assumedTestnetIssuer: true };
+  }
+
+  if (forwarder === undefined) {
+    if (issuerNet) {
+      return { ok: true, issuer, forwarder: issuerNet.forwarder, network: issuerNet.name, assumedTestnetIssuer: false };
+    }
+    return {
+      ok: false,
+      error: `No known forwarder for usdc-issuer "${issuer}"`,
+      remediation: `Pass --forwarder for this issuer's network (testnet: ${TESTNET_FORWARDER}, mainnet: ${MAINNET_FORWARDER}).`,
+    };
+  }
+
+  if (issuerNet && forwarderNet && issuerNet !== forwarderNet) {
+    return {
+      ok: false,
+      error: `usdc-issuer is on ${issuerNet.name} but forwarder is on ${forwarderNet.name}`,
+      remediation: `Use the ${issuerNet.name} forwarder ${issuerNet.forwarder} or omit --forwarder.`,
+    };
+  }
+
+  const network = issuerNet === forwarderNet ? issuerNet?.name : undefined;
+  return { ok: true, issuer, forwarder, network, assumedTestnetIssuer: false };
 }
 
 export interface InitOptions {
@@ -75,14 +134,14 @@ function initSync(args: string[]): number {
     throw err;
   }
 
-  const usdcIssuer = orDefault(options.usdcIssuer, TESTNET_USDC_ISSUER);
-  const forwarderAddress = orDefault(options.forwarder, TESTNET_FORWARDER);
+  const suppliedIssuer = options.usdcIssuer === '' ? undefined : options.usdcIssuer;
+  const suppliedForwarder = options.forwarder === '' ? undefined : options.forwarder;
   const outputPath = orDefault(options.output, './stellar.toml');
 
   // Validate StrKey for usdcIssuer
-  if (!isValidStrKey(usdcIssuer)) {
+  if (suppliedIssuer !== undefined && !isValidStrKey(suppliedIssuer)) {
     process.stdout.write(JSON.stringify({
-      error: `Invalid usdc-issuer address: "${usdcIssuer}"`,
+      error: `Invalid usdc-issuer address: "${suppliedIssuer}"`,
       code: 'INVALID_CONFIG',
       remediation: 'Provide a valid Stellar G... public key (55 base32 chars).'
     }, null, 2) + '\n');
@@ -91,9 +150,9 @@ function initSync(args: string[]): number {
   }
 
   // Validate StrKey for forwarder (C... contract or G... key)
-  if (!isValidStrKey(forwarderAddress)) {
+  if (suppliedForwarder !== undefined && !isValidStrKey(suppliedForwarder)) {
     process.stdout.write(JSON.stringify({
-      error: `Invalid forwarder address: "${forwarderAddress}"`,
+      error: `Invalid forwarder address: "${suppliedForwarder}"`,
       code: 'INVALID_CONFIG',
       remediation: 'Provide a valid Stellar C... contract or G... public key.'
     }, null, 2) + '\n');
@@ -113,6 +172,18 @@ function initSync(args: string[]): number {
       return 1;
     }
   }
+
+  const pair = resolveNetworkPair(suppliedIssuer, suppliedForwarder);
+  if (!pair.ok) {
+    process.stdout.write(JSON.stringify({
+      error: pair.error,
+      code: 'INVALID_CONFIG',
+      remediation: pair.remediation
+    }, null, 2) + '\n');
+    process.stderr.write(`[ERROR] ${pair.error}\n`);
+    return 1;
+  }
+  const { issuer: usdcIssuer, forwarder: forwarderAddress } = pair;
 
   // Path security: block relative paths with .. segments (traversal)
   const fullPath = resolve(outputPath);
@@ -176,6 +247,10 @@ function initSync(args: string[]): number {
 
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     process.stderr.write(`[INFO] stellar.toml CCTP block generated at ${outputPath}\n`);
+    if (pair.network) process.stderr.write(`[INFO] Network: ${pair.network}\n`);
+    if (pair.assumedTestnetIssuer) {
+      process.stderr.write('[WARN] Assumed the testnet USDC issuer for a custom forwarder; pass --usdc-issuer for mainnet.\n');
+    }
     return 0;
   } catch (err: unknown) {
     process.stdout.write(JSON.stringify({
