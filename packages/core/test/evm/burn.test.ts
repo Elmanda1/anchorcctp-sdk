@@ -174,6 +174,53 @@ describe('planBurn', () => {
     expect(planBurn({ ...base, chainId: 999999, burnToken }).burnToken).toBe(burnToken);
   });
 
+  const invalid = expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' });
+
+  test('planBurn derives the default tier from chainId when no domain is given', () => {
+    expect(planBurn({ ...base, network: 'mainnet', chainId: 43114 }).minFinalityThreshold).toBe(2000);
+    expect(planBurn({ ...base, network: 'mainnet', chainId: 8453 }).minFinalityThreshold).toBe(1000);
+    expect(planBurn({ ...base, chainId: 43113 }).minFinalityThreshold).toBe(2000);
+  });
+
+  test("planBurn refuses a sourceChainDomain that is not the chain's domain", () => {
+    const params = { ...base, network: 'mainnet' as const, chainId: 8453, sourceChainDomain: 1 };
+    expect(() => planBurn(params)).toThrow(invalid);
+    expect(() => planBurn(params)).toThrow(/sourceChainDomain=1 .*domain 6/);
+    expect(() => planBurn({ ...params, sourceChainDomain: 6 })).not.toThrow();
+  });
+
+  test('planBurn refuses a chainId from the other network', () => {
+    const explicit = {
+      ...base,
+      burnToken: '0x0000000000000000000000000000000000000001' as `0x${string}`,
+      messenger: '0x0000000000000000000000000000000000000002' as `0x${string}`,
+    };
+    expect(() => planBurn({ ...explicit, chainId: 8453 })).toThrow(invalid);
+    expect(() => planBurn({ ...explicit, chainId: 8453 })).toThrow(/mainnet.*testnet/);
+    expect(() => planBurn({ ...explicit, chainId: 84532, network: 'mainnet' })).toThrow(invalid);
+    expect(() => planBurn({ ...explicit, chainId: 84532, network: 'mainnet' })).toThrow(/testnet.*mainnet/);
+  });
+
+  test('planBurn refuses a Fast burn with a zero maxFee', () => {
+    expect(() => planBurn({ ...base, maxFee: 0n })).toThrow(invalid);
+    expect(() => planBurn({ ...base, maxFee: 0n })).toThrow(/downgrade.*Standard.*resolveMaxFee\(quote\).*1n/);
+    expect(() => planBurn({ ...base, maxFee: 0n, transferMode: 'fast' })).toThrow(invalid);
+    expect(planBurn({ ...base, maxFee: 1n }).minFinalityThreshold).toBe(1000);
+  });
+
+  test('planBurn refuses a negative maxFee', () => {
+    for (const transferMode of ['fast', 'standard'] as const) {
+      expect(() => planBurn({ ...base, maxFee: -1n, transferMode })).toThrow(invalid);
+    }
+    expect(() => planBurn({ ...base, maxFee: -1n, sourceChainDomain: 1, transferMode: 'fast' })).toThrow(invalid);
+  });
+
+  test('planBurn allows a zero maxFee for Standard and for sources where Circle charges nothing', () => {
+    expect(planBurn({ ...base, maxFee: 0n, transferMode: 'standard' }).minFinalityThreshold).toBe(2000);
+    expect(planBurn({ ...base, maxFee: 0n, sourceChainDomain: 1 }).minFinalityThreshold).toBe(2000);
+    expect(planBurn({ ...base, maxFee: 0n, sourceChainDomain: 1, transferMode: 'fast' }).minFinalityThreshold).toBe(1000);
+  });
+
   test('F3: invalid burnToken throws', () => {
     expect(() =>
       planBurn({ amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: '0x123' }),

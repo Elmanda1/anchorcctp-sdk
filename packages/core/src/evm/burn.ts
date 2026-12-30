@@ -2,6 +2,8 @@ import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from './hook.js';
 import { MAX_CCTP_AMOUNT } from '../decimals/index.js';
 import { CCTP_DOMAINS } from '../domains/index.js';
 import { FastTransferUnavailableError } from '../errors/index.js';
+// Circular with chains.ts, which reads this module's allowlists: both sides use the other only inside function bodies.
+import { evmDomainForChainId } from './chains.js';
 
 export const EVM_TESTNET_MESSENGER = '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA' as `0x${string}`;
 export const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as `0x${string}`;
@@ -161,8 +163,9 @@ export interface PlanBurnParams {
    */
   transferMode?: 'fast' | 'standard';
   /**
-   * Circle CCTP domain of the source chain (e.g. 6 for Base). Defaults to 6.
-   * Used only to choose the default transfer tier.
+   * Circle CCTP domain of the source chain (e.g. 6 for Base). Defaults to the
+   * domain of `chainId` when known, else 6. Must agree with a known `chainId`.
+   * Used to choose the default transfer tier and to refuse a zero-fee Fast burn.
    */
   sourceChainDomain?: number;
   /** Burn network. Defaults `'testnet'` — mainnet needs explicit `chainId`. */
@@ -190,6 +193,13 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
     && (params.burnToken === undefined || params.messenger === undefined)) {
     throw new BurnError('INVALID_BURN_AMOUNT', 'chainId is required on mainnet unless both burnToken and messenger are explicit.');
   }
+  const chain = params.chainId === undefined ? undefined : evmDomainForChainId(params.chainId);
+  if (chain && chain.network !== network) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `chainId=${String(params.chainId)} is a ${chain.network} chain but network is ${network}.`);
+  }
+  if (chain && params.sourceChainDomain !== undefined && params.sourceChainDomain !== chain.domain) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `sourceChainDomain=${String(params.sourceChainDomain)} does not match chainId=${String(params.chainId)}, which is domain ${String(chain.domain)}.`);
+  }
   // Unreachable on mainnet: the guard above guarantees chainId whenever burnToken/messenger is omitted.
   const requireChainId = (): number => {
     throw new BurnError('INVALID_BURN_AMOUNT', 'chainId is required on mainnet unless both burnToken and messenger are explicit.');
@@ -211,13 +221,23 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
     );
   }
   const maxFee = params.maxFee;
+  if (maxFee < 0n) {
+    throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must not be negative, received ${String(maxFee)}.`);
+  }
   if (maxFee >= params.amount) {
     throw new BurnError('INVALID_BURN_AMOUNT', `maxFee must be below amount: ${String(maxFee)} >= ${String(params.amount)}`);
   }
   // Typed as string: transferMode is caller input and JS callers can pass anything.
-  const mode: string = resolveTransferMode(params.sourceChainDomain ?? 6, params.transferMode);
+  const sourceDomain = params.sourceChainDomain ?? chain?.domain ?? 6;
+  const mode: string = resolveTransferMode(sourceDomain, params.transferMode);
   if (mode !== 'fast' && mode !== 'standard') {
     throw new BurnError('INVALID_BURN_AMOUNT', `transferMode must be 'fast'|'standard', got ${mode}`);
+  }
+  if (mode === 'fast' && maxFee === 0n && lookup(CCTP_DOMAINS, sourceDomain)?.fastSource) {
+    throw new BurnError(
+      'INVALID_BURN_AMOUNT',
+      'a Fast burn with maxFee 0 would be downgraded to Standard by Circle — pass resolveMaxFee(quote), or 1n if Circle currently quotes 0.'
+    );
   }
   if (mode === 'fast' && params.fastAllowance !== undefined) {
     assertWithinFastAllowance(params.amount, params.fastAllowance);
