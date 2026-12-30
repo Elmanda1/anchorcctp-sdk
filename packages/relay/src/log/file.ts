@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Logger } from '@anchor-cctp/core-sdk';
 import type { DeliveryEntry, DeliveryLog, DeliveryStatus, SettledTransfer } from '../types.js';
@@ -49,8 +49,17 @@ function replay(path: string, onLine: (v: unknown) => boolean, onBad: (line: num
 
 /** Appends `line` on its own line, first closing a torn last line so the new record is not glued to it. */
 function appendLine(path: string, line: string): void {
-  const prefix = existsSync(path) && !readFileSync(path, 'utf8').endsWith('\n') && readFileSync(path, 'utf8') !== '' ? '\n' : '';
-  appendFileSync(path, `${prefix}${line}\n`);
+  const fd = openSync(path, 'a+');
+  try {
+    const { size } = fstatSync(fd);
+    const last = Buffer.alloc(1);
+    // Only the last byte is read, so a write costs the same however large the log has grown.
+    if (size > 0) readSync(fd, last, 0, 1, size - 1);
+    const prefix = size > 0 && last[0] !== 0x0a ? '\n' : '';
+    appendFileSync(fd, `${prefix}${line}\n`);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
