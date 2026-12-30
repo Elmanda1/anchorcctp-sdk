@@ -30,6 +30,11 @@ jobs:
         with:
           node-version: 22.x
 
+      # The other jobs skip `npm ci` on a node_modules cache hit keyed on the
+      # lockfile alone, so package.json drift would otherwise pass unnoticed.
+      - name: Check package.json matches the lockfile
+        run: npm ci --dry-run --ignore-scripts --no-audit --no-fund
+
       # Reads the lockfile only; no install needed.
       - name: Audit Production Dependencies
         run: npm audit --omit=dev
