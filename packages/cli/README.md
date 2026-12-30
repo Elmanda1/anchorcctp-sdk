@@ -19,6 +19,7 @@ npx @anchor-cctp/cli --help
 - **Exit Codes**: `0` on success, non-zero (`1`) on error.
 - **Errors**: Structured JSON error object with `error`, `code`, and actionable `remediation` message.
 - **Help**: `anchor-cctp --help` and `anchor-cctp <command> --help` (or `-h`) print usage to stderr and exit `0`, with no side effects.
+- **Version**: `anchor-cctp --version` (or `-v`) prints `{ "version": "x.y.z" }` on stdout and exits `0`.
 - **Argument errors** (exit `1`, JSON on stdout): `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `MISSING_OPTION_VALUE` (a value flag with no value), `UNEXPECTED_ARGUMENT` (extra positional). A repeated flag uses its last value. `INVALID_ARGUMENT` (`listen`) and `INVALID_OPTION_VALUE` (`verify`) mean a count or interval flag was not a positive integer. `--limit`, `--rate-limit`, `--max-retries` and `--poll-interval` reject `0`, negatives, decimals and text. A non-integer `--domain` or `--source-domain` returns `INVALID_DOMAIN` echoing the value. `INTERNAL_ERROR` is emitted for unexpected failures (a bug; please report it).
 
 ---

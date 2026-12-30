@@ -27,6 +27,11 @@ async function main(): Promise<number> {
   if (command === 'listen') return (await import('./commands/listen.js')).runListenCommand(commandArgs);
   if (command === 'send') return (await import('./commands/send.js')).runSendCommand(commandArgs);
 
+  if (command === '--version' || command === '-v') {
+    process.stdout.write(JSON.stringify({ version: readVersion() }, null, 2) + '\n');
+    return 0;
+  }
+
   // Diagnostics to stderr
   process.stderr.write(`AnchorCCTP CLI v${readVersion()}\nUsage: anchor-cctp <init|listen|verify|domains|hook|send>\n`);
   if (args.length === 0 || command === '--help' || command === '-h' || command === 'help') return 0;
