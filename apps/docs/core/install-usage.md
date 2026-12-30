@@ -24,6 +24,8 @@ Field guide:
 
 * `attestationBaseUrl`. Use the sandbox URL on testnet, the production URL on mainnet. The value must match the network you settle on.
 * `pollIntervalMs` and `maxRetries`. Start of backoff and hard stop for Iris polling.
+* `max404Retries`. Optional. Consecutive 404s before giving up. Unlimited by default, because Iris answers 404 until a burn is indexed.
+* `signal`. Optional `AbortSignal`. Aborts attestation polling for every `receive()` of this client.
 * `dustCollectorAddress`. A `G...` account that receives sub stroop remainder.
 * `trustline`. `allowCreation: false` is the safe default. Set true only when you accept the XLM reserve cost, and always set `spendCapXlm`.
 * `signer`. Your callback receives XDR and returns signed XDR. Example: KMS, HSM, or Freighter.

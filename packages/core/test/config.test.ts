@@ -1,5 +1,5 @@
 import { createAnchorCCTP, AnchorCCTPConfig } from '../src/config.js';
-import { InvalidConfigError } from '../src/errors/index.js';
+import { AttestationTimeoutError, InvalidConfigError } from '../src/errors/index.js';
 
 describe('AnchorCCTP Configuration & Factory', () => {
   it('createAnchorCCTP returns object with receive(), on(), once(), and off()', () => {
@@ -22,6 +22,31 @@ describe('AnchorCCTP Configuration & Factory', () => {
     expect(sdk.on('onError', () => {})).toBe(sdk);
     expect(sdk.once('onError', () => {})).toBe(sdk);
     expect(sdk.off('onError', () => {})).toBe(sdk);
+  });
+
+  it('createAnchorCCTP passes max404Retries and signal to the attestation client', async () => {
+    const notFound = async () => ({ ok: false, status: 404, json: async () => ({}) }) as unknown as Response;
+    const params = {
+      sourceDomain: 0,
+      burnTxHash: '0x' + 'ab'.repeat(32),
+      destinationAddress: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7',
+      amount: 1000000n,
+    };
+    const base = { network: 'testnet' as const, pollIntervalMs: 0, maxRetries: 5, logger: () => {} };
+
+    const limitedFetch = jest.fn(notFound);
+    const limited = createAnchorCCTP({ ...base, fetchImpl: limitedFetch, max404Retries: 2 });
+    await expect(limited.receive(params)).rejects.toMatchObject({ status: 404 });
+    expect(limitedFetch).toHaveBeenCalledTimes(2);
+
+    const controller = new AbortController();
+    const abortedFetch = jest.fn(async () => {
+      controller.abort();
+      return notFound();
+    });
+    const aborted = createAnchorCCTP({ ...base, fetchImpl: abortedFetch, signal: controller.signal });
+    await expect(aborted.receive(params)).rejects.toBeInstanceOf(AttestationTimeoutError);
+    expect(abortedFetch).toHaveBeenCalledTimes(1);
   });
 
   it('supports custom Logger instance and function sink in createAnchorCCTP', () => {

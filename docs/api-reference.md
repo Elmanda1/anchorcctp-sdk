@@ -37,6 +37,8 @@ const client: AnchorCCTP = createAnchorCCTP(config: AnchorCCTPConfig);
 | `attestationBaseUrl` | `string` | `https://iris-api.circle.com` | Circle Iris Attestation API base endpoint. |
 | `pollIntervalMs` | `number` | `2000` | Initial polling interval in milliseconds. |
 | `maxRetries` | `number` | `60` | Max attempts before throwing `AttestationTimeoutError`. |
+| `max404Retries` | `number` | Unlimited | Consecutive 404s before giving up. Unlimited by default, because Iris answers 404 until a burn is indexed. |
+| `signal` | `AbortSignal` | None | Aborts attestation polling for every `receive()` of this client. |
 | `dustCollectorAddress`| `string` | Destination address | Stellar account designated to receive sub-stroop dust. |
 | `signer` | `SignerCallback` | Simulated signer | Custom transaction signing callback `(xdr: string) => Promise<string>`. |
 | `trustline` | `TrustlineConfig` | `{ allowCreation: false }` | Trustline auto-creation and reserve spend cap policy. |
