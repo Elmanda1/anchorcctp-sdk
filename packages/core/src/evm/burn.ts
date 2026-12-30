@@ -343,11 +343,16 @@ export interface ExecuteBurnParams extends BurnClients {
 }
 
 export class BurnError extends Error {
+  /** Set when the burn was broadcast but its outcome is unknown; check that transaction before burning again. */
+  readonly burnTxHash?: `0x${string}`;
+
   constructor(
     readonly code: 'EVM_CHAIN_PIN' | 'INSUFFICIENT_GAS' | 'INSUFFICIENT_USDC' | 'APPROVE_FAILED' | 'BURN_FAILED' | 'INVALID_BURN_AMOUNT',
-    message: string
+    message: string,
+    burnTxHash?: `0x${string}`
   ) {
     super(`${code}: ${message}`);
+    if (burnTxHash !== undefined) this.burnTxHash = burnTxHash;
   }
 }
 
@@ -400,6 +405,15 @@ export async function executeBurn(params: ExecuteBurnParams): Promise<{ burnTxHa
   const burnRcpt = await publicClient
     .waitForTransactionReceipt({ hash: burnTxHash, timeout: 120_000 })
     .catch(() => ({ status: 'timeout' }));
-  if (burnRcpt.status !== 'success') throw new BurnError('BURN_FAILED', `receipt=${burnRcpt.status}.`);
+  if (burnRcpt.status === 'reverted') {
+    throw new BurnError('BURN_FAILED', `burn transaction ${burnTxHash} reverted, receipt=${burnRcpt.status}.`);
+  }
+  if (burnRcpt.status !== 'success') {
+    throw new BurnError(
+      'BURN_FAILED',
+      `burn transaction ${burnTxHash} was broadcast but not confirmed. Do not burn again until you have checked it; receipt=${burnRcpt.status}.`,
+      burnTxHash
+    );
+  }
   return { burnTxHash };
 }

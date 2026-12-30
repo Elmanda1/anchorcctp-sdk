@@ -412,6 +412,28 @@ describe('executeBurn', () => {
     }
   });
 
+  test('executeBurn reports the burn hash when the receipt times out', async () => {
+    for (const cause of ['Timed out while waiting for transaction', 'fetch failed']) {
+      const { publicClient, walletClient } = fakes({ allowance: 9_999_999n });
+      publicClient.waitForTransactionReceipt.mockRejectedValue(new Error(cause));
+      await expect(
+        executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 }),
+      ).rejects.toMatchObject({
+        code: 'BURN_FAILED',
+        burnTxHash: '0xdeadbeef',
+        message: expect.stringMatching(/0xdeadbeef.*broadcast but not confirmed.*[Dd]o not burn again.*receipt=timeout/),
+      });
+    }
+  });
+
+  test('executeBurn leaves burnTxHash unset when the burn reverted', async () => {
+    const { publicClient, walletClient } = fakes({ allowance: 9_999_999n, receipt: { status: 'reverted' } });
+    const err = await executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 })
+      .then(() => undefined, (e: unknown) => e as BurnError);
+    expect(err?.message).toMatch(/0xdeadbeef reverted.*receipt=reverted/);
+    expect(err?.burnTxHash).toBeUndefined();
+  });
+
   test('allowance high + receipt reverted → BURN_FAILED', async () => {
     const { publicClient, walletClient } = fakes({ allowance: 9_999_999n, receipt: { status: 'reverted' } });
     await expect(

@@ -57,6 +57,8 @@ const plan = await prepareBurn({
 const { burnTxHash } = await executeBurn({ publicClient, walletClient, account, plan, expectedChainId: 84532 });
 ```
 
+`executeBurn` throws `BurnError`. It refuses a plan addressed to the other network's forwarder (`INVALID_BURN_AMOUNT`) before any wallet transaction. On `BURN_FAILED`, `burnTxHash` is set when the burn was broadcast but not confirmed: check that transaction before burning again. It is unset when the burn reverted.
+
 `network` defaults to `'testnet'`. Omit `maxFee` to use the quote. `planBurn` makes no request, so you supply the fee and allowance yourself. It refuses a Fast burn with `maxFee` `0n` from a Fast source. Use the forwarder for your network (`resolveForwarder(network)`); the other network's is refused.
 
 The next two sections show the steps `prepareBurn` does for you.
