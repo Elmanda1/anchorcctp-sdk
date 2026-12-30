@@ -17,7 +17,7 @@ import {
 } from './handlers.js';
 import type { HandlerDeps, HandlerResult } from './handlers.js';
 import { MemoryBuckets, MemoryFeeCache, MemoryIntentStore, MemoryLock, SETTLE_MAX_RETRIES } from './kv.js';
-import { Horizon, Networks } from '@stellar/stellar-sdk';
+import { Networks } from '@stellar/stellar-sdk';
 
 // ─── Env ─────────────────────────────────────────────────────────────────────
 
@@ -30,12 +30,12 @@ const REPLAY_STORE_PATH = env.REPLAY_STORE_PATH ?? './data/replay.json';
 if (!SIM_MODE && !env.STELLAR_SECRET) {
   throw new Error('STELLAR_SECRET required in real mode (SIM_MODE=false)');
 }
-// fail-fast: real mode mints through core's R9 wiring (RPC transport + Horizon sponsor reads)
+// fail-fast: real mode mints through core's R9 wiring (RPC transport + sponsor reads)
 if (!SIM_MODE && !env.SOROBAN_RPC_URL) {
   throw new Error('SOROBAN_RPC_URL required in real mode (no Soroban transport to mint with)');
 }
 if (!SIM_MODE && !env.HORIZON_URL) {
-  throw new Error('HORIZON_URL required in real mode (sponsor sequence + trustline reads)');
+  throw new Error('HORIZON_URL required in real mode (trustline reads)');
 }
 
 const replayStore = new FileReplayStore(REPLAY_STORE_PATH);
@@ -69,13 +69,15 @@ const NETWORK_PASSPHRASE =
   (env.STELLAR_NETWORK ?? 'testnet') === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
 const horizonUrl = env.HORIZON_URL;
 if (cctpClient && !horizonUrl) throw new Error('HORIZON_URL is required when SIM_MODE is off.');
-const horizonServer = cctpClient && horizonUrl ? new Horizon.Server(horizonUrl) : null;
+const sorobanTransport = cctpClient?.sorobanTransport;
+if (cctpClient && !sorobanTransport?.getAccountSequence) {
+  throw new Error('The Soroban transport must implement getAccountSequence (sponsor sequence reads).');
+}
 
 /** The sponsor's real sequence — `'0'` would be account sequence 1 and get rejected. */
 async function readSponsorSequence(): Promise<string | undefined> {
-  if (!horizonServer || !cctpClient) return undefined;
-  const account = await horizonServer.loadAccount(cctpClient.destinationAddress);
-  return account.sequence;
+  if (!cctpClient) return undefined;
+  return sorobanTransport?.getAccountSequence?.(cctpClient.destinationAddress);
 }
 
 /** SIM_MODE has no signer — settle must fail as a mint error, never silently pass. */

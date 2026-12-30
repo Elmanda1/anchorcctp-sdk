@@ -4,7 +4,7 @@
 // in-memory + FileReplayStore) and Vercel (Upstash Redis) swap implementations.
 // ponytail: server-only module — never bundled for browser.
 
-import { Horizon, Networks } from '@stellar/stellar-sdk';
+import { Networks } from '@stellar/stellar-sdk';
 import { Redis } from '@upstash/redis';
 import type {
   AnchorCCTP,
@@ -640,6 +640,13 @@ export interface EnvDeps {
   fastWindowMs?: number;
 }
 
+/** `getAccountSequence` is optional on the transport; the settle path requires it. */
+function readsAccountSequence(
+  transport: SorobanTransport,
+): transport is SorobanTransport & Required<Pick<SorobanTransport, 'getAccountSequence'>> {
+  return transport.getAccountSequence !== undefined;
+}
+
 /**
  * Builds the serverless deps from env. Refuses to build without KV credentials
  * (`KV_REST_API_URL`/`KV_REST_API_TOKEN`, Upstash via the Vercel Marketplace) or
@@ -669,8 +676,11 @@ export function depsFromEnv(env: Record<string, string | undefined>): EnvDeps {
     throw new Error('SOROBAN_RPC_URL is required in real mode (no Soroban transport to mint with).');
   }
 
+  if (!readsAccountSequence(sorobanTransport)) {
+    throw new Error('The Soroban transport must implement getAccountSequence (sponsor sequence reads).');
+  }
+
   const redis = createKvClient(url, token);
-  const horizon = new Horizon.Server(cold.horizonUrl);
   const networkPassphrase =
     cold.network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
 
@@ -702,10 +712,7 @@ export function depsFromEnv(env: Record<string, string | undefined>): EnvDeps {
     settleTransport: {
       sponsorAccount: sponsor,
       rpc: sorobanTransport,
-      readSequence: async () => {
-        const account = await horizon.loadAccount(sponsor);
-        return account.sequence;
-      },
+      readSequence: async () => sorobanTransport.getAccountSequence(sponsor),
       networkPassphrase,
     },
     ...(env.MAX_MINT_AMOUNT_USDC ? { maxMintBase6: BigInt(env.MAX_MINT_AMOUNT_USDC) } : {}),
