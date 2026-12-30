@@ -1883,177 +1883,6 @@ describe('vercel entrypoints', () => {
   });
 });
 
-// ─── concurrent network reads ────────────────────────────────────────────────
-
-describe('concurrent reads', () => {
-  const IRIS = 'https://iris-api-sandbox.circle.com';
-
-  function deferred<T>() {
-    let resolve!: (value: T) => void;
-    const promise = new Promise<T>((r) => {
-      resolve = r;
-    });
-    return { promise, resolve };
-  }
-
-  const settledRecord: SettlementRecord = {
-    burnTxHash: HASH,
-    txHash: 'MINT_TX_1',
-    amount: 99_987n,
-    status: 'settled',
-    timestamp: new Date(BASE).toISOString(),
-  };
-
-  const statusInput = { burnTxHash: HASH, address: G, amount: AMOUNT, ip: '9.9.9.9' };
-
-  const failingTransport = (read: () => Promise<string>) => ({
-    sponsorAccount: G,
-    rpc: {
-      simulateTransaction: async () => ({}),
-      assembleTransaction: () => '',
-      sendTransaction: async () => ({ status: 'PENDING', hash: 'h' }),
-      getTransaction: async () => ({ status: 'SUCCESS' }),
-    },
-    readSequence: read,
-  });
-
-  it('reads the replay record and the intent concurrently', async () => {
-    const deps = fakeDeps();
-    const replayRead = deferred<SettlementRecord | null>();
-    deps.replay.getRecord = () => replayRead.promise;
-    const find = vi.spyOn(deps.intents, 'find');
-
-    const pending = handleStatus(statusInput, deps);
-    await vi.waitFor(
-      () => {
-        expect(find).toHaveBeenCalled();
-      },
-      { timeout: 200 },
-    );
-
-    replayRead.resolve(null);
-    expect((await pending).status).toBe(200);
-  });
-
-  it('reads the replay record and the intent concurrently on settle', async () => {
-    const deps = fakeDeps();
-    const replayRead = deferred<SettlementRecord | null>();
-    deps.replay.getRecord = () => replayRead.promise;
-    const get = vi.spyOn(deps.intents, 'get');
-
-    const pending = handleSettle(settleBody({ intentId: 'unknown' }), deps);
-    await vi.waitFor(
-      () => {
-        expect(get).toHaveBeenCalled();
-      },
-      { timeout: 200 },
-    );
-
-    replayRead.resolve(null);
-    expect((await pending).status).toBe(403);
-  });
-
-  it('returns the settled status even when the intent lookup rejects', async () => {
-    const deps = fakeDeps();
-    await deps.replay.markProcessed(HASH, settledRecord);
-    deps.intents.find = () => Promise.reject(new Error('KV down'));
-
-    const r = await handleStatus(statusInput, deps);
-    expect(r.status).toBe(200);
-    expect(bodyOf(r).status).toBe('settled');
-  });
-
-  it('returns ALREADY_PROCESSED on settle even when the intent read rejects', async () => {
-    const deps = fakeDeps();
-    await deps.replay.markProcessed(HASH, settledRecord);
-    deps.intents.get = () => Promise.reject(new Error('KV down'));
-
-    const r = await handleSettle(settleBody(), deps);
-    expect(bodyOf(r).code).toBe('ALREADY_PROCESSED');
-  });
-
-  it('touches neither the replay store nor the intents on a rate-limited settle', async () => {
-    const deps = fakeDeps();
-    deps.buckets.consumeSubject = async () => false;
-    const getRecord = vi.spyOn(deps.replay, 'getRecord');
-    const get = vi.spyOn(deps.intents, 'get');
-
-    const r = await handleSettle(settleBody(), deps);
-    expect(r.status).toBe(429);
-    expect(getRecord).not.toHaveBeenCalled();
-    expect(get).not.toHaveBeenCalled();
-  });
-
-  it('answers NOT_READY even when the sequence read fails', async () => {
-    const readSequence = vi.fn(() => Promise.reject(new Error('RPC down')));
-    const deps = fakeDeps({
-      attestationBaseUrl: IRIS,
-      fetch: async () => jsonResponse(irisFrame({ complete: false })),
-      settleTransport: failingTransport(readSequence),
-    });
-    const receive = vi.spyOn(deps.cctp, 'receive');
-
-    const r = await handleSettle(settleBody(), deps);
-    expect(r.status).toBe(409);
-    expect(bodyOf(r).error).toMatchObject({ code: 'NOT_READY' });
-    expect(readSequence).toHaveBeenCalled();
-    expect(receive).not.toHaveBeenCalled();
-    expect(deps.state.locks.size).toBe(0);
-  });
-
-  it.each([
-    ['rejects', () => Promise.reject(new Error('RPC down'))],
-    [
-      'throws synchronously',
-      (): Promise<string> => {
-        throw new Error('RPC down');
-      },
-    ],
-  ])('propagates a sequence read that %s with a ready attestation, releasing the lock', async (_, read) => {
-    const deps = fakeDeps({
-      attestationBaseUrl: IRIS,
-      fetch: async () => jsonResponse(irisFrame()),
-      settleTransport: failingTransport(read),
-    });
-    const receive = vi.spyOn(deps.cctp, 'receive');
-
-    await expect(handleSettle(settleBody(), deps)).rejects.toThrow('RPC down');
-    expect(receive).not.toHaveBeenCalled();
-    expect(deps.state.locks.size).toBe(0);
-  });
-});
-
-// ─── sponsor sequence ────────────────────────────────────────────────────────
-
-describe('depsFromEnv sponsor sequence', () => {
-  it('reads the sequence from Soroban RPC and makes no Horizon request', async () => {
-    const kp = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7));
-    const deps = depsFromEnv({
-      STELLAR_NETWORK: 'testnet',
-      STELLAR_DESTINATION: kp.publicKey(),
-      STELLAR_SECRET: kp.secret(),
-      HORIZON_URL: 'https://horizon-testnet.stellar.org',
-      SOROBAN_RPC_URL: 'https://soroban-testnet.stellar.org',
-      CIRCLE_ATTESTATION_BASE_URL: 'https://iris-api-sandbox.circle.com',
-      KV_REST_API_URL: 'https://example.upstash.io',
-      KV_REST_API_TOKEN: 'token',
-    });
-    const horizon = vi
-      .spyOn(Horizon.Server.prototype, 'loadAccount')
-      .mockRejectedValue(new Error('Horizon must not be read'));
-    const rpcRead = vi
-      .spyOn(deps.settleTransport.rpc as Required<SorobanTransport>, 'getAccountSequence')
-      .mockResolvedValue('777');
-    try {
-      await expect(deps.settleTransport.readSequence()).resolves.toBe('777');
-      expect(rpcRead).toHaveBeenCalledWith(kp.publicKey());
-      expect(horizon).not.toHaveBeenCalled();
-    } finally {
-      horizon.mockRestore();
-    }
-  });
-});
-
 // ─── Outbound send API (Stellar → Base), unsigned XDR for Freighter ──────────
 
 describe('outbound send API', () => {
@@ -2366,5 +2195,176 @@ describe('outbound send API', () => {
     expect(
       (await sendStatusEntry.fetch(new Request('https://x/api/send/status', { method: 'POST' }))).status,
     ).toBe(405);
+  });
+});
+
+// ─── concurrent network reads ────────────────────────────────────────────────
+
+describe('concurrent reads', () => {
+  const IRIS = 'https://iris-api-sandbox.circle.com';
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  const settledRecord: SettlementRecord = {
+    burnTxHash: HASH,
+    txHash: 'MINT_TX_1',
+    amount: 99_987n,
+    status: 'settled',
+    timestamp: new Date(BASE).toISOString(),
+  };
+
+  const statusInput = { burnTxHash: HASH, address: G, amount: AMOUNT, ip: '9.9.9.9' };
+
+  const failingTransport = (read: () => Promise<string>) => ({
+    sponsorAccount: G,
+    rpc: {
+      simulateTransaction: async () => ({}),
+      assembleTransaction: () => '',
+      sendTransaction: async () => ({ status: 'PENDING', hash: 'h' }),
+      getTransaction: async () => ({ status: 'SUCCESS' }),
+    },
+    readSequence: read,
+  });
+
+  it('reads the replay record and the intent concurrently', async () => {
+    const deps = fakeDeps();
+    const replayRead = deferred<SettlementRecord | null>();
+    deps.replay.getRecord = () => replayRead.promise;
+    const find = vi.spyOn(deps.intents, 'find');
+
+    const pending = handleStatus(statusInput, deps);
+    await vi.waitFor(
+      () => {
+        expect(find).toHaveBeenCalled();
+      },
+      { timeout: 200 },
+    );
+
+    replayRead.resolve(null);
+    expect((await pending).status).toBe(200);
+  });
+
+  it('reads the replay record and the intent concurrently on settle', async () => {
+    const deps = fakeDeps();
+    const replayRead = deferred<SettlementRecord | null>();
+    deps.replay.getRecord = () => replayRead.promise;
+    const get = vi.spyOn(deps.intents, 'get');
+
+    const pending = handleSettle(settleBody({ intentId: 'unknown' }), deps);
+    await vi.waitFor(
+      () => {
+        expect(get).toHaveBeenCalled();
+      },
+      { timeout: 200 },
+    );
+
+    replayRead.resolve(null);
+    expect((await pending).status).toBe(403);
+  });
+
+  it('returns the settled status even when the intent lookup rejects', async () => {
+    const deps = fakeDeps();
+    await deps.replay.markProcessed(HASH, settledRecord);
+    deps.intents.find = () => Promise.reject(new Error('KV down'));
+
+    const r = await handleStatus(statusInput, deps);
+    expect(r.status).toBe(200);
+    expect(bodyOf(r).status).toBe('settled');
+  });
+
+  it('returns ALREADY_PROCESSED on settle even when the intent read rejects', async () => {
+    const deps = fakeDeps();
+    await deps.replay.markProcessed(HASH, settledRecord);
+    deps.intents.get = () => Promise.reject(new Error('KV down'));
+
+    const r = await handleSettle(settleBody(), deps);
+    expect(bodyOf(r).code).toBe('ALREADY_PROCESSED');
+  });
+
+  it('touches neither the replay store nor the intents on a rate-limited settle', async () => {
+    const deps = fakeDeps();
+    deps.buckets.consumeSubject = async () => false;
+    const getRecord = vi.spyOn(deps.replay, 'getRecord');
+    const get = vi.spyOn(deps.intents, 'get');
+
+    const r = await handleSettle(settleBody(), deps);
+    expect(r.status).toBe(429);
+    expect(getRecord).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('answers NOT_READY even when the sequence read fails', async () => {
+    const readSequence = vi.fn(() => Promise.reject(new Error('RPC down')));
+    const deps = fakeDeps({
+      attestationBaseUrl: IRIS,
+      fetch: async () => jsonResponse(irisFrame({ complete: false })),
+      settleTransport: failingTransport(readSequence),
+    });
+    const receive = vi.spyOn(deps.cctp, 'receive');
+
+    const r = await handleSettle(settleBody(), deps);
+    expect(r.status).toBe(409);
+    expect(bodyOf(r).error).toMatchObject({ code: 'NOT_READY' });
+    expect(readSequence).toHaveBeenCalled();
+    expect(receive).not.toHaveBeenCalled();
+    expect(deps.state.locks.size).toBe(0);
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('RPC down'))],
+    [
+      'throws synchronously',
+      (): Promise<string> => {
+        throw new Error('RPC down');
+      },
+    ],
+  ])('propagates a sequence read that %s with a ready attestation, releasing the lock', async (_, read) => {
+    const deps = fakeDeps({
+      attestationBaseUrl: IRIS,
+      fetch: async () => jsonResponse(irisFrame()),
+      settleTransport: failingTransport(read),
+    });
+    const receive = vi.spyOn(deps.cctp, 'receive');
+
+    await expect(handleSettle(settleBody(), deps)).rejects.toThrow('RPC down');
+    expect(receive).not.toHaveBeenCalled();
+    expect(deps.state.locks.size).toBe(0);
+  });
+});
+
+// ─── sponsor sequence ────────────────────────────────────────────────────────
+
+describe('depsFromEnv sponsor sequence', () => {
+  it('reads the sequence from Soroban RPC and makes no Horizon request', async () => {
+    const kp = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7));
+    const deps = depsFromEnv({
+      STELLAR_NETWORK: 'testnet',
+      STELLAR_DESTINATION: kp.publicKey(),
+      STELLAR_SECRET: kp.secret(),
+      HORIZON_URL: 'https://horizon-testnet.stellar.org',
+      SOROBAN_RPC_URL: 'https://soroban-testnet.stellar.org',
+      CIRCLE_ATTESTATION_BASE_URL: 'https://iris-api-sandbox.circle.com',
+      KV_REST_API_URL: 'https://example.upstash.io',
+      KV_REST_API_TOKEN: 'token',
+    });
+    const horizon = vi
+      .spyOn(Horizon.Server.prototype, 'loadAccount')
+      .mockRejectedValue(new Error('Horizon must not be read'));
+    const rpcRead = vi
+      .spyOn(deps.settleTransport.rpc as Required<SorobanTransport>, 'getAccountSequence')
+      .mockResolvedValue('777');
+    try {
+      await expect(deps.settleTransport.readSequence()).resolves.toBe('777');
+      expect(rpcRead).toHaveBeenCalledWith(kp.publicKey());
+      expect(horizon).not.toHaveBeenCalled();
+    } finally {
+      horizon.mockRestore();
+    }
   });
 });
