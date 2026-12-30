@@ -153,6 +153,32 @@ describe('receive() Orchestration Engine', () => {
     expect(settled[0].txHash).toBe('SIGNED_TX_123');
   });
 
+  it('onSettled carries the burnTxHash and the decoded hook of the receive', async () => {
+    const amount = 5000000n;
+    const sdk = makeSdk({
+      attestation: async () => ({
+        status: 'complete',
+        attestation: '0x' + 'ab'.repeat(40),
+        message: wellFormedMsg(amount),
+        signature: goodSig,
+      }),
+    });
+    const settled: any[] = [];
+    sdk.on('onSettled', (p) => settled.push(p));
+
+    const r = await sdk.receive({
+      sourceDomain: 0,
+      burnTxHash: H('02'),
+      destinationAddress: validDestination,
+      amount,
+    });
+
+    expect(settled).toHaveLength(1);
+    expect(settled[0].burnTxHash).toBe(H('02'));
+    expect(settled[0].hook).toEqual(r.hook);
+    expect(settled[0].hook.forwardRecipient).toBe(validDestination);
+  });
+
   it('replay of same burnTxHash throws ReplayTransferError', async () => {
     const sdk = makeSdk({
       attestation: async () => ({

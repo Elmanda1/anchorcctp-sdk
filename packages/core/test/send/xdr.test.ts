@@ -59,6 +59,22 @@ describe('send/xdr (S4)', () => {
     expect(args[7]?.u32()).toBe(2000);
   });
 
+  it('builds deposit_for_burn in Circle argument order', () => {
+    // TokenMessengerMinterV2 (circlefin/stellar-cctp 45746f2): caller, amount, destination_domain,
+    // mint_recipient, burn_token, destination_caller, max_fee, min_finality_threshold.
+    const { args } = decode(planSend(base));
+    expect(Address.fromScVal(at(args, 0)).toString()).toBe(sourceAccount);
+    expect(i128Of(args[1])).toBe(10_000_000n);
+    expect(at(args, 2).u32()).toBe(6);
+    expect(Buffer.from(at(args, 3).bytes()).toString('hex')).toBe('00'.repeat(12) + '11'.repeat(20));
+    expect(Address.fromScVal(at(args, 4)).toString()).toBe(
+      'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA'
+    );
+    expect(Buffer.from(at(args, 5).bytes()).toString('hex')).toBe('00'.repeat(32));
+    expect(i128Of(args[6])).toBe(1000n);
+    expect(at(args, 7).u32()).toBe(2000);
+  });
+
   it('metadata calls deposit_for_burn_with_hook', () => {
     const hookData = Buffer.from('anchor-metadata');
     const { name, args } = decode(planSend({ ...base, hookData }));

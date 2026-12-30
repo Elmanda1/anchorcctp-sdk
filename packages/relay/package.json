@@ -1,0 +1,48 @@
+{
+  "name": "@anchor-cctp/relay",
+  "version": "0.0.0",
+  "description": "AnchorCCTP relay: notify-only signed webhooks for settled CCTP transfers",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "anchor-cctp-relay": "./dist/bin.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Elmanda1/anchorcctp-sdk.git",
+    "directory": "packages/relay"
+  },
+  "scripts": {
+    "prebuild": "node -e \"const fs=require('fs');for(const p of ['dist','tsconfig.tsbuildinfo'])fs.rmSync(p,{recursive:true,force:true})\"",
+    "build": "tsc",
+    "test": "jest --coverage"
+  },
+  "keywords": [
+    "stellar",
+    "cctp",
+    "webhook",
+    "relay"
+  ],
+  "author": "Mother's Grace (Juen)",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "schemas",
+    "relay.example.json",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@anchor-cctp/core-sdk": "^1.1.0",
+    "@stellar/stellar-sdk": "13.3.0"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.13.4",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "typescript": "^5.7.3"
+  }
+}

@@ -27,7 +27,7 @@ decoded.metadata?.routeId; // 'demo'
 
 `encodeHookData` throws `HookDataError` (`INVALID_HOOK_DATA`) on a field outside its limit. `decodeHookData` never throws on an unknown or malformed envelope. It returns no `metadata` and keeps `raw`. Unknown entry types appear in `unknownEntries`. It throws only when the input is not hex.
 
-After `receive()`, the decoded hookData is on `result.hook`.
+After `receive()`, the decoded hookData is on `result.hook`. The `onSettled` event carries the same decoded `hook` plus the `burnTxHash` (see [Events and errors](./events-errors)). The [relay](../relay/overview) uses an `anchorTransactionId` from it to settle an Anchor Platform deposit, but only after checking the deposit against the attested amount and recipient.
 
 ## Trust rule
 

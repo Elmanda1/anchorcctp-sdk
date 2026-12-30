@@ -6,11 +6,13 @@ Subscribe to progress and settlement:
 
 ```ts
 cctp.on('onReceiving', ({ burnTxHash, status, attempt, sourceDomain }) => {});
-cctp.on('onSettled', ({ amount, dust, txHash, destinationAddress, timestamp }) => {});
+cctp.on('onSettled', ({ amount, dust, txHash, destinationAddress, timestamp, burnTxHash, hook }) => {});
 cctp.on('onDustCollected', ({ amount, collector, burnTxHash }) => {});
 cctp.on('onError', ({ error, burnTxHash }) => {});
 cctp.on('onDegraded', ({ burnTxHash, sourceDomain, reason }) => {});
 ```
+
+`onSettled` also carries two optional fields: `burnTxHash`, the source-chain burn this settlement credits, and `hook`, the hookData decoded from the attested frame (it may hold `anchorTransactionId`). Use them to correlate a settlement with its burn. To turn settlements into signed webhooks, see the [relay](../relay/overview).
 
 `onDegraded` fires once per `receive()` when Iris reports `insufficient_fee` (downgraded to Standard), `amount_above_max` or `insufficient_allowance_available` (delayed or downgraded to Standard). Keep waiting for `receive()`, then fix the next burn: raise `maxFee`, lower the amount, or check the allowance first. See [Fast transfers](./fast-transfers).
 

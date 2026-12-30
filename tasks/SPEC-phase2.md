@@ -189,6 +189,7 @@ export interface SettledTransfer {
     - Verified in Anchor Platform 5.0.2 (`NotifyOnchainFundsSentHandler`): it accepts only `deposit`/`deposit-exchange` transactions in `pending_anchor` or `pending_stellar`.
     - `notify_onchain_funds_received` is the withdrawal call. It needs a `withdrawal` in `pending_user_transfer_start`, funded by the user's payment to the anchor. A CCTP burn is not such a payment, so outbound transfers use the webhook or `callback` adapter, never an AP call.
     - The SOW asks only for deposit triggers. R1 records the request/response fixture.
+    - Fixture: `packages/relay/test/fixtures/anchor-platform/` holds the docs example for `notify_onchain_funds_sent` (read 2026-12-21; source URL in its README). The Anchor Platform version the demo anchor runs is **unconfirmed**; only 5.0.2 is verified from source.
   - `callback`: a signed POST to the anchor's own handler.
 - **HTTP endpoints** (bearer-authenticated): `GET /health`, `GET /deliveries`, `GET /deliveries/stream` (SSE), `POST /deliveries/:id/redeliver`, `POST /ingest`.
 - **Binary:** `anchor-cctp-relay start|deliveries|redeliver`.

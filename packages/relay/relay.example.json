@@ -1,0 +1,18 @@
+{
+  "allowedHosts": ["hooks.anchor.example"],
+  "routes": [
+    {
+      "id": "anchor-main",
+      "url": "https://hooks.anchor.example/cctp",
+      "secretEnv": "ANCHOR_WH_SECRET"
+    }
+  ],
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8787,
+    "tokenEnv": "RELAY_API_TOKEN"
+  },
+  "log": {
+    "path": "./relay-data/deliveries.jsonl"
+  }
+}

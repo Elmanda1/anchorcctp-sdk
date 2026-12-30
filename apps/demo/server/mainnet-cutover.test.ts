@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 function parseExample(path: string | URL): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
     const m = /^(VITE_\w+)=(.*)$/.exec(line);
     const key = m?.[1];
     const value = m?.[2];

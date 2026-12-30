@@ -1,3 +1,5 @@
+import type { DecodedHookData } from '../hooks/index.js';
+
 export interface ReceivingPayload {
   burnTxHash: string;
   status: string;
@@ -13,6 +15,10 @@ export interface SettledPayload {
   sourceDomain?: number;
   destinationAddress?: string;
   timestamp?: string;
+  /** Source-chain burn transaction this settlement credits, so listeners can correlate without guessing. */
+  burnTxHash?: string;
+  /** hookData decoded from the attested frame; carries the optional AnchorCCTP metadata such as anchorTransactionId. */
+  hook?: DecodedHookData;
 }
 
 export interface DustCollectedPayload {

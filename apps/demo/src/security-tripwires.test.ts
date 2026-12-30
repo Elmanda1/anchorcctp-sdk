@@ -1,13 +1,13 @@
 // apps/demo/src/security-tripwires.test.ts
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SRC = new URL('./', import.meta.url);
 
 function allTsFiles(dir: URL): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? allTsFiles(new URL(e.name + '/', dir)) : e.name.endsWith('.ts') || e.name.endsWith('.tsx') ? [join(dir.pathname, e.name)] : []);
+    e.isDirectory() ? allTsFiles(new URL(e.name + '/', dir)) : e.name.endsWith('.ts') || e.name.endsWith('.tsx') ? [fileURLToPath(new URL(e.name, dir))] : []);
 }
 
 describe('tripwires', () => {
