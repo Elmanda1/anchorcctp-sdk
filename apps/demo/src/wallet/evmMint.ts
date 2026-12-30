@@ -1,5 +1,6 @@
 import { createPublicClient, createWalletClient, custom } from 'viem';
 import { base, baseSepolia } from 'viem/chains';
+import { ensureBuffer } from '../polyfills';
 import type { BaseMintResult, DemoNetwork, Eip1193Provider } from './evm';
 
 /** The viem half of `mintOnBase`, for a wallet already connected to the right Base chain. */
@@ -18,11 +19,8 @@ export async function mintWithViem({
   message: string;
   attestation: string;
 }): Promise<BaseMintResult> {
-  // Core's CCTP message codec uses the Node global `Buffer`; browsers have none.
-  if (typeof (globalThis as { Buffer?: unknown }).Buffer === 'undefined') {
-    const { Buffer } = await import('buffer');
-    (globalThis as { Buffer?: unknown }).Buffer = Buffer;
-  }
+  // Core's CCTP message codec uses `Buffer`, so it must exist before the minter is evaluated.
+  await ensureBuffer();
   const { createEvmMinter } = await import('@anchor-cctp/core-sdk/evm');
   const chain = network === 'mainnet' ? base : baseSepolia;
   const transport = custom(provider);

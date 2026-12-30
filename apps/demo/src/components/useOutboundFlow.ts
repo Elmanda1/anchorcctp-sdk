@@ -9,6 +9,7 @@ import {
 import { fetchSendStatus, initiateSend, OutboundApiError, submitSend } from '../catalog/outboundApi';
 import { signWithFreighter } from '../wallet/freighter';
 import { connectEvmWallet, injectedEvmProvider, mintOnBase, preloadMint, type DemoNetwork } from '../wallet/evm';
+import { ensureBuffer } from '../polyfills';
 
 export interface OutboundDraft {
   amount: string;
@@ -25,8 +26,14 @@ export interface OutboundFlow {
   reset(): void;
 }
 
+/** The Stellar SDK, loaded on demand once `Buffer` exists for it. */
+async function loadStellarSdk() {
+  await ensureBuffer();
+  return import('@stellar/stellar-sdk');
+}
+
 async function stellarTxHash(signedXdr: string, passphrase: string): Promise<string> {
-  const { TransactionBuilder } = await import('@stellar/stellar-sdk');
+  const { TransactionBuilder } = await loadStellarSdk();
   return TransactionBuilder.fromXDR(signedXdr, passphrase).hash().toString('hex');
 }
 
@@ -67,7 +74,7 @@ export function useOutboundFlow(sourceAccount: string | null, network: DemoNetwo
     const { xdr, intentId } = state;
     if (!xdr || !intentId) return;
     // The approve step needs the SDK for its hash: download it while the user is signing.
-    if (state.step === 'awaiting-approve-signature') void import('@stellar/stellar-sdk').catch(() => undefined);
+    if (state.step === 'awaiting-approve-signature') void loadStellarSdk().catch(() => undefined);
     let signed: string;
     try {
       const cached = signedRef.current;
