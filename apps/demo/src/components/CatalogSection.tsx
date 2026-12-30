@@ -26,6 +26,7 @@ import {
   nextPollDelay,
   quoteFeeOverMax,
 } from '../catalog/depositMachine';
+import { pickBalances } from '../catalog/balances';
 import { formatReceiptAmount } from '../catalog/receipt';
 
 /**
@@ -209,19 +210,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     if (!wallet.address) return;
     try {
       const balances = await fetchBalances(wallet.address);
-      let xlm: string | null = null;
-      let usdc: string | null = null;
-      for (const b of balances) {
-        if (b.asset_type === 'native') {
-          xlm = b.balance;
-        } else if (
-          b.asset_type === 'credit_alphanum12' &&
-          'asset_code' in b &&
-          (b as { asset_code?: string }).asset_code === 'USDC'
-        ) {
-          usdc = b.balance;
-        }
-      }
+      const { xlm, usdc } = pickBalances(balances, loadNetworkConfig().usdcIssuer);
       setXlmBalance(xlm);
       setUsdcBalance(usdc);
     } catch {
