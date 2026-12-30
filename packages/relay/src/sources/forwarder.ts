@@ -5,6 +5,7 @@ import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import type { Relay } from '../relay.js';
 import { defaultScheduler } from '../scheduler.js';
 import type { Scheduler, SettledTransfer } from '../types.js';
+import { InvalidSettledTransferError } from '../validate.js';
 
 /** CCTP domain id of Stellar. */
 const STELLAR_DOMAIN = 27;
@@ -156,7 +157,9 @@ export function createForwarderSource(opts: ForwarderSourceOptions): ForwarderSo
       });
       return true;
     } catch (e) {
-      opts.logger?.warn('forwarder event skipped: not a valid transfer', { eventId: event.id, error: e instanceof Error ? e.message : 'invalid' });
+      // Anything else (a failed log write) must keep the cursor before this event, or the transfer is lost.
+      if (!(e instanceof InvalidSettledTransferError)) throw e;
+      opts.logger?.warn('forwarder event skipped: not a valid transfer', { eventId: event.id, error: e.message });
       return false;
     }
   }
@@ -174,7 +177,7 @@ export function createForwarderSource(opts: ForwarderSourceOptions): ForwarderSo
         for (const raw of events) {
           const event = decodeEvent(raw);
           if (event && (await relayEvent(event))) relayed += 1;
-          // A resolver that throws leaves the cursor before this event, so it is retried on the next poll.
+          // A resolver or delivery-log write that throws leaves the cursor before this event, so it is retried on the next poll.
           if (isObj(raw) && typeof raw.id === 'string') {
             cursor = raw.id;
             writeCursor(opts.cursorFile, cursor);
