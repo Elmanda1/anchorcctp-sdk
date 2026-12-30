@@ -114,6 +114,75 @@ describe('createRelay.ingest', () => {
   });
 });
 
+describe('createRelay.ingest with several routes', () => {
+  const routes = [
+    { id: 'slow', url: 'https://slow.example', secret: SECRET },
+    { id: 'fast', url: 'https://fast.example', secret: SECRET },
+  ];
+  const ok = () => new Response(null, { status: 200 });
+
+  /** A fetch whose answer to the first route is held until `release` is called. */
+  function gatedFetch() {
+    const called: string[] = [];
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchFn: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      called.push(url);
+      if (url.startsWith('https://slow.')) await gate;
+      return ok();
+    };
+    return { called, release, fetchFn };
+  }
+  /** Lets every already-runnable continuation run. */
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('a slow route does not hold back the other routes', async () => {
+    const { called, release, fetchFn } = gatedFetch();
+    const relay = createRelay({ routes, fetch: fetchFn });
+    const done = relay.ingest(sampleTransfer());
+    await settle();
+    const whileSlowIsOpen = [...called];
+    release();
+    await done;
+    expect(whileSlowIsOpen).toEqual(['https://slow.example', 'https://fast.example']);
+    expect(relay.deliveries.list().map((e) => e.status)).toEqual(['delivered', 'delivered']);
+  });
+
+  it('records every route as pending before the first attempt', async () => {
+    let atFirstCall: { routeId: string; status: string }[] | undefined;
+    const relay = createRelay({
+      routes,
+      fetch: () => {
+        atFirstCall ??= relay.deliveries.list().map(({ routeId, status }) => ({ routeId, status }));
+        return Promise.resolve(ok());
+      },
+    });
+    await relay.ingest(sampleTransfer());
+    expect(atFirstCall).toEqual([
+      { routeId: 'slow', status: 'pending' },
+      { routeId: 'fast', status: 'pending' },
+    ]);
+  });
+
+  it('ingest waits for every route', async () => {
+    const { release, fetchFn } = gatedFetch();
+    const relay = createRelay({ routes, fetch: fetchFn });
+    let resolved = false;
+    const done = relay.ingest(sampleTransfer()).then(() => {
+      resolved = true;
+    });
+    await settle();
+    const resolvedWhileSlowIsOpen = resolved;
+    release();
+    await done;
+    expect(resolvedWhileSlowIsOpen).toBe(false);
+    expect(resolved).toBe(true);
+  });
+});
+
 describe('relay lifecycle', () => {
   it('starts and stops without side effects', async () => {
     const relay = createRelay({ routes: [] });

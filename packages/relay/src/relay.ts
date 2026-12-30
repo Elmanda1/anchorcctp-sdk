@@ -133,13 +133,17 @@ export function createRelay(config: RelayConfig): Relay {
     },
     async ingest(input) {
       const transfer = validateSettledTransfer(input);
+      const ids: string[] = [];
+      // Every route is recorded as pending before any attempt, so a crash mid-delivery loses none (start() resumes them).
       for (const { route: target } of route(transfer, config)) {
         const id = deliveryIdFor(transfer.transferId, target.id);
         if (deliveries.get(id)) continue;
         deliveries.saveTransfer(id, transfer);
         record({ id, transferId: transfer.transferId, routeId: target.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
-        await attempt(id);
+        ids.push(id);
       }
+      // Attempts run together so a slow route does not hold back the others.
+      await Promise.all(ids.map((id) => attempt(id)));
     },
     async redeliver(id) {
       const entry = deliveries.get(id);
