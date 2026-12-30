@@ -114,6 +114,14 @@ function irisFrame(opts: { complete?: boolean; executed?: number | null; delayRe
   };
 }
 
+/** An attested CCTP v2 frame: `amount` at byte 216, `feeExecuted` at byte 312 (base-6). */
+function attestedFrame(amount: bigint, feeExecuted: bigint) {
+  const message = Buffer.alloc(376);
+  message.write(amount.toString(16).padStart(64, '0'), 216, 'hex');
+  message.write(feeExecuted.toString(16).padStart(64, '0'), 312, 'hex');
+  return { messages: [{ status: 'complete', attestation: '0x' + 'cd'.repeat(70), message: '0x' + message.toString('hex') }] };
+}
+
 // ─── In-memory KV fakes (mirror the kv.ts interfaces) ────────────────────────
 
 interface FakeState {
@@ -848,14 +856,57 @@ describe('handleSettle', () => {
 
     const second = await handleSettle(settleBody(), deps);
     expect(second.status).toBe(200);
-    expect(bodyOf(second).receipt).toEqual({
-      stellarAmount: AMOUNT_BASE6,
-      mintTxHash: 'BROADCAST_TX',
-    });
+    // Nothing attested the fee here, so no amount is claimed at all.
+    expect(bodyOf(second).receipt).toEqual({ mintTxHash: 'BROADCAST_TX' });
     expect(await deps.replay.getRecord(HASH)).toMatchObject({
       status: 'settled',
       txHash: 'BROADCAST_TX',
     });
+  });
+
+  const landed = {
+    sponsorAccount: G,
+    rpc: {
+      simulateTransaction: async () => ({}),
+      assembleTransaction: () => '',
+      sendTransaction: async () => ({ status: 'PENDING', hash: 'h' }),
+      getTransaction: async () => ({ status: 'SUCCESS' }),
+    },
+    readSequence: async () => '1',
+  };
+  const unconfirmed = {
+    receive: async (): Promise<ReceiveResult> => {
+      throw new MintUnconfirmedError(HASH, 'BROADCAST_TX');
+    },
+  };
+
+  it('records an unconfirmed mint in 7-decimal units net of the fee', async () => {
+    const deps = fakeDeps({
+      attestationBaseUrl: 'https://iris-api-sandbox.circle.com',
+      fetch: async () => jsonResponse(attestedFrame(100_000n, 13n)),
+      cctp: unconfirmed,
+    });
+
+    await handleSettle(settleBody(), deps);
+    expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'submitted', amount: 999_870n });
+
+    deps.settleTransport = landed;
+    const second = await handleSettle(settleBody(), deps);
+    expect(bodyOf(second).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'BROADCAST_TX' });
+  });
+
+  it('asks Iris again at reconcile time when the fee was not known at broadcast', async () => {
+    const deps = fakeDeps({ cctp: unconfirmed });
+    await handleSettle(settleBody(), deps);
+
+    deps.settleTransport = landed;
+    deps.attestationBaseUrl = 'https://iris-api-sandbox.circle.com';
+    deps.fetch = async () => jsonResponse(attestedFrame(100_000n, 13n));
+    const second = await handleSettle(settleBody(), deps);
+
+    expect(bodyOf(second).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'BROADCAST_TX' });
+    const status = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT, ip: '1.1.1.1' }, deps);
+    expect(bodyOf(status).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'BROADCAST_TX' });
   });
 
   it('keeps reporting unconfirmed while the broadcast is still absent from the chain', async () => {
@@ -883,6 +934,68 @@ describe('handleSettle', () => {
     expect(second.status).toBe(502);
     expect(bodyOf(second).error).toMatchObject({ code: 'MINT_UNCONFIRMED' });
     expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'submitted' });
+  });
+
+  /** A burn whose earlier mint `OLD_TX` was never confirmed, seen on a chain answering `getTransaction`. */
+  async function stuckMint(getTransaction: () => Promise<{ status: string }>, ageMs: number) {
+    const deps = fakeDeps();
+    await deps.replay.markProcessed(HASH, {
+      burnTxHash: HASH,
+      txHash: 'OLD_TX',
+      timestamp: new Date(BASE - ageMs).toISOString(),
+      status: 'submitted',
+    });
+    deps.settleTransport = {
+      sponsorAccount: G,
+      rpc: {
+        simulateTransaction: async () => ({}),
+        assembleTransaction: () => '',
+        sendTransaction: async () => ({ status: 'PENDING', hash: 'h' }),
+        getTransaction,
+      },
+      readSequence: async () => '1',
+    };
+    const mint = mintingReceive(deps.state, { txHash: 'NEW_TX' });
+    deps.cctp = { receive: mint.receive };
+    return { deps, mint };
+  }
+
+  it('mints again after the recorded mint failed on chain', async () => {
+    const { deps, mint } = await stuckMint(async () => ({ status: 'FAILED' }), 1_000);
+
+    const r = await handleSettle(settleBody(), deps);
+
+    expect(r.status).toBe(200);
+    expect(bodyOf(r).receipt).toMatchObject({ mintTxHash: 'NEW_TX' });
+    expect(mint.calls()).toBe(1);
+    expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'settled', txHash: 'NEW_TX' });
+  });
+
+  it('mints again once a recorded mint that never appeared has expired', async () => {
+    const { deps, mint } = await stuckMint(async () => ({ status: 'NOT_FOUND' }), 11 * 60_000);
+
+    const r = await handleSettle(settleBody(), deps);
+
+    expect(r.status).toBe(200);
+    expect(mint.calls()).toBe(1);
+  });
+
+  it('does not mint again while the recorded mint may still land', async () => {
+    for (const read of [
+      async () => ({ status: 'NOT_FOUND' }),
+      async (): Promise<{ status: string }> => {
+        throw new Error('RPC down');
+      },
+    ]) {
+      const { deps, mint } = await stuckMint(read, 60_000);
+
+      const r = await handleSettle(settleBody(), deps);
+
+      expect(r.status).toBe(502);
+      expect(bodyOf(r).error).toMatchObject({ code: 'MINT_UNCONFIRMED' });
+      expect(mint.calls()).toBe(0);
+      expect(await deps.replay.getRecord(HASH)).toMatchObject({ status: 'submitted', txHash: 'OLD_TX' });
+    }
   });
 
   // F1: the local server wires `replay: FileReplayStore` (serve.ts). A bare
@@ -990,6 +1103,49 @@ describe('handleSettle', () => {
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(429);
     expect(mint.calls()).toBe(0);
+  });
+
+  it('mints once when another settle finished before the lock was taken', async () => {
+    const deps = fakeDeps();
+    const mint = mintingReceive(deps.state);
+    deps.cctp = { receive: mint.receive };
+    const acquire = deps.locks.acquire.bind(deps.locks);
+    // The other invocation persists its receipt and releases between our first read and our lock.
+    deps.locks.acquire = async (key, ttlMs) => {
+      await deps.replay.markProcessed(HASH, {
+        burnTxHash: HASH,
+        txHash: 'MINT_TX_OTHER',
+        amount: 999_870n,
+        status: 'settled',
+      });
+      return acquire(key, ttlMs);
+    };
+
+    const r = await handleSettle(settleBody(), deps);
+
+    expect(r.status).toBe(200);
+    expect(bodyOf(r).code).toBe('ALREADY_PROCESSED');
+    expect(bodyOf(r).receipt).toEqual({ stellarAmount: '999870', mintTxHash: 'MINT_TX_OTHER' });
+    expect(mint.calls()).toBe(0);
+  });
+
+  it('refuses to treat an unreadable replay record as unprocessed', async () => {
+    for (const stored of ['{"txHash":', 'null', '', { txHash: 'MINT_TX_1' }]) {
+      const deps = fakeDeps();
+      deps.replay = new RedisReplayStore({ get: async () => stored, set: async () => 'OK' });
+      const mint = mintingReceive(deps.state);
+      deps.cctp = { receive: mint.receive };
+
+      const settle = await handleSettle(settleBody(), deps);
+      const status = await handleStatus({ burnTxHash: HASH, address: G, amount: AMOUNT, ip: '1.1.1.1' }, deps);
+
+      for (const r of [settle, status]) {
+        expect(r.status, JSON.stringify(stored)).toBe(503);
+        expect(bodyOf(r).error).toMatchObject({ code: 'REPLAY_STORE_UNAVAILABLE' });
+        expect(JSON.stringify(r.body)).not.toContain('MINT_TX_1');
+      }
+      expect(mint.calls()).toBe(0);
+    }
   });
 
   it('writes no settled record when the mint fails, and maps the error code', async () => {
@@ -2299,6 +2455,27 @@ describe('concurrent reads', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it('reads the sponsor sequence after the attestation check', async () => {
+    const order: string[] = [];
+    const deps = fakeDeps({
+      attestationBaseUrl: IRIS,
+      fetch: async () => {
+        await new Promise((r) => setTimeout(r, 5));
+        order.push('attestation');
+        return jsonResponse(irisFrame());
+      },
+      settleTransport: failingTransport(async () => {
+        order.push('sequence');
+        return '1';
+      }),
+    });
+    const mint = mintingReceive(deps.state);
+    deps.cctp = { receive: mint.receive };
+
+    expect((await handleSettle(settleBody(), deps)).status).toBe(200);
+    expect(order).toEqual(['attestation', 'sequence']);
+  });
+
   it('answers NOT_READY even when the sequence read fails', async () => {
     const readSequence = vi.fn(() => Promise.reject(new Error('RPC down')));
     const deps = fakeDeps({
@@ -2311,7 +2488,7 @@ describe('concurrent reads', () => {
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(409);
     expect(bodyOf(r).error).toMatchObject({ code: 'NOT_READY' });
-    expect(readSequence).toHaveBeenCalled();
+    expect(readSequence).not.toHaveBeenCalled();
     expect(receive).not.toHaveBeenCalled();
     expect(deps.state.locks.size).toBe(0);
   });

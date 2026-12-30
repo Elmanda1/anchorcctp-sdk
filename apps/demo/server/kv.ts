@@ -15,6 +15,7 @@ import type {
 } from '@anchor-cctp/core-sdk';
 import type { WireHookMetadata } from '@anchor-cctp/relay';
 import {
+  ReplayStoreError,
   createAnchorCCTPFromEnv,
   encodeSettlementRecord,
   decodeSettlementRecord,
@@ -24,8 +25,13 @@ import {
 
 /** Intent lifetime. An expired intent must never re-enable a mint — the replay record outlives it. */
 export const INTENT_TTL_MS = 24 * 60 * 60 * 1000;
-/** Single-flight lock TTL: a crashed invocation cannot wedge a hash forever. */
-export const SETTLE_LOCK_TTL_MS = 60_000;
+/**
+ * Single-flight lock TTL: a crashed invocation cannot wedge a hash forever. Matches the
+ * function limit (vercel.json maxDuration) so the lock cannot lapse under a live settle.
+ */
+export const SETTLE_LOCK_TTL_MS = 300_000;
+/** Same rule for a send submit, whose function limit is 60s. */
+export const SEND_LOCK_TTL_MS = 60_000;
 /** Server-side "did we get Fast?" window; the client renders it, never computes it. */
 export const DEFAULT_FAST_WINDOW_MS = 90_000;
 /** Iris fee-route cache window. */
@@ -616,16 +622,22 @@ export class RedisReplayStore implements IReplayStoreAdapter {
 
   async getRecord(burnTxHash: string): Promise<SettlementRecord | null> {
     const raw = await this.redis.get(this.key(burnTxHash));
-    if (typeof raw !== 'string' || raw.length === 0) return null;
+    if (raw === null || raw === undefined) return null;
+    // Only an absent key means unprocessed: anything unreadable could be a settled mint.
+    let record: Partial<SettlementRecord> | null = null;
     try {
-      return decodeSettlementRecord(raw);
+      if (typeof raw === 'string') record = decodeSettlementRecord(raw);
     } catch {
-      return null;
+      // reported below, without the parser message, which quotes the record
     }
+    if (typeof record?.txHash !== 'string') {
+      throw new ReplayStoreError(this.key(burnTxHash), 'unreadable record');
+    }
+    return record as SettlementRecord;
   }
 }
 
-/** Single-flight settle lock over Upstash REST (SET NX EX). 60s TTL by default. */
+/** Single-flight settle lock over Upstash REST (SET NX EX). The caller supplies the TTL. */
 export class RedisLock implements LockStore {
   constructor(
     private readonly redis: RedisLike,

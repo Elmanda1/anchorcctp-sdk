@@ -10,6 +10,8 @@ import {
   buildAllowanceQueryXdr,
   buildApproveXdr,
   buildDepositForBurnXdr,
+  convert6to7,
+  decodeCctpMessage,
   encodeHookData,
   fetchTransferFee,
   normalizeBurnTxHash,
@@ -29,6 +31,7 @@ import {
   InvalidDomainError,
   MintFailedError,
   MintUnconfirmedError,
+  ReplayStoreError,
   ReplayTransferError,
 } from '@anchor-cctp/core-sdk';
 import type {
@@ -51,7 +54,7 @@ import type {
   SendIntentStore,
   StoredIntent,
 } from './kv.js';
-import { DEFAULT_FAST_WINDOW_MS, FEE_CACHE_TTL_MS, SETTLE_LOCK_TTL_MS } from './kv.js';
+import { DEFAULT_FAST_WINDOW_MS, FEE_CACHE_TTL_MS, SEND_LOCK_TTL_MS, SETTLE_LOCK_TTL_MS } from './kv.js';
 
 // ─── Public constants ────────────────────────────────────────────────────────
 
@@ -129,6 +132,9 @@ export const ALLOWED_ORIGINS = [
  */
 export const EVM_SOURCE_DOMAIN = 6;
 
+/** Well past the mint transaction's 180s validity (core forwarder TX_VALIDITY_SECONDS). */
+const MINT_EXPIRED_AFTER_MS = 10 * 60_000;
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface ApiInput {
@@ -185,6 +191,13 @@ interface AttestationProbe {
   attestationReady: boolean;
   finalityThresholdExecuted?: number;
   delayReason?: string | null;
+  /** From the attested message (base-6). Absent when it does not decode. */
+  minted?: AttestedAmounts;
+}
+
+interface AttestedAmounts {
+  amount: bigint;
+  feeExecuted: bigint;
 }
 
 // ─── Small helpers ───────────────────────────────────────────────────────────
@@ -244,8 +257,17 @@ function invalidParams(err: unknown): HandlerResult {
   return fail(400, 'INVALID_PARAMS', redact(raw.replace(/^400\s*/, '')));
 }
 
-function receiptOf(record: SettlementRecord): { stellarAmount: string; mintTxHash: string } {
-  return { stellarAmount: String(record.amount ?? 0n), mintTxHash: record.txHash };
+interface Receipt {
+  /** Omitted when unknown: a wrong figure is worse than none. */
+  stellarAmount?: string;
+  mintTxHash: string;
+}
+
+function receiptOf(record: SettlementRecord): Receipt {
+  return {
+    ...(record.amount === undefined ? {} : { stellarAmount: String(record.amount) }),
+    mintTxHash: record.txHash,
+  };
 }
 
 /**
@@ -290,6 +312,21 @@ function validateStatusParams(input: ApiInput): StatusParams {
 
 // ─── Iris probe (single fetch, never mints) ──────────────────────────────────
 
+function attestedAmounts(message: string | undefined): AttestedAmounts | undefined {
+  if (typeof message !== 'string') return undefined;
+  try {
+    const { amount, feeExecuted } = decodeCctpMessage(message);
+    return feeExecuted < amount ? { amount, feeExecuted } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the forwarder credits, in Stellar's 7 decimals: the burn less the executed fee. */
+function netStellarAmount({ amount, feeExecuted }: AttestedAmounts): bigint {
+  return convert6to7(amount - feeExecuted).stellarAmount;
+}
+
 /**
  * One Iris v2 message read for a burn. The base URL is server-side config — a
  * caller can never steer the host, and the domain comes from the KV intent.
@@ -314,6 +351,7 @@ async function probeAttestation(
       messages?: {
         status?: string;
         attestation?: string;
+        message?: string;
         delayReason?: string | null;
         decodedMessage?: {
           finalityThresholdExecuted?: number | string | null;
@@ -325,7 +363,9 @@ async function probeAttestation(
     if (!message) return { attempt: 1, attestationReady: false };
     const executed = message.decodedMessage?.finalityThresholdExecuted;
     const attestation = message.attestation;
+    const minted = attestedAmounts(message.message);
     return {
+      ...(minted === undefined ? {} : { minted }),
       attempt: 1,
       attestationReady:
         message.status === 'complete' &&
@@ -424,11 +464,25 @@ export async function handleInitiate(input: ApiInput, deps: HandlerDeps): Promis
 
 // ─── GET /api/receive/status ─────────────────────────────────────────────────
 
+/** A replay record that cannot be read answers 503: it must never pass for "not processed". */
+async function guardReplayStore(run: () => Promise<HandlerResult>): Promise<HandlerResult> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e instanceof ReplayStoreError)) throw e;
+    return fail(503, e.code, 'The record of this transfer cannot be read. Contact the operator before retrying.');
+  }
+}
+
 /**
  * Read-only status: replay lookup + **one** Iris read. It never mints — the mint
  * side effect lives exclusively behind `handleSettle`.
  */
-export async function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+export function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+  return guardReplayStore(() => readStatus(input, deps));
+}
+
+async function readStatus(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
   const ip = input.ip ?? 'unknown';
   if (!(await deps.buckets.consumeIp('status', ip))) {
     return fail(429, 'RATE_LIMITED', 'Too many status requests. Slow down.');
@@ -491,13 +545,25 @@ export async function handleStatus(input: ApiInput, deps: HandlerDeps): Promise<
 
 // ─── POST /api/receive/settle ────────────────────────────────────────────────
 
+function alreadyProcessed(record: SettlementRecord): HandlerResult {
+  return ok(200, {
+    code: 'ALREADY_PROCESSED',
+    remediation: 'This transfer was already settled.',
+    receipt: receiptOf(record),
+  });
+}
+
 /**
  * Runs the mint for a previously recorded intent: bucket → replay → intent binding
- * (byte-for-byte) → server-side domain + cap re-check → single-flight lock → Iris
+ * (byte-for-byte) → server-side domain + cap re-check → single-flight lock → replay re-check → Iris
  * pre-flight → `receive()` (simulate → assemble → sign → send → confirm). The
  * permanent `settled` record is written by core **only** after a confirmed mint.
  */
-export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+export function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
+  return guardReplayStore(() => settle(input, deps));
+}
+
+async function settle(input: ApiInput, deps: HandlerDeps): Promise<HandlerResult> {
   const ip = input.ip ?? 'unknown';
 
   let params;
@@ -529,55 +595,47 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
   const existingRead = deps.replay.getRecord(params.burnTxHash);
   const intentRead = startRead(() => deps.intents.get(intentId, params.burnTxHash));
   const existing = await existingRead;
-  if (existing?.status === 'settled') {
-    return ok(200, {
-      code: 'ALREADY_PROCESSED',
-      remediation: 'This transfer was already settled.',
-      receipt: receiptOf(existing),
-    });
-  }
-  if (existing) {
-    // Broadcast but never confirmed. The transaction can still land *after* the
-    // confirmation window closes — that is how a transfer which settled ends up
-    // recorded as a failure, with `status` answering `ready` forever and the receipt
-    // never written. `settleFailure` persisted this hash precisely so a later attempt
-    // could reconcile against it; until now nothing asked the chain.
-    const reconciled = await reconcileSubmitted(deps, existing);
-    if (reconciled) return ok(200, { receipt: reconciled });
-    return fail(
-      502,
-      'MINT_UNCONFIRMED',
-      `A mint (${existing.txHash}) for this burn was broadcast but not confirmed. Check it on a Stellar explorer before retrying.`,
-    );
-  }
+  if (existing?.status === 'settled') return alreadyProcessed(existing);
 
   // Intent binding is the real authorization (Origin headers are curl-spoofable).
-  const intent = await intentRead;
-  if (!intent) {
-    return fail(403, 'NO_INTENT', 'POST /api/receive/initiate first.');
-  }
-  if (
-    intent.address !== params.address ||
-    intent.amount !== String(params.amount) ||
-    intent.transferMode !== mode
-  ) {
-    return fail(403, 'ADDRESS_MISMATCH', 'Intent does not match this address, amount, and mode.');
+  const authorize = async (): Promise<{ intent: StoredIntent } | { refusal: HandlerResult }> => {
+    const intent = await intentRead;
+    if (!intent) {
+      return { refusal: fail(403, 'NO_INTENT', 'POST /api/receive/initiate first.') };
+    }
+    if (
+      intent.address !== params.address ||
+      intent.amount !== String(params.amount) ||
+      intent.transferMode !== mode
+    ) {
+      return { refusal: fail(403, 'ADDRESS_MISMATCH', 'Intent does not match this address, amount, and mode.') };
+    }
+
+    // Re-run the domain allow-list and the cap server-side — never trust the client.
+    try {
+      assertSupportedDomain(intent.sourceDomain);
+    } catch (e) {
+      return { refusal: invalidParams(e) };
+    }
+    if (intent.sourceDomain !== EVM_SOURCE_DOMAIN) {
+      return {
+        refusal: fail(400, 'INVALID_PARAMS', `sourceDomain must be ${String(EVM_SOURCE_DOMAIN)} (Base).`),
+      };
+    }
+    if (deps.maxMintBase6 !== undefined && BigInt(intent.amount) > deps.maxMintBase6) {
+      return { refusal: fail(400, 'AMOUNT_TOO_LARGE', 'Amount exceeds MAX_MINT_AMOUNT_USDC.') };
+    }
+    return { intent };
+  };
+
+  // A new mint is refused before it takes the lock. A `submitted` record is
+  // reconciled without an intent, which may have expired.
+  if (!existing) {
+    const early = await authorize();
+    if ('refusal' in early) return early.refusal;
   }
 
-  // Re-run the domain allow-list and the cap server-side — never trust the client.
-  try {
-    assertSupportedDomain(intent.sourceDomain);
-  } catch (e) {
-    return invalidParams(e);
-  }
-  if (intent.sourceDomain !== EVM_SOURCE_DOMAIN) {
-    return fail(400, 'INVALID_PARAMS', `sourceDomain must be ${String(EVM_SOURCE_DOMAIN)} (Base).`);
-  }
-  if (deps.maxMintBase6 !== undefined && BigInt(intent.amount) > deps.maxMintBase6) {
-    return fail(400, 'AMOUNT_TOO_LARGE', 'Amount exceeds MAX_MINT_AMOUNT_USDC.');
-  }
-
-  // Distributed single-flight: a crashed invocation's lock expires in 60s.
+  // Distributed single-flight: a crashed invocation's lock expires after SETTLE_LOCK_TTL_MS.
   const lockKey = `settle:${params.burnTxHash}`;
   const token = await deps.locks.acquire(lockKey, SETTLE_LOCK_TTL_MS);
   if (!token) {
@@ -585,19 +643,45 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
   }
 
   try {
-    const transport = deps.settleTransport;
-    const sequenceRead = transport ? startRead(() => transport.readSequence()) : undefined;
+    // Read again: another settle may have finished between the first read and the lock.
+    const current = await deps.replay.getRecord(params.burnTxHash);
+    if (current?.status === 'settled') return alreadyProcessed(current);
+    if (current) {
+      // Broadcast but never confirmed. The transaction can still land *after* the
+      // confirmation window closes — that is how a transfer which settled ends up
+      // recorded as a failure, with `status` answering `ready` forever and the receipt
+      // never written. `settleFailure` persisted this hash precisely so a later attempt
+      // could reconcile against it; until now nothing asked the chain.
+      const reconciled = await reconcileSubmitted(deps, current);
+      if (reconciled.outcome === 'confirmed') return ok(200, { receipt: reconciled.receipt });
+      if (reconciled.outcome === 'unknown') {
+        return fail(
+          502,
+          'MINT_UNCONFIRMED',
+          `A mint (${current.txHash}) for this burn was broadcast but not confirmed. Check it on a Stellar explorer before retrying.`,
+        );
+      }
+      // Failed for good: mint again below. The record stays until a new outcome replaces it.
+    }
+
+    const authorized = await authorize();
+    if ('refusal' in authorized) return authorized.refusal;
+    const { intent } = authorized;
 
     // Attestation pre-flight: one read. Not complete ⇒ NOT_READY without spending
     // the sponsor on a simulate/sign cycle; the client keeps polling.
+    let feeExecuted: bigint | undefined;
     if (deps.attestationBaseUrl) {
       const probe = await probeAttestation(deps, intent.sourceDomain, params.burnTxHash);
+      feeExecuted = probe.minted?.feeExecuted;
       if (probe.attempt > 0 && !probe.attestationReady) {
         return fail(409, 'NOT_READY', 'Circle has not attested this burn yet. Keep polling status.');
       }
     }
 
-    const sourceSequence = await sequenceRead;
+    // Read last: the longer a sequence is held, the likelier another settle uses it first.
+    const transport = deps.settleTransport;
+    const sourceSequence = await transport?.readSequence();
 
     let result: ReceiveResult;
     try {
@@ -618,7 +702,9 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
           : {}),
       });
     } catch (e) {
-      return await settleFailure(e, params.burnTxHash, deps, intent);
+      const minted =
+        feeExecuted === undefined ? undefined : { amount: BigInt(intent.amount), feeExecuted };
+      return await settleFailure(e, params.burnTxHash, deps, intent, minted);
     }
 
     // The durable replay store belongs to the handler: core writes its own record into
@@ -651,7 +737,8 @@ async function persistSettled(
   record: {
     burnTxHash: string;
     txHash: string;
-    amount: bigint;
+    /** Absent when reconciling a mint whose fee was never learned. */
+    amount?: bigint;
     /** Absent when reconciling: a broadcast record carries no sweep figure. */
     dust?: bigint;
     sourceDomain?: number;
@@ -661,7 +748,7 @@ async function persistSettled(
   await deps.replay.markProcessed(record.burnTxHash, {
     burnTxHash: record.burnTxHash,
     txHash: record.txHash,
-    amount: record.amount,
+    ...(record.amount === undefined ? {} : { amount: record.amount }),
     ...(record.dust === undefined ? {} : { dust: record.dust }),
     ...(record.sourceDomain === undefined ? {} : { sourceDomain: record.sourceDomain }),
     ...(record.destinationAddress === undefined ? {} : { destinationAddress: record.destinationAddress }),
@@ -679,35 +766,53 @@ async function persistSettled(
  * answering `ready` indefinitely. This asks the chain about the hash that was recorded,
  * and closes the record out when the mint did in fact succeed.
  *
- * Returns the receipt when the recorded hash is a confirmed mint, and `null` when it is
- * not — including when the chain is unreachable, because an unreachable chain is not
- * evidence that the mint failed.
+ * `failed` means that hash can never mint: it failed on chain, or it never appeared and
+ * its validity window is long over. Anything else, including an unreachable chain, is
+ * `unknown`, because it is not evidence that the mint failed.
  */
 async function reconcileSubmitted(
   deps: HandlerDeps,
   existing: SettlementRecord,
-): Promise<{ stellarAmount: string; mintTxHash: string } | null> {
+): Promise<
+  | { outcome: 'confirmed'; receipt: Receipt }
+  | { outcome: 'failed' | 'unknown' }
+> {
   const rpc = deps.settleTransport?.rpc;
-  if (!rpc || !existing.txHash) return null;
+  if (!rpc || !existing.txHash) return { outcome: 'unknown' };
 
   let status: string;
   try {
     ({ status } = await rpc.getTransaction(existing.txHash));
   } catch {
-    return null;
+    return { outcome: 'unknown' };
   }
-  if (status !== 'SUCCESS') return null;
+  if (status === 'FAILED') return { outcome: 'failed' };
+  if (status === 'NOT_FOUND') {
+    // NaN (no or unreadable timestamp) compares false.
+    const age = nowMs(deps) - Date.parse(existing.timestamp ?? '');
+    return { outcome: age > MINT_EXPIRED_AFTER_MS ? 'failed' : 'unknown' };
+  }
+  if (status !== 'SUCCESS') return { outcome: 'unknown' };
+
+  let amount = existing.amount;
+  if (amount === undefined && existing.sourceDomain !== undefined) {
+    const { minted } = await probeAttestation(deps, existing.sourceDomain, existing.burnTxHash);
+    if (minted) amount = netStellarAmount(minted);
+  }
 
   await persistSettled(deps, {
     burnTxHash: existing.burnTxHash,
     txHash: existing.txHash,
-    amount: existing.amount ?? 0n,
+    ...(amount === undefined ? {} : { amount }),
     ...(existing.dust === undefined ? {} : { dust: existing.dust }),
     ...(existing.sourceDomain === undefined ? {} : { sourceDomain: existing.sourceDomain }),
     ...(existing.destinationAddress === undefined ? {} : { destinationAddress: existing.destinationAddress }),
   });
 
-  return { stellarAmount: String(existing.amount ?? 0n), mintTxHash: existing.txHash };
+  return {
+    outcome: 'confirmed',
+    receipt: receiptOf({ ...existing, ...(amount === undefined ? {} : { amount }) }),
+  };
 }
 
 async function settleFailure(
@@ -715,16 +820,11 @@ async function settleFailure(
   burnTxHash: string,
   deps: HandlerDeps,
   intent?: StoredIntent,
+  minted?: AttestedAmounts,
 ): Promise<HandlerResult> {
   if (err instanceof ReplayTransferError) {
     const record = await deps.replay.getRecord(burnTxHash);
-    if (record?.status === 'settled') {
-      return ok(200, {
-        code: 'ALREADY_PROCESSED',
-        remediation: 'This transfer was already settled.',
-        receipt: receiptOf(record),
-      });
-    }
+    if (record?.status === 'settled') return alreadyProcessed(record);
     return fail(409, 'NOT_READY', 'A mint for this burn is already recorded. Keep polling status.');
   }
   // A 404 means Circle has not indexed the burn yet: the same wait as a timeout.
@@ -742,8 +842,8 @@ async function settleFailure(
         : {
             sourceDomain: intent.sourceDomain,
             destinationAddress: intent.address,
-            amount: BigInt(intent.amount),
           }),
+      ...(minted === undefined ? {} : { amount: netStellarAmount(minted) }),
       timestamp: new Date(nowMs(deps)).toISOString(),
       status: 'submitted',
     });
@@ -1181,7 +1281,7 @@ export async function handleSendSubmit(input: ApiInput, deps: HandlerDeps): Prom
   if (intent.step === 'attesting') return ok(200, attestingBody(intent));
 
   const lockKey = `send:${intentId}`;
-  const token = await deps.locks.acquire(lockKey, SETTLE_LOCK_TTL_MS);
+  const token = await deps.locks.acquire(lockKey, SEND_LOCK_TTL_MS);
   if (!token) return fail(429, 'RATE_LIMITED', 'A submit is already in flight for this intent.');
   try {
     // Re-read under the lock: a concurrent submit may have finished the step.
