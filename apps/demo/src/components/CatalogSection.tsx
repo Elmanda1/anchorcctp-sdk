@@ -23,10 +23,12 @@ import {
   simErrorEvent,
   extractLiveAddress,
   isPollingStep,
+  isAwaitingOutcome,
   nextPollDelay,
   quoteFeeOverMax,
 } from '../catalog/depositMachine';
 import { pickBalances } from '../catalog/balances';
+import { shouldRetrySettle, shouldRetryStatus } from '../catalog/pollPolicy';
 import { formatReceiptAmount } from '../catalog/receipt';
 
 /**
@@ -179,6 +181,8 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   /** Cleared when the wait ends (cancel/settle/unmount), stopping the next poll. */
   const pollingRef = useRef(false);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Consecutive failed status reads of the current wait. */
+  const statusFailuresRef = useRef(0);
   /** Drops quote responses a newer request superseded. */
   const quoteSeqRef = useRef(0);
 
@@ -254,7 +258,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
   // Spec §7: the poller stops on settled/cancelled/error and on unmount.
   useEffect(() => {
-    if (isPollingStep(deposit.step)) return;
+    if (isAwaitingOutcome(deposit.step)) return;
     pollingRef.current = false;
     stopPolling();
   }, [deposit.step, stopPolling]);
@@ -298,6 +302,18 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     const isPollingActive = () => pollingRef.current;
     if (!run || !isPollingActive()) return;
 
+    /** A transient failure waits for the next poll; anything else ends the wait. */
+    const failStatus = (status: number | 'network', message: string) => {
+      if (!isPollingActive() || runRef.current !== run) return;
+      statusFailuresRef.current += 1;
+      if (shouldRetryStatus(status, statusFailuresRef.current)) {
+        scheduleNextPoll();
+        return;
+      }
+      finishRun();
+      setDeposit((s) => reduceDeposit(s, { type: 'error', message }));
+    };
+
     let frame: StatusFrame;
     try {
       const query = new URLSearchParams({
@@ -310,22 +326,16 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         | (StatusFrame & { error?: { remediation?: string } })
         | null;
       if (!res.ok) {
-        finishRun();
-        setDeposit((s) =>
-          reduceDeposit(s, {
-            type: 'error',
-            message: body?.error?.remediation ?? `Status request failed (${String(res.status)})`,
-          }),
-        );
+        failStatus(res.status, body?.error?.remediation ?? `Status request failed (${String(res.status)})`);
         return;
       }
       if (body === null) throw new Error('Status response body was empty.');
       frame = body;
     } catch {
-      finishRun();
-      setDeposit((s) => reduceDeposit(s, { type: 'error', message: 'Status request failed — connection lost.' }));
+      failStatus('network', 'Status request failed — connection lost.');
       return;
     }
+    statusFailuresRef.current = 0;
 
     // Re-read the ref: it may have been cleared while the request was in flight.
     if (!isPollingActive()) return; // cancelled while the request was in flight
@@ -373,6 +383,13 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         error?: { code?: string; remediation?: string; detail?: string };
       };
       if (!res.ok) {
+        if (shouldRetrySettle(res.status, body.error?.code)) {
+          // Cancelled, unmounted or superseded while the request was in flight.
+          if (!pollingRef.current || runRef.current !== run) return;
+          setDeposit((s) => reduceDeposit(s, { type: 'settle-deferred' }));
+          scheduleNextPoll();
+          return;
+        }
         finishRun();
         // `fail()` in handlers.ts carries the upstream cause in `detail`; without it a 502
         // reads as "Receive failed. Retry later." and the real fault stays invisible.
@@ -405,7 +422,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         }),
       );
     }
-  }, [finishRun]);
+  }, [finishRun, scheduleNextPoll]);
 
   useEffect(() => {
     settleRunRef.current = settleRun;
@@ -457,6 +474,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         startedAt: Date.now(),
       };
       pollingRef.current = true;
+      statusFailuresRef.current = 0;
       setDeposit((s) => reduceDeposit(s, { type: 'burn-submitted', burnTxHash, mode }));
       scheduleNextPoll();
     } catch (err) {
@@ -571,6 +589,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     if (!runRef.current) return;
     runRef.current = { ...runRef.current, startedAt: Date.now() };
     pollingRef.current = true;
+    statusFailuresRef.current = 0;
     setDeposit((s) => reduceDeposit(s, { type: 'retry-standard' }));
     scheduleNextPoll();
   };
