@@ -649,9 +649,6 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
     if ('refusal' in authorized) return authorized.refusal;
     const { intent } = authorized;
 
-    const transport = deps.settleTransport;
-    const sequenceRead = transport ? startRead(() => transport.readSequence()) : undefined;
-
     // Attestation pre-flight: one read. Not complete ⇒ NOT_READY without spending
     // the sponsor on a simulate/sign cycle; the client keeps polling.
     let feeExecuted: bigint | undefined;
@@ -663,7 +660,9 @@ export async function handleSettle(input: ApiInput, deps: HandlerDeps): Promise<
       }
     }
 
-    const sourceSequence = await sequenceRead;
+    // Read last: the longer a sequence is held, the likelier another settle uses it first.
+    const transport = deps.settleTransport;
+    const sourceSequence = await transport?.readSequence();
 
     let result: ReceiveResult;
     try {

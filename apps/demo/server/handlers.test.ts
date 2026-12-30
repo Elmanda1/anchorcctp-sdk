@@ -2436,6 +2436,27 @@ describe('concurrent reads', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it('reads the sponsor sequence after the attestation check', async () => {
+    const order: string[] = [];
+    const deps = fakeDeps({
+      attestationBaseUrl: IRIS,
+      fetch: async () => {
+        await new Promise((r) => setTimeout(r, 5));
+        order.push('attestation');
+        return jsonResponse(irisFrame());
+      },
+      settleTransport: failingTransport(async () => {
+        order.push('sequence');
+        return '1';
+      }),
+    });
+    const mint = mintingReceive(deps.state);
+    deps.cctp = { receive: mint.receive };
+
+    expect((await handleSettle(settleBody(), deps)).status).toBe(200);
+    expect(order).toEqual(['attestation', 'sequence']);
+  });
+
   it('answers NOT_READY even when the sequence read fails', async () => {
     const readSequence = vi.fn(() => Promise.reject(new Error('RPC down')));
     const deps = fakeDeps({
@@ -2448,7 +2469,7 @@ describe('concurrent reads', () => {
     const r = await handleSettle(settleBody(), deps);
     expect(r.status).toBe(409);
     expect(bodyOf(r).error).toMatchObject({ code: 'NOT_READY' });
-    expect(readSequence).toHaveBeenCalled();
+    expect(readSequence).not.toHaveBeenCalled();
     expect(receive).not.toHaveBeenCalled();
     expect(deps.state.locks.size).toBe(0);
   });
