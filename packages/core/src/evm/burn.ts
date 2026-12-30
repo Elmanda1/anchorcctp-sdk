@@ -19,14 +19,18 @@ export const MAINNET_USDC_BY_CHAIN_ID: Readonly<Record<number, `0x${string}`>> =
   8453: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
   137: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
   59144: '0x176211869cA2b568f2A7D4EE941E073a821EE1ff',
-  5115: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
   146: '0x29219dd400f2Bf60E5a23d13Be72B486D4038894',
   480: '0x79A02482A880bCE3F13e09Da970dC34db4CD24d1',
-  1329: '0x3894085Ef7Ff0f0aeDf52E2A2704928d1Ec074F1',
-  50: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  998: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  57073: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  98865: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  1329: '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392',
+  50: '0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1',
+  57073: '0x2D270e6886d130D724215A266106e6832161EAEd',
+};
+/** Native USDC per testnet chainId, one per TESTNET_CHAIN_IDS entry. */
+const TESTNET_USDC_BY_CHAIN_ID: Readonly<Record<number, `0x${string}`>> = {
+  84532: BASE_SEPOLIA_USDC,
+  421614: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
+  11155111: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+  43113: '0x5425890298aed601595a70AB815c96711a31Bc65',
 };
 /** F1-mainnet: mirror of TESTNET_CHAIN_IDS — testnet ids never admitted here. */
 export const MAINNET_CHAIN_IDS = new Set(Object.keys(MAINNET_USDC_BY_CHAIN_ID).map(Number));
@@ -43,6 +47,12 @@ function lookup<T>(table: Readonly<Record<number, T>>, key: number): T | undefin
 export function usdcForChain(chainId: number): `0x${string}` {
   const usdc = lookup(MAINNET_USDC_BY_CHAIN_ID, chainId);
   if (!usdc) throw new BurnError('INVALID_BURN_AMOUNT', `no known mainnet USDC for chainId=${String(chainId)} — pass burnToken explicitly.`);
+  return usdc;
+}
+
+function testnetUsdcForChain(chainId: number): `0x${string}` {
+  const usdc = lookup(TESTNET_USDC_BY_CHAIN_ID, chainId);
+  if (!usdc) throw new BurnError('INVALID_BURN_AMOUNT', `no known testnet USDC for chainId=${String(chainId)} — pass burnToken explicitly.`);
   return usdc;
 }
 
@@ -159,8 +169,8 @@ export interface PlanBurnParams {
   network?: 'testnet' | 'mainnet';
   /**
    * EVM chainId for address/messenger resolution. Optional on testnet
-   * (Base Sepolia defaults); required on mainnet so the right native USDC
-   * is selected and no testnet address leaks across networks.
+   * (Base Sepolia USDC when omitted); required on mainnet so the right native
+   * USDC is selected and no testnet address leaks across networks.
    */
   chainId?: number;
   /** Remaining Fast allowance (6-decimal base units); when set and mode is fast, the burn is refused above it. */
@@ -185,7 +195,9 @@ export function planBurn(params: PlanBurnParams): BurnPlan {
     throw new BurnError('INVALID_BURN_AMOUNT', 'chainId is required on mainnet unless both burnToken and messenger are explicit.');
   };
   const burnToken = params.burnToken
-    ?? (network === 'mainnet' ? usdcForChain(params.chainId ?? requireChainId()) : BASE_SEPOLIA_USDC);
+    ?? (network === 'mainnet'
+      ? usdcForChain(params.chainId ?? requireChainId())
+      : params.chainId === undefined ? BASE_SEPOLIA_USDC : testnetUsdcForChain(params.chainId));
   const messenger = params.messenger
     ?? (network === 'mainnet'
       ? messengerForChain(params.chainId ?? requireChainId(), 'mainnet')

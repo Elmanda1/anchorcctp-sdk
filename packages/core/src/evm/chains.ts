@@ -17,8 +17,9 @@ export interface EvmChainInfo {
  *   (https://developers.circle.com/cctp/evm-smart-contracts and /cctp/supported-domains list domains only).
  * Chain IDs: Circle's pages carry none, so each ID was matched to the chain name
  * Circle lists at https://chainlist.org/chain/<id> (read 2026-12-19).
- * Left out on purpose, so the minter refuses them: 5115 (Citrea Testnet), 998 (HyperEVM
- * testnet, not a mainnet), 98865 (Plume legacy, not Circle's Plume mainnet).
+ * Left out on purpose, here and in burn.ts's mainnet USDC table, so the minter and the burn
+ * planner refuse them: 5115 (Citrea Testnet), 998 (HyperEVM testnet, not a mainnet),
+ * 98865 (Plume legacy, not Circle's Plume mainnet).
  */
 export const EVM_CHAINS_BY_CHAIN_ID: Readonly<Record<number, EvmChainInfo>> = {
   // testnet

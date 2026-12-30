@@ -158,6 +158,22 @@ describe('planBurn', () => {
     expect(planBurn({ ...base, sourceChainDomain: 1, transferMode: 'fast' }).minFinalityThreshold).toBe(1000);
   });
 
+  // Source: https://developers.circle.com/stablecoins/usdc-contract-addresses
+  test("planBurn uses the testnet chain's own USDC", () => {
+    expect(planBurn({ ...base, chainId: 84532 }).burnToken).toBe('0x036CbD53842c5426634e7929541eC2318f3dCF7e');
+    expect(planBurn({ ...base, chainId: 421614 }).burnToken).toBe('0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d');
+    expect(planBurn({ ...base, chainId: 11155111 }).burnToken).toBe('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238');
+    expect(planBurn({ ...base, chainId: 43113 }).burnToken).toBe('0x5425890298aed601595a70AB815c96711a31Bc65');
+  });
+
+  test('planBurn refuses an unknown testnet chain without an explicit burnToken', () => {
+    expect(() => planBurn({ ...base, chainId: 999999 }))
+      .toThrow(expect.objectContaining({ code: 'INVALID_BURN_AMOUNT' }));
+    expect(() => planBurn({ ...base, chainId: 999999 })).toThrow(/pass burnToken explicitly/);
+    const burnToken: `0x${string}` = '0x0000000000000000000000000000000000000001';
+    expect(planBurn({ ...base, chainId: 999999, burnToken }).burnToken).toBe(burnToken);
+  });
+
   test('F3: invalid burnToken throws', () => {
     expect(() =>
       planBurn({ amount: 1_000_000n, stellarDestination: DEST, forwarderContractId: FWD, burnToken: '0x123' }),
