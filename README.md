@@ -129,7 +129,7 @@ Both `receive()` and a direct `submitMint` call require an explicit `network` /
 # Install globally or run with npx
 npm install -g @anchor-cctp/cli
 
-# 1. Generate stellar.toml CCTP configuration block (testnet issuer shown; mainnet: GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN)
+# 1. Generate stellar.toml CCTP configuration block (testnet issuer shown; mainnet: --usdc-issuer GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN, the forwarder follows the issuer)
 anchor-cctp init --domain 27 --usdc-issuer GBBD47IF6... --output ./stellar.toml
 
 # 2. List supported CCTP domains
