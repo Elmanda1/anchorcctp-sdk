@@ -13,7 +13,7 @@ export interface Relay {
   start(): Promise<void>;
   /** Cancels every pending retry timer. */
   stop(): Promise<void>;
-  /** Re-validates the transfer at runtime (callers may pass parsed JSON), then delivers it to every route once. Failures are retried, then dead-lettered; they are never thrown. */
+  /** Re-validates the transfer at runtime (callers may pass parsed JSON), then delivers it to every route once. Webhook failures are never thrown: they are retried, then dead-lettered. A delivery-log write failure rejects after every route was tried; call ingest again to resume. */
   ingest(t: SettledTransfer): Promise<void>;
   /** Resets a dead delivery to pending and attempts it again. Rejects for an unknown or non-dead delivery. */
   redeliver(deliveryId: string): Promise<void>;
@@ -31,6 +31,7 @@ export function createRelay(config: RelayConfig): Relay {
   const random = config.random ?? Math.random;
   const cancels = new Map<string, () => void>();
   const listeners = new Set<(entry: DeliveryEntry) => void>();
+  const inFlight = new Set<string>();
   let stopped = false;
 
   /** Writes the entry to the log, then tells subscribers; a failing subscriber never affects delivery. */
@@ -72,8 +73,25 @@ export function createRelay(config: RelayConfig): Relay {
     );
   }
 
-  /** One delivery attempt for a recorded delivery, then the state change that follows. */
+  /** At most one attempt per delivery runs at a time. */
   async function attempt(id: string): Promise<void> {
+    if (inFlight.has(id)) return;
+    inFlight.add(id);
+    let marked = true;
+    // Once only: a later call must not clear the mark of an attempt that started in between.
+    const release = (): void => {
+      if (marked) inFlight.delete(id);
+      marked = false;
+    };
+    try {
+      await deliver(id, release);
+    } finally {
+      release();
+    }
+  }
+
+  /** One delivery attempt for a recorded delivery, then the state change that follows. */
+  async function deliver(id: string, sent: () => void): Promise<void> {
     const prior = deliveries.get(id);
     const transfer = deliveries.getTransfer(id);
     if (!prior || !transfer) return;
@@ -84,6 +102,8 @@ export function createRelay(config: RelayConfig): Relay {
       return;
     }
     const result = await send(route, id, transfer);
+    // Released before the result is announced, so a subscriber can redeliver from the 'dead' notification.
+    sent();
     const base = {
       id,
       transferId: prior.transferId,
@@ -119,7 +139,7 @@ export function createRelay(config: RelayConfig): Relay {
     start() {
       stopped = false;
       for (const entry of deliveries.list()) {
-        if (entry.status !== 'retrying' && entry.status !== 'pending') continue;
+        if ((entry.status !== 'retrying' && entry.status !== 'pending') || inFlight.has(entry.id)) continue;
         const due = entry.nextAttemptAt === undefined ? 0 : Math.max(0, Date.parse(entry.nextAttemptAt) - now());
         schedule(entry.id, due);
       }
@@ -134,16 +154,29 @@ export function createRelay(config: RelayConfig): Relay {
     async ingest(input) {
       const transfer = validateSettledTransfer(input);
       const ids: string[] = [];
+      const errors: unknown[] = [];
       // Every route is recorded as pending before any attempt, so a crash mid-delivery loses none (start() resumes them).
       for (const { route: target } of route(transfer, config)) {
         const id = deliveryIdFor(transfer.transferId, target.id);
-        if (deliveries.get(id)) continue;
-        deliveries.saveTransfer(id, transfer);
-        record({ id, transferId: transfer.transferId, routeId: target.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
-        ids.push(id);
+        // One route's failed write must not keep the others from being recorded and attempted.
+        try {
+          const entry = deliveries.get(id);
+          if (!entry) {
+            deliveries.saveTransfer(id, transfer);
+            record({ id, transferId: transfer.transferId, routeId: target.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
+            ids.push(id);
+          } else if (entry.status === 'pending' && !inFlight.has(id) && !cancels.has(id)) {
+            ids.push(id);
+          }
+        } catch (e) {
+          errors.push(e);
+        }
       }
       // Attempts run together so a slow route does not hold back the others.
-      await Promise.all(ids.map((id) => attempt(id)));
+      for (const result of await Promise.allSettled(ids.map((id) => attempt(id)))) {
+        if (result.status === 'rejected') errors.push(result.reason);
+      }
+      if (errors.length > 0) throw errors[0];
     },
     async redeliver(id) {
       const entry = deliveries.get(id);
