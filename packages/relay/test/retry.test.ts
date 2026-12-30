@@ -2,7 +2,7 @@ import { deliveryIdFor } from '../src/delivery-id.js';
 import { InMemoryDeliveryLog } from '../src/log/memory.js';
 import { createRelay } from '../src/relay.js';
 import { decideRetry, isRetryable, MAX_ATTEMPTS, MAX_DELAY_MS, parseRetryAfter } from '../src/retry.js';
-import type { SettledTransfer } from '../src/types.js';
+import type { DeliveryEntry, SettledTransfer } from '../src/types.js';
 import { sampleTransfer, SECRET } from './support/fixtures.js';
 import { startReceiver, type Receiver } from './support/receiver.js';
 
@@ -265,5 +265,163 @@ describe('ingest and lost deliveries', () => {
 
     expect(receiver.requests).toHaveLength(2);
     expect(relay.deliveries.list()[0]?.status).toBe('delivered');
+  });
+});
+
+describe('log failures after a send', () => {
+  let receiver: Receiver;
+  afterEach(async () => {
+    await receiver.close();
+  });
+
+  const settle = (): Promise<unknown> => new Promise((r) => setTimeout(r, 100));
+
+  /** Refuses to write the chosen entries while `failures` is above zero. */
+  class FlakyLog extends InMemoryDeliveryLog {
+    failures = 0;
+    refuses = (entry: DeliveryEntry): boolean => entry.status !== 'pending';
+    override record(entry: DeliveryEntry): void {
+      if (this.failures > 0 && this.refuses(entry)) {
+        this.failures -= 1;
+        throw new Error(`disk full writing ${receiver.url}`);
+      }
+      super.record(entry);
+    }
+  }
+
+  const relayWith = (log: FlakyLog, scheduler: ReturnType<typeof manualScheduler>, error: jest.Mock = jest.fn()) =>
+    createRelay({ routes: [{ id: 'a', url: receiver.url, secret: SECRET }], log, scheduler, random: () => 0, logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error } });
+
+  it('a log write failure during a scheduled retry does not crash the process', async () => {
+    receiver = await startReceiver();
+    const log = new FlakyLog();
+    log.failures = 2;
+    const transfer = sampleTransfer();
+    const id = deliveryIdFor(transfer.transferId, 'a');
+    log.saveTransfer(id, transfer);
+    log.record({ id, transferId: transfer.transferId, routeId: 'a', status: 'pending', attempts: 0, at: '2026-12-21T10:00:00.000Z' });
+    const scheduler = manualScheduler();
+    const error = jest.fn();
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await relayWith(log, scheduler, error).start();
+      for (let i = 0; i < 2; i++) {
+        await scheduler.fireNext();
+        await settle();
+        expect(scheduler.pending().map((t) => t.ms)).toEqual([60_000]);
+      }
+      expect(error).toHaveBeenCalledWith(expect.any(String), { deliveryId: id, error: 'Error' });
+
+      await scheduler.fireNext();
+      await settle();
+      expect(log.get(id)).toMatchObject({ status: 'delivered', attempts: 1 });
+      expect(receiver.requests).toHaveLength(1);
+      expect(scheduler.pending()).toHaveLength(0);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('a persistent log failure never sends more than once per recorded attempt', async () => {
+    receiver = await startReceiver();
+    const log = new FlakyLog();
+    log.failures = Infinity;
+    const scheduler = manualScheduler();
+    const relay = relayWith(log, scheduler);
+
+    await expect(relay.ingest(sampleTransfer())).rejects.toThrow('disk full');
+    for (let i = 0; i < 3; i++) {
+      await scheduler.fireNext();
+      await settle();
+    }
+    await expect(relay.ingest(sampleTransfer())).rejects.toThrow('disk full');
+    await relay.stop();
+    await relay.start();
+    await scheduler.fireNext();
+    await settle();
+    expect(receiver.requests).toHaveLength(1);
+
+    log.failures = 0;
+    await relay.ingest(sampleTransfer());
+    expect(log.list()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
+    // A leftover write timer would fire later and send again.
+    expect(scheduler.pending()).toHaveLength(0);
+    expect(receiver.requests).toHaveLength(1);
+  });
+
+  it('continues with the next attempt once a held retry result is written', async () => {
+    let n = 0;
+    receiver = await startReceiver(() => ({ status: ++n === 1 ? 503 : 200 }));
+    const log = new FlakyLog();
+    log.failures = 1;
+    const scheduler = manualScheduler();
+
+    await expect(relayWith(log, scheduler).ingest(sampleTransfer())).rejects.toThrow('disk full');
+    await scheduler.fireNext();
+    await settle();
+    expect(log.list()[0]).toMatchObject({ status: 'retrying', attempts: 1 });
+    expect(receiver.requests).toHaveLength(1);
+
+    await scheduler.fireNext();
+    await settle();
+    expect(log.list()[0]).toMatchObject({ status: 'delivered', attempts: 2 });
+    expect(receiver.requests).toHaveLength(2);
+  });
+
+  it('retries only the write when a redeliver cannot record its result', async () => {
+    let status = 400;
+    receiver = await startReceiver(() => ({ status }));
+    const log = new FlakyLog();
+    const scheduler = manualScheduler();
+    const relay = relayWith(log, scheduler);
+    await relay.ingest(sampleTransfer());
+    const id = log.list()[0]?.id ?? '';
+    status = 200;
+    log.failures = 1;
+
+    await expect(relay.redeliver(id)).rejects.toThrow('disk full');
+    await scheduler.fireNext();
+    await settle();
+
+    expect(log.get(id)?.status).toBe('delivered');
+    expect(receiver.requests).toHaveLength(2);
+  });
+
+  it('keeps the entry dead when a redeliver cannot record it as pending', async () => {
+    receiver = await startReceiver(() => ({ status: 400 }));
+    const log = new FlakyLog();
+    const scheduler = manualScheduler();
+    const relay = relayWith(log, scheduler);
+    await relay.ingest(sampleTransfer());
+    const id = log.list()[0]?.id ?? '';
+    log.refuses = () => true;
+    log.failures = 1;
+
+    await expect(relay.redeliver(id)).rejects.toThrow('disk full');
+
+    expect(log.get(id)?.status).toBe('dead');
+    expect(scheduler.pending()).toHaveLength(0);
+    expect(receiver.requests).toHaveLength(1);
+  });
+
+  it('a redeliver that fails before sending is tried again later', async () => {
+    receiver = await startReceiver(() => ({ status: 400 }));
+    let broken = false;
+    const log = new (class extends InMemoryDeliveryLog {
+      override getTransfer(id: string): SettledTransfer | undefined {
+        if (broken) throw new Error('read failed');
+        return super.getTransfer(id);
+      }
+    })();
+    const scheduler = manualScheduler();
+    const relay = createRelay({ routes: [{ id: 'a', url: receiver.url, secret: SECRET }], log, scheduler });
+    await relay.ingest(sampleTransfer());
+    broken = true;
+
+    await expect(relay.redeliver(log.list()[0]?.id ?? '')).rejects.toThrow('read failed');
+
+    expect(scheduler.pending().map((t) => t.ms)).toEqual([60_000]);
   });
 });

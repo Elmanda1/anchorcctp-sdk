@@ -395,7 +395,7 @@ Rotate it now (section 4): a webhook secret lets anyone forge settlement notices
 See section 8. Treat as a possible attack; investigate before redelivering.
 
 **Disk full.**
-The relay appends to the log files synchronously, so when a write fails, `/ingest` answers 500 and deliveries cannot record their state. Free space by archiving old JSONL files only when you accept losing delivery history and claims (section 6), or grow the disk. Then restart and check for lines the relay skipped.
+The relay appends to the log files synchronously, so when a write fails, `/ingest` answers 500 and deliveries cannot record their state. A result that cannot be written is kept in memory and only the write is retried every 60 s; the webhook is not sent again. Restarting while a result is still unwritten may send it once more. Free space by archiving old JSONL files only when you accept losing delivery history and claims (section 6), or grow the disk. Then restart and check for lines the relay skipped.
 
 **Clock skew.**
 The relay stamps each attempt with its own clock. A receiver whose clock differs by more than the tolerance (300 s by default) rejects every webhook with a signature failure. Sync both hosts with NTP (`timedatectl status`). Failed deliveries retry and are re-signed with a fresh timestamp each time, so once the clock is right new attempts pass.

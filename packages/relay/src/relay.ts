@@ -11,7 +11,7 @@ import { validateSettledTransfer } from './validate.js';
 export interface Relay {
   /** Resumes retries that were still pending when the log was written. */
   start(): Promise<void>;
-  /** Cancels every pending retry timer. */
+  /** Cancels every pending retry and log-write timer. */
   stop(): Promise<void>;
   /** Re-validates the transfer at runtime (callers may pass parsed JSON), then delivers it to every route once. Webhook failures are never thrown: they are retried, then dead-lettered. A delivery-log write failure rejects after every route was tried; call ingest again to resume. */
   ingest(t: SettledTransfer): Promise<void>;
@@ -22,7 +22,13 @@ export interface Relay {
   deliveries: DeliveryLog;
 }
 
-/** Creates a notify-only relay: it signs and POSTs settled transfers to configured webhooks and holds no keys. */
+const LOG_FAILURE_DELAY_MS = 60_000;
+
+/**
+ * Creates a notify-only relay: it signs and POSTs settled transfers to configured webhooks and holds no keys.
+ * If the log refuses an attempt's result, only the write is retried, never the send. A held result lives in memory,
+ * so a restart before it is written may send once more (delivery is at least once).
+ */
 export function createRelay(config: RelayConfig): Relay {
   const deliveries = config.log ?? new InMemoryDeliveryLog();
   const fetchFn = config.fetch ?? fetch;
@@ -32,11 +38,12 @@ export function createRelay(config: RelayConfig): Relay {
   const cancels = new Map<string, () => void>();
   const listeners = new Set<(entry: DeliveryEntry) => void>();
   const inFlight = new Set<string>();
+  /** Attempt results the log has not accepted yet; such a delivery is never sent again until it is written. */
+  const unrecorded = new Map<string, DeliveryEntry>();
   let stopped = false;
 
-  /** Writes the entry to the log, then tells subscribers; a failing subscriber never affects delivery. */
-  function record(entry: DeliveryEntry): void {
-    deliveries.record(entry);
+  /** A failing subscriber never affects delivery. */
+  function announce(entry: DeliveryEntry): void {
     for (const listener of [...listeners]) {
       try {
         listener({ ...entry });
@@ -44,6 +51,34 @@ export function createRelay(config: RelayConfig): Relay {
         // subscribers are observers only
       }
     }
+  }
+
+  /** Writes the entry to the log, then tells subscribers. */
+  function record(entry: DeliveryEntry): void {
+    deliveries.record(entry);
+    announce(entry);
+  }
+
+  /** Writes an attempt's result and acts on it. A refused write is held, retried on a timer, and rethrown. */
+  function commit(entry: DeliveryEntry, delayMs?: number): void {
+    const { id, routeId, statusCode, error, nextAttemptAt } = entry;
+    try {
+      deliveries.record(entry);
+    } catch (e) {
+      unrecorded.set(id, entry);
+      if (!stopped) schedule(id, LOG_FAILURE_DELAY_MS);
+      throw e;
+    }
+    unrecorded.delete(id);
+    // A write timer left over from a failed commit would otherwise send again.
+    cancels.get(id)?.();
+    cancels.delete(id);
+    announce(entry);
+    const detail = { routeId, deliveryId: id, statusCode, error };
+    if (entry.status === 'dead') config.logger?.warn('webhook delivery dead-lettered', detail);
+    if (entry.status !== 'retrying') return;
+    config.logger?.warn('webhook delivery failed, will retry', detail);
+    if (!stopped) schedule(id, delayMs ?? Math.max(0, Date.parse(nextAttemptAt ?? entry.at) - now()));
   }
 
   const routeFor = (id: string): WebhookRoute | SepRoute | undefined => (config.sep?.id === id ? config.sep : config.routes.find((r) => r.id === id));
@@ -68,13 +103,28 @@ export function createRelay(config: RelayConfig): Relay {
       id,
       scheduler.setTimeout(() => {
         cancels.delete(id);
-        if (!stopped) void attempt(id);
+        if (stopped) return;
+        // Nothing awaits a timer: an unhandled rejection here would end the process.
+        attempt(id).catch((e: unknown) => {
+          config.logger?.error('delivery attempt failed, will try again', { deliveryId: id, error: e instanceof Error ? e.name : 'error' });
+          retryLater(id);
+        });
       }, delayMs),
     );
   }
 
-  /** At most one attempt per delivery runs at a time. */
+  /** After a failed attempt, makes sure something will pick the delivery up again. */
+  function retryLater(id: string): void {
+    if (!stopped && !cancels.has(id)) schedule(id, LOG_FAILURE_DELAY_MS);
+  }
+
+  /** At most one attempt per delivery runs at a time. A held result is written instead of sending. */
   async function attempt(id: string): Promise<void> {
+    const held = unrecorded.get(id);
+    if (held) {
+      commit(held);
+      return;
+    }
     if (inFlight.has(id)) return;
     inFlight.add(id);
     let marked = true;
@@ -98,7 +148,8 @@ export function createRelay(config: RelayConfig): Relay {
     const route = routeFor(prior.routeId);
     const attempts = prior.attempts + 1;
     if (!route) {
-      record({ ...withoutNext(prior), status: 'dead', attempts, error: 'route removed', at: new Date(now()).toISOString() });
+      sent();
+      commit({ ...withoutNext(prior), status: 'dead', attempts, error: 'route removed', at: new Date(now()).toISOString() });
       return;
     }
     const result = await send(route, id, transfer);
@@ -114,18 +165,12 @@ export function createRelay(config: RelayConfig): Relay {
       at: new Date(now()).toISOString(),
     };
     if (result.ok) {
-      record({ ...base, status: 'delivered' });
+      commit({ ...base, status: 'delivered' });
       return;
     }
     const decision = result.final ? ({ kind: 'dead' } as const) : decideRetry({ attempts, ...(result.statusCode !== undefined && { statusCode: result.statusCode }), ...(result.retryAfter !== undefined && { retryAfter: result.retryAfter }), nowMs: now(), random });
-    if (decision.kind === 'dead') {
-      record({ ...base, status: 'dead' });
-      config.logger?.warn('webhook delivery dead-lettered', { routeId: prior.routeId, deliveryId: id, statusCode: result.statusCode, error: result.error });
-      return;
-    }
-    record({ ...base, status: 'retrying', nextAttemptAt: new Date(now() + decision.delayMs).toISOString() });
-    config.logger?.warn('webhook delivery failed, will retry', { routeId: prior.routeId, deliveryId: id, statusCode: result.statusCode, error: result.error });
-    if (!stopped) schedule(id, decision.delayMs);
+    if (decision.kind === 'dead') commit({ ...base, status: 'dead' });
+    else commit({ ...base, status: 'retrying', nextAttemptAt: new Date(now() + decision.delayMs).toISOString() }, decision.delayMs);
   }
 
   return {
@@ -140,7 +185,7 @@ export function createRelay(config: RelayConfig): Relay {
       stopped = false;
       for (const entry of deliveries.list()) {
         if ((entry.status !== 'retrying' && entry.status !== 'pending') || inFlight.has(entry.id)) continue;
-        const due = entry.nextAttemptAt === undefined ? 0 : Math.max(0, Date.parse(entry.nextAttemptAt) - now());
+        const due = unrecorded.has(entry.id) || entry.nextAttemptAt === undefined ? 0 : Math.max(0, Date.parse(entry.nextAttemptAt) - now());
         schedule(entry.id, due);
       }
       return Promise.resolve();
@@ -165,7 +210,7 @@ export function createRelay(config: RelayConfig): Relay {
             deliveries.saveTransfer(id, transfer);
             record({ id, transferId: transfer.transferId, routeId: target.id, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
             ids.push(id);
-          } else if (entry.status === 'pending' && !inFlight.has(id) && !cancels.has(id)) {
+          } else if (unrecorded.has(id) || (entry.status === 'pending' && !inFlight.has(id) && !cancels.has(id))) {
             ids.push(id);
           }
         } catch (e) {
@@ -183,7 +228,12 @@ export function createRelay(config: RelayConfig): Relay {
       if (!entry) throw new Error(`unknown delivery ${id}`);
       if (entry.status !== 'dead') throw new Error(`delivery ${id} is not dead (status ${entry.status})`);
       record({ id, transferId: entry.transferId, routeId: entry.routeId, status: 'pending', attempts: 0, at: new Date(now()).toISOString() });
-      await attempt(id);
+      try {
+        await attempt(id);
+      } catch (e) {
+        retryLater(id);
+        throw e;
+      }
     },
   };
 }
