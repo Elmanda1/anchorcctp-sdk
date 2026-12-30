@@ -1,6 +1,6 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { ReplayStoreError } from '../errors/index.js';
-import { settlementRecordReplacer, settlementRecordReviver } from '../replay/settlement-json.js';
+import { decodeRecord, encodeRecord, loadRecords, writeRecords } from '../internal/json-record-file.js';
 import { assertValidOutboundUpdate, type OutboundRecord, type OutboundStore } from './store.js';
 
 function describeErr(err: unknown): string {
@@ -62,68 +62,19 @@ export class FileOutboundStore implements OutboundStore {
     return Promise.resolve(this.acquire(`${this.path}.${id}.lock`));
   }
 
-  private readAll(): Record<string, OutboundRecord> {
-    const proc = (globalThis as { process?: unknown }).process as
-      | { getBuiltinModule?: (m: string) => unknown }
-      | undefined;
-    const fs = proc?.getBuiltinModule?.('node:fs') as
-      | { readFileSync(p: string, e: string): string; existsSync?(p: string): boolean }
-      | undefined;
-    if (!fs) {
-      throw new ReplayStoreError(this.path, 'Node.js filesystem unavailable');
-    }
-
-    let raw: string;
-    try {
-      raw = fs.readFileSync(this.path, 'utf8');
-    } catch (err: unknown) {
-      if ((err as { code?: unknown }).code === 'ENOENT') {
-        const pathMod = proc?.getBuiltinModule?.('node:path') as
-          | { dirname(p: string): string }
-          | undefined;
-        const parent = pathMod?.dirname(this.path);
-        if (parent !== undefined && typeof fs.existsSync === 'function' && fs.existsSync(parent)) {
-          return {};
-        }
-        throw new ReplayStoreError(
-          this.path,
-          parent === undefined ? 'cannot resolve parent directory' : 'parent directory does not exist'
-        );
-      }
-      throw new ReplayStoreError(this.path, describeErr(err));
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(raw, settlementRecordReviver);
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new ReplayStoreError(this.path, 'expected a JSON object');
-      }
-      return parsed as Record<string, OutboundRecord>;
-    } catch (err: unknown) {
-      if (err instanceof ReplayStoreError) throw err;
-      throw new ReplayStoreError(this.path, `corrupt JSON (${describeErr(err)})`);
-    }
+  private readAll(): ReadonlyMap<string, string> {
+    return loadRecords(this, this.path);
   }
 
-  private writeAll(all: Record<string, OutboundRecord>): void {
-    const proc = (globalThis as { process?: unknown }).process as
-      | {
-          pid?: number;
-          getBuiltinModule?: (m: string) => {
-            writeFileSync(p: string, d: string, o: unknown): void;
-            renameSync(o: string, n: string): void;
-          };
-        }
-      | undefined;
-    const fs = proc?.getBuiltinModule?.('node:fs');
-    if (!fs) throw new ReplayStoreError(this.path, 'Node.js filesystem unavailable');
-    const tmp = `${this.path}.${String(proc?.pid ?? 0)}.${randomBytes(6).toString('hex')}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(all, settlementRecordReplacer), { mode: 0o600 });
-    fs.renameSync(tmp, this.path);
+  private writeAll(all: ReadonlyMap<string, string>): void {
+    writeRecords(this, this.path, all);
   }
 
   async get(idempotencyKey: string): Promise<OutboundRecord | null> {
-    return Promise.resolve(this.readAll()[idempotencyKey] ?? null);
+    const fragment = this.readAll().get(idempotencyKey);
+    return Promise.resolve(
+      fragment === undefined ? null : (decodeRecord(fragment) as OutboundRecord | null)
+    );
   }
 
   async put(record: OutboundRecord): Promise<void> {
@@ -135,9 +86,13 @@ export class FileOutboundStore implements OutboundStore {
       );
     }
     try {
-      const all = this.readAll();
-      assertValidOutboundUpdate(all[record.idempotencyKey], record);
-      all[record.idempotencyKey] = { ...record };
+      const all = new Map(this.readAll());
+      const fragment = all.get(record.idempotencyKey);
+      assertValidOutboundUpdate(
+        fragment === undefined ? undefined : (decodeRecord(fragment) as OutboundRecord),
+        record
+      );
+      all.set(record.idempotencyKey, encodeRecord(record));
       this.writeAll(all);
     } finally {
       release();
