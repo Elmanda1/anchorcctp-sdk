@@ -17,6 +17,7 @@ const cache = new WeakMap<object, CacheEntry>();
 
 interface NodeProcess {
   pid?: number;
+  platform?: string;
   getBuiltinModule?: (m: string) => unknown;
 }
 
@@ -149,20 +150,28 @@ export function writeRecords(
   cache.delete(owner);
   let fd: number | undefined;
   try {
-    // Kept open across the rename: fstat on it always describes our file, whoever owns `path` by then.
+    // Kept open across rename on POSIX so fstat always describes our file; NTFS throws EPERM
+    // when renaming a path with an open descriptor, so win32 closes first and skips eager caching.
     fd = fs.openSync(tmp, 'wx', 0o600);
     fs.writeFileSync(fd, serialize(fragments));
     fs.fsyncSync(fd);
-    const before = contentOf(fs.fstatSync(fd, { bigint: true }));
+    const keepOpen = nodeProcess()?.platform !== 'win32';
+    const before = keepOpen ? contentOf(fs.fstatSync(fd, { bigint: true })) : undefined;
+    if (!keepOpen) {
+      fs.closeSync(fd);
+      fd = undefined;
+    }
     fs.renameSync(tmp, path);
     syncDirectory(fs, path);
-    try {
-      const after = fs.fstatSync(fd, { bigint: true });
-      if (contentOf(after) === before) {
-        cache.set(owner, { signature: signatureOf(after), fragments });
+    if (fd !== undefined && before !== undefined) {
+      try {
+        const after = fs.fstatSync(fd, { bigint: true });
+        if (contentOf(after) === before) {
+          cache.set(owner, { signature: signatureOf(after), fragments });
+        }
+      } catch {
+        // the record is in place; the next read just goes to disk
       }
-    } catch {
-      // the record is in place; the next read just goes to disk
     }
   } catch (err: unknown) {
     try {

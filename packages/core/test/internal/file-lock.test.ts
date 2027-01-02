@@ -1,3 +1,4 @@
+import * as nodeFs from 'node:fs';
 import { existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,5 +55,40 @@ describe('withFileLock', () => {
       writeFileSync(lock, 'theirs');
     });
     expect(existsSync(lock)).toBe(true);
+  });
+
+  it('retries transient EPERM/EACCES from NTFS delete-pending lock contention on win32', () => {
+    const proc = process as unknown as {
+      platform: string;
+      getBuiltinModule: (name: string) => unknown;
+    };
+    const origPlatform = proc.platform;
+    const real = proc.getBuiltinModule.bind(proc);
+    let attempts = 0;
+    const contendingFs = {
+      ...nodeFs,
+      openSync: (p: nodeFs.PathLike, flags: nodeFs.OpenMode, mode?: nodeFs.Mode): number => {
+        if (String(p) === lock && ++attempts < 3) {
+          const err = new Error('delete pending') as NodeJS.ErrnoException;
+          err.code = attempts === 1 ? 'EPERM' : 'EACCES';
+          throw err;
+        }
+        return nodeFs.openSync(p, flags, mode);
+      },
+    };
+    Object.defineProperty(proc, 'platform', { value: 'win32', configurable: true });
+    const spy = jest
+      .spyOn(proc, 'getBuiltinModule')
+      .mockImplementation((name) => (name === 'node:fs' ? contendingFs : real(name)));
+    let held = false;
+    try {
+      held = withFileLock(lock, () => existsSync(lock), { sleep: () => undefined });
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(proc, 'platform', { value: origPlatform, configurable: true });
+    }
+    expect(attempts).toBe(3);
+    expect(held).toBe(true);
+    expect(existsSync(lock)).toBe(false);
   });
 });

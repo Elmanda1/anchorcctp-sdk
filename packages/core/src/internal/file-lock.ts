@@ -23,12 +23,22 @@ function acquire(
   lockPath: string,
   { staleMs = 10_000, maxWaitMs = 15_000, sleep = block }: FileLockOptions
 ): number | undefined {
+  const isWin32 =
+    (globalThis as { process?: { platform?: string } }).process?.platform === 'win32';
   const deadline = Date.now() + maxWaitMs;
   for (;;) {
     try {
       return fs.openSync(lockPath, 'wx', 0o600);
     } catch (err: unknown) {
-      if ((err as { code?: unknown }).code !== 'EEXIST') return undefined;
+      const code = (err as { code?: unknown }).code;
+      // NTFS reports EPERM/EACCES when opening a lockfile that another process is unlinking.
+      const contended = code === 'EEXIST' || (isWin32 && (code === 'EPERM' || code === 'EACCES'));
+      if (!contended) return undefined;
+      if (Date.now() >= deadline) return undefined;
+      if (code !== 'EEXIST') {
+        sleep(STEP_MS);
+        continue;
+      }
     }
     if (Date.now() >= deadline) return undefined;
     try {
@@ -48,7 +58,9 @@ function acquire(
 function release(fs: typeof NodeFs, lockPath: string, fd: number): void {
   try {
     // The open fd keeps our inode from being reused until the comparison is done.
-    if (fs.statSync(lockPath).ino === fs.fstatSync(fd).ino) fs.unlinkSync(lockPath);
+    if (fs.statSync(lockPath, { bigint: true }).ino === fs.fstatSync(fd, { bigint: true }).ino) {
+      fs.unlinkSync(lockPath);
+    }
   } catch {
     // already gone
   } finally {

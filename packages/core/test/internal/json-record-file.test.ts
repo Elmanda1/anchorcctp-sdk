@@ -85,4 +85,67 @@ describe('json record file', () => {
     }
     expect(loadRecords(owner, file).get('k')).toBe('{"n":22}');
   });
+
+  it('closes the temp file descriptor before rename on win32 so NTFS does not throw EPERM', () => {
+    const events: string[] = [];
+    const fakeFd = 999;
+    const proc = process as unknown as {
+      platform: string;
+      getBuiltinModule: (name: string) => unknown;
+    };
+    const origPlatform = proc.platform;
+    const real = proc.getBuiltinModule.bind(proc);
+    const orderedFs = {
+      ...nodeFs,
+      openSync: (p: nodeFs.PathLike, flags: nodeFs.OpenMode, mode?: nodeFs.Mode): number => {
+        if (String(p).endsWith('.tmp')) {
+          events.push('open-tmp');
+          return fakeFd;
+        }
+        return nodeFs.openSync(p, flags, mode);
+      },
+      writeFileSync: (fdOrPath: number | nodeFs.PathOrFileDescriptor, data: string | NodeJS.ArrayBufferView) => {
+        if (fdOrPath === fakeFd) {
+          events.push('write-tmp');
+          return;
+        }
+        nodeFs.writeFileSync(fdOrPath, data);
+      },
+      fsyncSync: (fd: number) => {
+        if (fd === fakeFd) {
+          events.push('fsync-tmp');
+          return;
+        }
+        nodeFs.fsyncSync(fd);
+      },
+      fstatSync: ((fd: number, opts?: nodeFs.StatSyncOptions) => {
+        if (fd === fakeFd) {
+          return { dev: 1n, ino: 2n, size: 11n, mtimeNs: 3n, ctimeNs: 4n } as nodeFs.BigIntStats;
+        }
+        return nodeFs.fstatSync(fd, opts);
+      }) as typeof nodeFs.fstatSync,
+      closeSync: (fd: number) => {
+        if (fd === fakeFd) {
+          events.push('close-tmp');
+          return;
+        }
+        nodeFs.closeSync(fd);
+      },
+      renameSync: () => {
+        events.push('rename-tmp');
+      },
+    };
+    Object.defineProperty(proc, 'platform', { value: 'win32', configurable: true });
+    const spy = jest
+      .spyOn(proc, 'getBuiltinModule')
+      .mockImplementation((name) => (name === 'node:fs' ? orderedFs : real(name)));
+    try {
+      writeRecords({}, file, new Map([['k', '{"n":1}']]));
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(proc, 'platform', { value: origPlatform, configurable: true });
+    }
+    expect(events.indexOf('close-tmp')).toBeGreaterThan(-1);
+    expect(events.indexOf('close-tmp')).toBeLessThan(events.indexOf('rename-tmp'));
+  });
 });
